@@ -48,7 +48,14 @@ final class DrelSmokeTests: XCTestCase {
         }
         let home = app.descendants(matching: .any)["pwaCenter.table"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 5), "Home content must render, not just navigation")
-        XCTAssertGreaterThan(home.frame.height, app.windows.firstMatch.frame.height / 2)
+        // On a fresh simulator the SwiftUI scroll view reports a collapsed frame for a
+        // moment before its first real layout; polling until it fills the screen makes
+        // this assertion about the home screen, not about the first layout pass.
+        let halfWindow = app.windows.firstMatch.frame.height / 2
+        let filled = NSPredicate { _, _ in home.frame.height > halfWindow }
+        let expectation = XCTNSPredicateExpectation(predicate: filled, object: nil)
+        expectation.expectationDescription = "Home content fills at least half the window"
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 20), .completed)
         XCTAssertTrue(app.buttons["home.push.copy"].isHittable)
     }
 
