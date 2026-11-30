@@ -474,6 +474,11 @@
 "app.open.fallback.untrusted" = "This link did not pass manifest signature or route verification.";
 "app.registration.title" = "Enter App Address";
 "app.registration.placeholder" = "Enter https://... or app.xxx.yyy";
+"app.registration.scan" = "Scan";
+"app.registration.scan.tip" = "Scan a QR code with an app address or app ID";
+"app.registration.camera.denied.title" = "Camera unavailable";
+"app.registration.camera.denied.message" = "You can still paste an app address or app ID, or allow camera access for Drel in Settings.";
+"app.registration.paste" = "Paste";
 "app.registration.add" = "Add";
 "app.registration.invalid_input" = "Enter a valid HTTPS URL or an app ID in app.xxx.yyy format.";
 "app.registration.app_not_found" = "No signed manifest was found for this app; opened the web page instead";
