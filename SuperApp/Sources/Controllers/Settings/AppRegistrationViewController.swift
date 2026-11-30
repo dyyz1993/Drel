@@ -44,7 +44,7 @@ final class AppRegistrationViewController: UIViewController {
     private lazy var scanButton: UIButton = {
         var configuration = UIButton.Configuration.tinted()
         configuration.title = L10n.tr("app.registration.scan")
-        configuration.image = UIImage(systemName: "qrcode.viewfinder")
+        configuration.image = LucideIcon.scan.templateImage(pointSize: ThemeTokens.Icons.Sizes.md, weight: .semibold)
         configuration.imagePadding = ThemeTokens.Spacing.sm
         configuration.cornerStyle = .medium
         configuration.baseForegroundColor = ThemeTokens.Color.primary
