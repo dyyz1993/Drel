@@ -89,10 +89,18 @@ enum DrelAppOpenFallback {
         return url
     }
 
-    /// Shared with the "add app by address" screen so typed input gets the
-    /// same userinfo and private-host checks as a push-driven fallback.
-    static func trustedHTTPSURLForRegistration(from rawValue: String) -> URL? {
-        trustedHTTPSURL(from: rawValue)
+    /// The "add app by address" screen is user-initiated: the person typing
+    /// (or scanning) has already decided to open this address, exactly like
+    /// typing it into Safari. Accept http and https on any host so LAN apps
+    /// work, while never accepting an embedded userinfo component that reads
+    /// as one host but navigates to another.
+    static func trustedUserProvidedURLForRegistration(from rawValue: String) -> URL? {
+        guard let url = URL(string: rawValue),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host?.isEmpty == false,
+              url.user == nil, url.password == nil else { return nil }
+        return url
     }
 
     private static func trustedHTTPSURL(from rawValue: String?) -> URL? {
