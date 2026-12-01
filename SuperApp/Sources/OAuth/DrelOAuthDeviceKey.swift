@@ -64,14 +64,12 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
 
     public func publicKeyJWK() throws -> [String: String] {
         let identity = try queryIdentity()
-        NSLog("%@", "[OAuthKey] publicKeyIdentity usesSE=\(identity?.usesSecureEnclave ?? false)")
         guard let identity else { throw DrelOAuthDeviceKeyError.unavailable }
         guard let data = try keychainData(account: "public"),
               let object = try? JSONSerialization.jsonObject(with: data),
               let jwk = object as? [String: String] else {
             throw DrelOAuthDeviceKeyError.unavailable
         }
-        NSLog("%@", "[OAuthKey] publicKeyCachedReady")
         return jwk
     }
 
@@ -108,7 +106,6 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
     private func queryIdentityLocked() throws -> DrelOAuthDeviceIdentity? {
         guard let data = try keychainData(account: "identity") else { return nil }
         let identity = try JSONDecoder().decode(DrelOAuthDeviceIdentity.self, from: data)
-        NSLog("%@", "[OAuthKey] identityLoaded usesSE=\(identity.usesSecureEnclave)")
         let publicData = try keychainData(account: "public")
         let keyData = try keychainData(account: identity.deviceID)
         guard identity.usesSecureEnclave || publicData == nil || keyData?.count != 32 else { return identity }
