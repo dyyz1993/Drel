@@ -36,6 +36,14 @@ public final class DrelOAuthAlertConsentPresenter: DrelOAuthConsentPresenting {
         scopes: [String],
         completion: @escaping (Bool) -> Void
     ) {
+        #if DEBUG
+        // Headless UI diagnostics: let a console-attached launch proceed past consent
+        // so stdout of the grant path can be captured without a human tap.
+        if ProcessInfo.processInfo.arguments.contains("--uitest-auto-consent") {
+            completion(true)
+            return
+        }
+        #endif
         let alert = UIAlertController(
             title: "允许「\(appName)」访问工作台",
             message: "服务器：\(resourceOrigin)\n\n权限：\n\(scopes.joined(separator: "\n"))",

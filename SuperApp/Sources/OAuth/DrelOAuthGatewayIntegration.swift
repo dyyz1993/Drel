@@ -273,9 +273,16 @@ public enum DrelOAuthLaunchIntegration {
     ) -> DrelOAuthManagedContext? {
         var oauthContext = try? context(for: target, gatewayIdentity: gatewayIdentity)
         if oauthContext == nil {
+            do { _ = try context(for: target, gatewayIdentity: gatewayIdentity) }
+            catch { NSLog("[OAuthLaunch] context failed app=%@ gateway=%@ error=%@", target.manifest.appID, gatewayIdentity, String(describing: error)) }
             syncGatewayManifests()
             oauthContext = try? context(for: target, gatewayIdentity: gatewayIdentity)
+            if oauthContext == nil {
+                do { _ = try context(for: target, gatewayIdentity: gatewayIdentity) }
+                catch { NSLog("[OAuthLaunch] context failed after sync app=%@ error=%@", target.manifest.appID, String(describing: error)) }
+            }
         }
+        NSLog("[OAuthLaunch] prepareLaunch app=%@ gateway=%@ context=%@", target.manifest.appID, gatewayIdentity, oauthContext == nil ? "nil" : "ok")
         guard let oauthContext else {
             WebBrowserManager.shared.immersiveHostExtensionProvider = nil
             DrelOAuthBridgeInstaller.prepareLaunch(context: DrelOAuthManagedContext(
