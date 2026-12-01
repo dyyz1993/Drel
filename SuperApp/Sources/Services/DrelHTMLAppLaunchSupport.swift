@@ -235,4 +235,45 @@ enum DrelHTMLAppLaunchSupport {
             DrelOAuthBridgeInstaller.attachIfPossible(context: oauthContext)
         }
     }
+
+    /// Cold-start "recent session" restore. A restorable URL that belongs to a trusted
+    /// HTML app must reopen through the immersive app path (offline package + Drel OAuth
+    /// bridge): a plain browser tab blocks the app's `authorization.*` bridge calls with
+    /// "Command not allowed" and the user sees a login card instead of their workspace.
+    /// Returns false when no trusted app claims the URL so the caller can fall back to a
+    /// normal browser.
+    @MainActor
+    @discardableResult
+    static func restoreHTMLAppIfNeeded(url: URL, from presenter: UIViewController) -> Bool {
+        guard let documentOrigin = HTMLAppOrigin.canonicalOrigin(forDocumentURL: url) else { return false }
+        let registry = HTMLAppRuntimeCenter.shared.trustRegistry
+        guard let manifest = registry.registeredManifests().first(where: { manifest in
+            manifest.allowedOrigins.compactMap(HTMLAppOrigin.canonicalDeclaredOrigin).contains(documentOrigin)
+        }) else { return false }
+        let route = url.path.isEmpty ? "/" : url.path
+        Task { @MainActor in
+            guard let slotOwner = acquireLaunchSlot(appID: manifest.appID, route: route, parameters: [:], sourceID: "recentSessionRestore") else { return }
+            defer { releaseLaunchSlot(owner: slotOwner) }
+            do {
+                let target = try await resolveWithColdStartGate {
+                    try makeResolver(trustRegistry: registry).resolve(
+                        appID: manifest.appID,
+                        route: route,
+                        parameters: [:],
+                        source: .restore,
+                        networkPolicy: networkPolicy
+                    )
+                }
+                let diagnostics = OfflineAppDiagnosticsCoordinator.recordLaunchSuccess(target, source: "recentSessionRestore")
+                presentImmersive(target, diagnostics: diagnostics, from: presenter)
+            } catch {
+                OfflineAppDiagnosticsCoordinator.recordLaunchResolutionFailure(
+                    appID: manifest.appID,
+                    source: "recentSessionRestore",
+                    error: error
+                )
+            }
+        }
+        return true
+    }
 }

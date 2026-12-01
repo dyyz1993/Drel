@@ -272,6 +272,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
                       WebBrowserManager.shared.getCurrentBrowser() == nil,
                       self.window?.rootViewController != nil,
                       let url = WebBrowserManager.restorableLastURL() else { return }
+                // A trusted HTML app (e.g. VOT) must reopen as the app, not as a plain
+                // browser tab: only the app path installs the Drel OAuth bridge, so a
+                // tab restore would leave the user on "Command not allowed".
+                if let root = self.window?.rootViewController,
+                   DrelHTMLAppLaunchSupport.restoreHTMLAppIfNeeded(url: url, from: root) {
+                    return
+                }
                 WebBrowserManager.shared.openBrowser(
                     url: url,
                     params: WebBrowserParams(useManifestLoader: false)
