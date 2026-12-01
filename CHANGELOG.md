@@ -16,6 +16,20 @@ Each release line carries three pieces of evidence:
 - **Evidence** — a link to the verification record under
   `docs/testing/results/` or `docs/release/`.
 
+## [1.5.7] — 2026-12-01
+
+### Added
+
+- The "add app by address" screen (typing or scanning) now accepts plain
+  HTTP and LAN addresses such as `http://192.168.1.10:8080` or
+  `http://nas.local:5000`, so apps served from the user's own network open
+  directly instead of being rejected. The screen is user-initiated and
+  behaves like Safari; a push-driven fallback keeps its strict public-HTTPS
+  boundary, and TestFlight builds load plain-HTTP LAN pages via
+  `NSAllowsLocalNetworking` while the iOS local-network permission prompt is
+  described in the app. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.7/verification-165.md](docs/release/1.5.7/verification-165.md)
+
 ## [1.5.6] — 2026-11-28
 
 ### Changed
