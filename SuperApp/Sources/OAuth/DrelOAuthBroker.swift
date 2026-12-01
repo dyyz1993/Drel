@@ -37,8 +37,8 @@ public final class DrelOAuthAlertConsentPresenter: DrelOAuthConsentPresenting {
         completion: @escaping (Bool) -> Void
     ) {
         let alert = UIAlertController(
-            title: "允许 \(appName) 访问 VOT？",
-            message: "\(resourceOrigin)\n\n\(scopes.joined(separator: "\n"))",
+            title: "允许「\(appName)」访问工作台",
+            message: "服务器：\(resourceOrigin)\n\n权限：\n\(scopes.joined(separator: "\n"))",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completion(false) })
@@ -102,7 +102,7 @@ public final class DrelOAuthBroker {
             storage: storage,
             authorizationGatewayKey: authorizationGatewayKey
         )
-        let requested = try DrelOAuthScope.set(scopes)
+        let requested = try DrelOAuthScope.set(scopes.isEmpty ? manifest.scopes.map(\.name) : scopes)
         guard requested.isSubset(of: manifest.scopes) else { throw DrelOAuthError.scopeExceeded }
         let request = try self.request(manifest: manifest, gatewayIdentity: gatewayIdentity, documentOrigin: documentOrigin, scope: requested)
         if let grant = try? loadGrant(for: request),
@@ -110,10 +110,19 @@ public final class DrelOAuthBroker {
            requested.isSubset(of: grant.scope) {
             return status(for: grant)
         }
-        guard let pairingRequestID, !pairingRequestID.isEmpty else {
-            throw DrelOAuthError.pairingRequired
-        }
-        return try await performAuthorization(request: request, pairingRequestID: pairingRequestID)
+        let pairingID = pairingRequestID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pairing = (pairingID?.isEmpty ?? true) ? nil : pairingID
+        NSLog("[OAuthBroker] request consent pairing=%@ scopes=%@", pairing ?? "unpaired", requested.map(\.name).sorted())
+        return try await performAuthorization(
+            request: request,
+            pairingRequestID: pairing,
+            displayName: displayName(for: appID)
+        )
+    }
+
+    private func displayName(for appID: String) -> String {
+        if let name = trustRegistry.manifest(for: appID)?.name, !name.isEmpty { return name }
+        return appID
     }
 
     public func status(
@@ -281,7 +290,8 @@ public final class DrelOAuthBroker {
 
     private func performAuthorization(
         request: DrelOAuthAuthorizationRequest,
-        pairingRequestID: String
+        pairingRequestID: String?,
+        displayName: String
     ) async throws -> DrelOAuthGrantStatus {
         let manifest = try DrelOAuthTrustedManifestReader.validatedManifest(
             appID: request.appID,
@@ -291,17 +301,20 @@ public final class DrelOAuthBroker {
         )
         let allowed = await withCheckedContinuation { continuation in
             Task { @MainActor in
-                consentPresenter.request(appName: request.appID, resourceOrigin: request.resourceOrigin, scopes: request.scope.map(\.name).sorted()) {
+                consentPresenter.request(appName: displayName, resourceOrigin: request.resourceOrigin, scopes: request.scope.map(\.name).sorted()) {
                     continuation.resume(returning: $0)
                 }
             }
         }
         guard allowed else { throw DrelOAuthError.userCancelled }
+        NSLog("[OAuthBroker] completeGrant begin pairing=%@", pairingRequestID ?? "unpaired")
         let grantResponse = try await service.completeGrant(
             resourceBaseURL: manifest.resourceOrigin,
             pairingRequestID: pairingRequestID,
+            displayName: displayName,
             request: request
         )
+        NSLog("[OAuthBroker] completeGrant success grant=%@", grantResponse.grantId)
         let grantedScope = try DrelOAuthScope.set(grantResponse.scope.components(separatedBy: " ").filter { !$0.isEmpty })
         guard grantedScope.isSubset(of: manifest.scopes), request.scope.isSubset(of: grantedScope) else {
             throw DrelOAuthError.scopeExceeded

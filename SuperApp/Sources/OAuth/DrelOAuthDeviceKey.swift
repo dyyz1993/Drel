@@ -34,17 +34,15 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
     public func generateIdentity() throws -> DrelOAuthDeviceIdentity {
         lock.lock()
         defer { lock.unlock() }
-        try deleteIdentity()
-
-        if let secureEnclave = try? SecureEnclave.P256.Signing.PrivateKey() {
-            let identity = DrelOAuthDeviceIdentity(deviceID: UUID().uuidString, usesSecureEnclave: true)
-            try save(identity: identity, data: secureEnclave.dataRepresentation, isSecureEnclave: true)
-            return identity
-        }
+        try deleteIdentityLocked()
 
         let key = try P256.Signing.PrivateKey()
         let identity = DrelOAuthDeviceIdentity(deviceID: UUID().uuidString, usesSecureEnclave: false)
         try save(identity: identity, data: key.rawRepresentation, isSecureEnclave: false)
+        try DrelOAuthKeychainStore(service: service).save(
+            try JSONSerialization.data(withJSONObject: publicKeyJWK(for: key.publicKey), options: [.sortedKeys]),
+            account: "public"
+        )
         return identity
     }
 
@@ -66,19 +64,18 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
 
     public func publicKeyJWK() throws -> [String: String] {
         let identity = try queryIdentity()
+        print("[OAuthKey] publicKeyIdentity usesSE=\(identity?.usesSecureEnclave ?? false)")
         guard let identity else { throw DrelOAuthDeviceKeyError.unavailable }
-        let key: P256.Signing.PublicKey
-        if identity.usesSecureEnclave,
-           let data = try keychainData(account: identity.deviceID),
-           let secureEnclaveKey = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data) {
-            key = secureEnclaveKey.publicKey
-        } else {
-            guard let data = try keychainData(account: identity.deviceID),
-                  let nonEnclaveKey = try? P256.Signing.PrivateKey(rawRepresentation: data) else {
-                throw DrelOAuthDeviceKeyError.unavailable
-            }
-            key = nonEnclaveKey.publicKey
+        guard let data = try keychainData(account: "public"),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let jwk = object as? [String: String] else {
+            throw DrelOAuthDeviceKeyError.unavailable
         }
+        print("[OAuthKey] publicKeyCachedReady")
+        return jwk
+    }
+
+    private func publicKeyJWK(for key: P256.Signing.PublicKey) -> [String: String] {
         let x = key.x963Representation.suffix(64).prefix(32)
         let y = key.x963Representation.suffix(32)
         return [
@@ -92,6 +89,10 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
     public func deleteIdentity() throws {
         lock.lock()
         defer { lock.unlock() }
+        try deleteIdentityLocked()
+    }
+
+    private func deleteIdentityLocked() throws {
         if let identity = try queryIdentityLocked() {
             let store = DrelOAuthKeychainStore(service: service)
             try store.delete(account: identity.deviceID)
@@ -106,12 +107,21 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
 
     private func queryIdentityLocked() throws -> DrelOAuthDeviceIdentity? {
         guard let data = try keychainData(account: "identity") else { return nil }
-        return try JSONDecoder().decode(DrelOAuthDeviceIdentity.self, from: data)
+        let identity = try JSONDecoder().decode(DrelOAuthDeviceIdentity.self, from: data)
+        print("[OAuthKey] identityLoaded usesSE=\(identity.usesSecureEnclave)")
+        let publicData = try keychainData(account: "public")
+        let keyData = try keychainData(account: identity.deviceID)
+        guard identity.usesSecureEnclave || publicData == nil || keyData?.count != 32 else { return identity }
+
+        let store = DrelOAuthKeychainStore(service: service)
+        try? store.delete(account: identity.deviceID)
+        try? store.delete(account: "identity")
+        return nil
     }
 
     private func save(identity: DrelOAuthDeviceIdentity, data: Data, isSecureEnclave: Bool) throws {
         let store = DrelOAuthKeychainStore(service: service)
-        try store.save(.init(grantID: identity.deviceID, refreshToken: ""), account: identity.deviceID)
+        try store.save(data, account: identity.deviceID)
         var query = keychainQuery(account: "identity")
         query[kSecValueData as String] = try JSONEncoder().encode(identity)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
