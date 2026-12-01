@@ -140,7 +140,20 @@ public final class DrelOAuthBridgeHandler: NSObject, WKScriptMessageHandler {
     }
 
     private func message(for error: Error) -> String {
-        (error as? DrelOAuthError).map { code(for: $0) } ?? "authorization_failed"
+        switch error as? DrelOAuthError {
+        case .manifestMissing: return "应用未声明授权配置"
+        case .manifestInvalid: return "应用授权配置无效"
+        case .invalidRequest(let detail): return "授权请求无效：\(detail)"
+        case .scopeExceeded: return "请求的权限超出应用声明范围"
+        case .pairingRequired: return "需要配对链接才能授权此应用"
+        case .consentRequired: return "需要你确认授权"
+        case .networkUnavailable: return "网络不可用，请稍后重试"
+        case .invalidGrant: return "服务端拒绝了授权（可能未开启免配对授权，或配对链接已失效）"
+        case .userCancelled: return "已取消授权"
+        case .keyUnavailable: return "设备密钥不可用"
+        case .authorizationRequired: return "尚未授权"
+        case nil: return "authorization_failed"
+        }
     }
 
     private func send(_ result: [String: Any], callbackID: String, webView: WKWebView?) {
