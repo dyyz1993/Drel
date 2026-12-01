@@ -268,7 +268,7 @@ public final class DrelOAuthBroker {
 
     @discardableResult
     public func refresh(grant: DrelOAuthGrant) async throws -> DrelOAuthGrant {
-        try await refreshFlight.run(contextKey: grant.contextKey) { [service, tokenStore, keyStore, grant, now] in
+        try await refreshFlight.run(contextKey: grant.contextKey) { [service, tokenStore, keyStore, metadataStore, grant, now] in
             let response = try await service.refresh(
                 resourceBaseURL: grant.resourceOrigin,
                 grantID: grant.grantID,
@@ -291,6 +291,10 @@ public final class DrelOAuthBroker {
                 lastRefreshedAt: nowDate
             )
             try tokenStore.saveRefreshToken(refreshed.refreshToken, account: refreshed.contextKey)
+            // loadGrant() requires the Keychain metadata to carry the same refresh token as
+            // the token store; leaving the pre-rotation metadata in place made every later
+            // request look unauthorized and re-prompted for consent every 15 minutes.
+            try metadataStore.save(refreshed)
             _ = try keyStore.currentIdentity() ?? { try keyStore.generateIdentity() }()
             return refreshed
         }

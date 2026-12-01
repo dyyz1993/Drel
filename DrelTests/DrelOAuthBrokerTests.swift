@@ -203,6 +203,10 @@ final class DrelOAuthBrokerTests: XCTestCase {
         XCTAssertEqual(Set(results.map(\.refreshToken)), ["refresh-2"])
         let refreshCount = await counter.value
         XCTAssertEqual(refreshCount, 1)
+        // The rotated refresh token must also land in the Keychain metadata, otherwise the
+        // next loadGrant() sees metadata.refreshToken != token store and re-prompts for consent.
+        let status = try broker.status(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+        XCTAssertEqual(status.status, "granted", "A refreshed grant must still load as granted")
         try DrelOAuthKeychainStore().delete(account: stale.contextKey)
     }
 
