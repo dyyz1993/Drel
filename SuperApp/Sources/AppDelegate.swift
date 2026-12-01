@@ -177,6 +177,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
                 // runtime's grants alive and silently skipped permission UI.
                 HTMLAppRuntimeCenter.shared.permissionLedger.revokeAll()
             }
+            // UI 测试要求每次都从「未授权」开始：清掉 Drel OAuth 的 refresh token，
+            // 让打开 VOT 时重新走 consent → grant（否则上一轮留下的 grant 会静默复用）。
+            if ProcessInfo.processInfo.arguments.contains("--uitest-reset-oauth") {
+                Task { @MainActor in
+                    try? await DrelOAuthBroker().revokeAll(appIDs: [])
+                }
+            }
         } else {
             DispatchQueue.global(qos: .userInitiated).async {
                 TestDataSeeder.populateIfNeeded()
