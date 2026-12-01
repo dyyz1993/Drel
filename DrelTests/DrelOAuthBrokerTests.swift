@@ -52,6 +52,7 @@ final class DrelOAuthBrokerTests: XCTestCase {
     }
 
     private func makeBroker(
+        consent: MockConsent = MockConsent(allowed: true),
         result: @escaping @Sendable (URLRequest) async throws -> (Data, Int)
     ) throws -> DrelOAuthBroker {
         let registry = HTMLAppTrustRegistry(storage: InMemoryStorage())
@@ -78,9 +79,92 @@ final class DrelOAuthBrokerTests: XCTestCase {
             keyStore: MockKeyStore(),
             tokenStore: InMemorySecureTokenStore(),
             httpClient: MockHTTPClient(result: result),
-            consentPresenter: MockConsent(allowed: true),
+            consentPresenter: consent,
             now: { Date(timeIntervalSince1970: 1000) }
         )
+    }
+
+    func testUnpairedConsentGrantsManifestScopesAndIsReusedWithoutConsent() async throws {
+        let consents = Counter()
+        let grants = Counter()
+        let broker = try makeBroker(consent: MockConsent(allowed: true, counter: consents)) { request in
+            switch request.url?.path {
+            case "/api/v1/auth/drel/grants":
+                await grants.increment()
+                let json = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any] ?? [:]
+                XCTAssertNil(json["pairingRequestId"])
+                XCTAssertEqual(json["displayName"] as? String, "VOT")
+                XCTAssertEqual(json["returnRoute"] as? String, "/")
+                XCTAssertEqual(Set(json["requestedScopes"] as? [String] ?? []), ["workspace.read", "bots.read"])
+                XCTAssertNil(Self.jwtClaims(json["deviceGrant"] as? String ?? "")["pairingRequestId"])
+                XCTAssertEqual(request.value(forHTTPHeaderField: "DPoP")?.isEmpty, false)
+                return (Self.grantResponse(refreshToken: "refresh-unpaired"), 200)
+            default:
+                return (Data(#"{"version":"test"}"#.utf8), 200)
+            }
+        }
+        try await broker.revoke(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+
+        // Opening the app without any pairing parameter presents consent once and completes an
+        // unpaired grant carrying the full signed-manifest scope set.
+        let granted = try await broker.authorizationRequest(
+            scopes: [], gatewayIdentity: "gateway", appID: appID, documentOrigin: origin, pairingRequestID: nil
+        )
+        XCTAssertEqual(granted.status, "granted")
+        XCTAssertEqual(Set((granted.scope ?? "").split(separator: " ").map(String.init)), ["workspace.read", "bots.read"])
+        let consentCount = await consents.value
+        let grantCount = await grants.value
+        XCTAssertEqual(consentCount, 1)
+        XCTAssertEqual(grantCount, 1)
+
+        // A protected request then rides the stored grant, and reopening reuses it: no second
+        // consent and no second grant call.
+        let first = try await broker.fetch(
+            gatewayIdentity: "gateway", appID: appID, documentOrigin: origin,
+            request: ["path": "/api/config", "method": "GET"]
+        )
+        XCTAssertEqual(first.status, 200)
+        let second = try await broker.fetch(
+            gatewayIdentity: "gateway", appID: appID, documentOrigin: origin,
+            request: ["path": "/api/config", "method": "GET"]
+        )
+        XCTAssertEqual(second.status, 200)
+        let consentCountAfter = await consents.value
+        let grantCountAfter = await grants.value
+        XCTAssertEqual(consentCountAfter, 1)
+        XCTAssertEqual(grantCountAfter, 1)
+        let status = try broker.status(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+        XCTAssertEqual(status.status, "granted")
+        XCTAssertEqual(Set((status.scope ?? "").split(separator: " ").map(String.init)), ["workspace.read", "bots.read"])
+        try await broker.revoke(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+    }
+
+    func testDecliningUnpairedConsentStopsWithoutAGrant() async throws {
+        let grants = Counter()
+        let broker = try makeBroker(consent: MockConsent(allowed: false)) { request in
+            if request.url?.path == "/api/v1/auth/drel/grants" { await grants.increment() }
+            return (Data(), 404)
+        }
+        try await broker.revoke(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+        do {
+            _ = try await broker.authorizationRequest(
+                scopes: [], gatewayIdentity: "gateway", appID: appID, documentOrigin: origin, pairingRequestID: nil
+            )
+            XCTFail("Declining consent must not create a grant")
+        } catch let error as DrelOAuthError {
+            XCTAssertEqual(error, .userCancelled)
+        }
+        let grantCount = await grants.value
+        XCTAssertEqual(grantCount, 0)
+    }
+
+    private static func jwtClaims(_ token: String) -> [String: Any] {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return [:] }
+        var base64 = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64.append("=") }
+        guard let payload = Data(base64Encoded: base64) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] ?? [:]
     }
 
     func testScopeRequestCannotExceedSignedManifest() async throws {
@@ -101,7 +185,7 @@ final class DrelOAuthBrokerTests: XCTestCase {
 
     func testConcurrentRefreshSharesOneFlightAndRotatesToken() async throws {
         let counter = Counter()
-        let response = grantResponse(refreshToken: "refresh-2")
+        let response = Self.grantResponse(refreshToken: "refresh-2")
         let broker = try makeBroker { request in
             guard request.url?.path == "/api/v1/auth/drel/refresh" else {
                 return (Data(), 404)
@@ -144,7 +228,7 @@ final class DrelOAuthBrokerTests: XCTestCase {
         XCTAssertNil(try DrelOAuthKeychainGrantMetadataStore().load(contextKey: grant.contextKey))
     }
 
-    private func grantResponse(refreshToken: String) -> Data {
+    private static func grantResponse(refreshToken: String) -> Data {
         let object: [String: Any] = [
             "grantId": "rotated-grant",
             "scope": "bots.read workspace.read",
@@ -238,8 +322,14 @@ final class DrelOAuthBrokerTests: XCTestCase {
         }
     }
 
-    private struct MockConsent: DrelOAuthConsentPresenting {
+    private final class MockConsent: DrelOAuthConsentPresenting {
         let allowed: Bool
+        let counter: Counter?
+
+        init(allowed: Bool, counter: Counter? = nil) {
+            self.allowed = allowed
+            self.counter = counter
+        }
 
         @MainActor
         func request(
@@ -248,6 +338,7 @@ final class DrelOAuthBrokerTests: XCTestCase {
             scopes _: [String],
             completion: @escaping (Bool) -> Void
         ) {
+            counter?.increment()
             completion(allowed)
         }
     }

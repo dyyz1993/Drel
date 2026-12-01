@@ -149,7 +149,7 @@ public final class DrelOAuthGatewayAuthorizationIntegration {
         }
     }
 
-    private let transport = Transport()
+    private let transport: Transport
     private let authorizationStore: DrelOAuthAuthorizationSnapshotStore
     public let onboardingService: HTMLAppGatewayOnboardingService
 
@@ -161,24 +161,29 @@ public final class DrelOAuthGatewayAuthorizationIntegration {
         allowsDevelopmentMode: Bool = false,
         authorizationStore: DrelOAuthAuthorizationSnapshotStore = .shared
     ) {
+        let transport = Transport()
         let service = HTMLAppGatewayOnboardingService(
             gatewayRegistry: gatewayRegistry,
             trustRegistry: trustRegistry,
             permissionLedger: permissionLedger,
+            transport: transport,
             webManifestAdapter: HTMLAppWebManifestAdapter(),
             presentationMetadataStore: presentationMetadataStore,
             allowsDevelopmentMode: allowsDevelopmentMode
         )
         self.init(
+            transport: transport,
             onboardingService: service,
             authorizationStore: authorizationStore
         )
     }
 
-    init(
+    private init(
+        transport: Transport,
         onboardingService: HTMLAppGatewayOnboardingService,
         authorizationStore: DrelOAuthAuthorizationSnapshotStore
     ) {
+        self.transport = transport
         self.onboardingService = onboardingService
         self.authorizationStore = authorizationStore
     }
@@ -272,12 +277,16 @@ public enum DrelOAuthLaunchIntegration {
             oauthContext = try? context(for: target, gatewayIdentity: gatewayIdentity)
         }
         guard let oauthContext else {
+            WebBrowserManager.shared.immersiveHostExtensionProvider = nil
             DrelOAuthBridgeInstaller.prepareLaunch(context: DrelOAuthManagedContext(
                 gatewayIdentity: "", authorizationGatewayKey: "", appID: "", origin: "", parameters: [:]
             ))
             return nil
         }
         DrelOAuthBridgeInstaller.prepareLaunch(context: oauthContext)
+        WebBrowserManager.shared.immersiveHostExtensionProvider = {
+            DrelOAuthBrowserHostExtension(context: oauthContext)
+        }
         return oauthContext
     }
 

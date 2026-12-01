@@ -42,37 +42,46 @@ public final class DrelOAuthService {
 
     public func completeGrant(
         resourceBaseURL: String,
-        pairingRequestID: String,
+        pairingRequestID: String?,
+        displayName: String,
         request: DrelOAuthAuthorizationRequest
     ) async throws -> DrelOAuthGrantResponse {
         let grantURL = URL(string: resourceBaseURL + "/api/v1/auth/drel/grants")!
+        _ = try keyStore.currentIdentity() ?? { try keyStore.generateIdentity() }()
+        print("[OAuthNetwork] completeGrant keyReady pairing=\(pairingRequestID ?? "unpaired") url=\(grantURL.absoluteString)")
+        var claims: [String: Any] = [
+            "aud": request.clientID,
+            "clientId": request.clientID,
+            "appId": request.appID,
+            "resourceOrigin": request.resourceOrigin,
+            "scope": request.scope.map(\.name).sorted(),
+            "htm": "POST",
+            "htu": grantURL.absoluteString
+        ]
+        if let pairingRequestID { claims["pairingRequestId"] = pairingRequestID }
         let deviceGrant = try await DrelOAuthJSONWebToken.make(
-            claims: [
-                "aud": request.clientID,
-                "clientId": request.clientID,
-                "appId": request.appID,
-                "pairingRequestId": pairingRequestID,
-                "resourceOrigin": request.resourceOrigin,
-                "scope": request.scope.map(\.name).sorted(),
-                "htm": "POST",
-                "htu": grantURL.absoluteString,
-            ],
+            claims: claims,
             keyStore: keyStore,
             deviceID: "drel-device",
             typ: "drel-device-grant+jwt"
         )
-        let body: [String: Any] = [
-            "pairingRequestId": pairingRequestID,
+        print("[OAuthNetwork] completeGrant deviceGrantReady length=\(deviceGrant.utf8.count)")
+        var body: [String: Any] = [
             "clientId": request.clientID,
             "requestedScopes": request.scope.map(\.name).sorted(),
+            "displayName": displayName,
+            "returnRoute": "/",
             "deviceGrant": deviceGrant
         ]
+        if let pairingRequestID { body["pairingRequestId"] = pairingRequestID }
         var urlRequest = URLRequest(url: grantURL)
         urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = 20
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
         let proof = try await proof(for: urlRequest, accessToken: nil)
         urlRequest.setValue(proof, forHTTPHeaderField: "DPoP")
+        print("[OAuthNetwork] completeGrant proofReady")
         return try await execute(urlRequest)
     }
 
@@ -134,11 +143,16 @@ public final class DrelOAuthService {
     private func executeBody(_ request: URLRequest, expected: Set<Int>) async throws -> (Data, HTTPURLResponse) {
         do {
             let (data, response) = try await httpClient.data(for: request)
+            print("[OAuthNetwork] response status=\(response.statusCode) bytes=\(data.count)")
+            if !expected.contains(response.statusCode) {
+                print("[OAuthNetwork] response body \(String(data: data.prefix(512), encoding: .utf8) ?? "")")
+            }
             guard expected.contains(response.statusCode) else { throw error(for: response.statusCode, data: data) }
             return (data, response)
         } catch let error as DrelOAuthError {
             throw error
         } catch {
+            print("[OAuthNetwork] request failed \(error)")
             throw DrelOAuthError.networkUnavailable
         }
     }

@@ -18,6 +18,7 @@ public final class DrelOAuthBridgeHandler: NSObject, WKScriptMessageHandler {
               ["authorization.request", "authorization.getStatus", "authorization.fetch", "authorization.revoke"].contains(action) else {
             return
         }
+        NSLog("[OAuthBridge] action=%@ params=%@", action, body)
         let parameters = body["params"] as? [String: Any] ?? body
         Task { @MainActor in
             await self.handle(action: action, parameters: parameters, callbackID: callbackID, webView: message.webView)
@@ -49,12 +50,32 @@ public final class DrelOAuthBridgeHandler: NSObject, WKScriptMessageHandler {
                 )
                 result = try dictionary(from: status)
             case "authorization.fetch":
-                let response = try await broker.fetch(
-                    gatewayIdentity: identity.gateway,
-                    appID: identity.appID,
-                    documentOrigin: identity.origin,
-                    request: parameters
-                )
+                let response: DrelOAuthFetchResponse
+                do {
+                    response = try await broker.fetch(
+                        gatewayIdentity: identity.gateway,
+                        appID: identity.appID,
+                        documentOrigin: identity.origin,
+                        request: parameters
+                    )
+                } catch DrelOAuthError.authorizationRequired,
+                        DrelOAuthError.invalidGrant {
+                    let pairingRequestID = (parameters["pairingRequestId"] as? String)
+                        ?? identity.parameters["pairing_request_id"]
+                    _ = try await broker.authorizationRequest(
+                        scopes: parameters["scopes"] as? [String] ?? [],
+                        gatewayIdentity: identity.gateway,
+                        appID: identity.appID,
+                        documentOrigin: identity.origin,
+                        pairingRequestID: pairingRequestID
+                    )
+                    response = try await broker.fetch(
+                        gatewayIdentity: identity.gateway,
+                        appID: identity.appID,
+                        documentOrigin: identity.origin,
+                        request: parameters
+                    )
+                }
                 result = [
                     "status": response.status,
                     "headers": response.headers,
@@ -84,6 +105,7 @@ public final class DrelOAuthBridgeHandler: NSObject, WKScriptMessageHandler {
               runtime.trustRegistry.manifest(for: context.appID) != nil else {
             return ("", "", "", [:])
         }
+        NSLog("[OAuthBridge] identity app=%@ origin=%@ params=%@", context.appID, context.origin, context.parameters)
         return (context.gatewayIdentity, context.appID, context.origin, context.parameters)
     }
 
@@ -130,39 +152,68 @@ public final class DrelOAuthBridgeHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
+public final class DrelOAuthBrowserHostExtension: NSObject, WebBrowserHostExtension {
+    private let broker: DrelOAuthBroker
+    private let context: DrelOAuthManagedContext
+
+    public init(broker: DrelOAuthBroker = DrelOAuthBroker(), context: DrelOAuthManagedContext) {
+        self.broker = broker
+        self.context = context
+    }
+
+    public func install(on webView: WKWebView, bridge: WebJavaScriptBridge) {
+        DrelOAuthBridgeInstaller.install(on: webView, broker: broker, context: context)
+    }
+}
+
 public enum DrelOAuthBridgeInstaller {
     private static let installedControllersLock = NSLock()
     private static var installedControllers: Set<ObjectIdentifier> = []
     public static let bridgeOverrideJavaScript = """
     (() => {
-      if (!window.BarkBridge || window.__drelOAuthBridgeInstalled) return;
-      const originalCallNative = window.BarkBridge.callNative.bind(window.BarkBridge);
-      window.BarkBridge.callNative = (action, params) => {
-        if (!action || !action.startsWith('authorization.')) return originalCallNative(action, params);
-        return new Promise((resolve, reject) => {
-          const id = 'oauth_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-          window.BarkBridge.callbacks[id] = result => {
-            if (result.success !== false) resolve(result);
-            else reject(new Error(result.error || result.code || 'Authorization failed'));
-          };
-          window.webkit.messageHandlers.DrelOAuthBridge.postMessage({
-            action,
-            params: params || {},
-            messageId: id,
-            callbackId: id
+      if (window.__drelOAuthBridgeInstalled) return;
+      const install = (bridge) => {
+        if (!bridge || typeof bridge.callNative !== 'function' || window.__drelOAuthBridgeInstalled) return;
+        const originalCallNative = bridge.callNative.bind(bridge);
+        bridge.callNative = (action, params) => {
+          if (!action || !action.startsWith('authorization.')) return originalCallNative(action, params);
+          return new Promise((resolve, reject) => {
+            const id = 'oauth_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+            (bridge._callbacks || bridge.callbacks || {})[id] = result => {
+              if (result.success !== false) resolve(result);
+              else reject(new Error(result.error || result.code || 'Authorization failed'));
+            };
+            window.webkit.messageHandlers.DrelOAuthBridge.postMessage({
+              action,
+              params: params || {},
+              messageId: id,
+              callbackId: id
+            });
           });
+        };
+        window.__drelOAuthBridgeInstalled = true;
+        window.__drelOAuthBridgeTeardown = () => {
+          bridge.callNative = originalCallNative;
+          delete window.__drelOAuthBridgeInstalled;
+          delete window.__drelOAuthBridgeTeardown;
+        };
+      };
+      if (window.BarkBridge) {
+        install(window.BarkBridge);
+      } else {
+        let nativeBridge;
+        Object.defineProperty(window, 'BarkBridge', {
+          configurable: true,
+          get: () => nativeBridge,
+          set: (bridge) => {
+            nativeBridge = bridge;
+            install(bridge);
+          }
         });
-      };
-      window.__drelOAuthBridgeInstalled = true;
-      window.__drelOAuthBridgeTeardown = () => {
-        window.BarkBridge.callNative = originalCallNative;
-        delete window.__drelOAuthBridgeInstalled;
-        delete window.__drelOAuthBridgeTeardown;
-      };
+      }
     })();
     """
 
-    @MainActor
     public static func install(
         on webView: WKWebView,
         broker: DrelOAuthBroker,
