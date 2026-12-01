@@ -192,10 +192,10 @@ public enum DrelOAuthBridgeInstaller {
           if (!action || !action.startsWith('authorization.')) return originalCallNative(action, params);
           return new Promise((resolve, reject) => {
             const id = 'oauth_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-            (bridge._callbacks || bridge.callbacks || {})[id] = result => {
-              if (result.success !== false) resolve(result);
-              else reject(new Error(result.error || result.code || 'Authorization failed'));
-            };
+            // BarkBridge.receiveResult() expects {resolve, reject} entries and settles them
+            // itself (success !== false → resolve, otherwise reject(new Error(result.error))).
+            const callbacks = bridge._callbacks || bridge.callbacks || (bridge._callbacks = {});
+            callbacks[id] = { resolve, reject };
             window.webkit.messageHandlers.DrelOAuthBridge.postMessage({
               action,
               params: params || {},
@@ -232,6 +232,7 @@ public enum DrelOAuthBridgeInstaller {
         broker: DrelOAuthBroker,
         context: DrelOAuthManagedContext
     ) {
+        NSLog("[OAuthInstall] install on webView=%@ app=%@ origin=%@", webView.url?.absoluteString ?? "nil", context.appID, context.origin)
         let controller = webView.configuration.userContentController
         controller.removeScriptMessageHandler(forName: DrelOAuthBridgeHandler.messageHandlerName)
         controller.add(DrelOAuthBridgeHandler(broker: broker), name: DrelOAuthBridgeHandler.messageHandlerName)
