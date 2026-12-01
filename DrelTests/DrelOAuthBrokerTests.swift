@@ -232,6 +232,48 @@ final class DrelOAuthBrokerTests: XCTestCase {
         XCTAssertNil(try DrelOAuthKeychainGrantMetadataStore().load(contextKey: grant.contextKey))
     }
 
+    func testRefreshRejectedByServerDropsTheDeadGrantAndAsksForAuthorization() async throws {
+        let broker = try makeBroker { request in
+            request.url?.path == "/api/v1/auth/drel/refresh"
+                ? (Data(#"{"error":"invalid_grant"}"#.utf8), 400)
+                : (Data(), 404)
+        }
+        let grant = grant(expiresIn: -10)
+        try broker.storeGrantForTesting(grant)
+
+        do {
+            _ = try await broker.refresh(grant: grant)
+            XCTFail("A refresh the server rejected must not hand back a grant")
+        } catch let error as DrelOAuthError {
+            XCTAssertEqual(error, .authorizationRequired)
+        }
+
+        // The local copy still looks valid for months; it must be gone so the bridge
+        // re-authorizes instead of retrying the dead token on every poll.
+        let status = try broker.status(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+        XCTAssertEqual(status.status, "consent_required")
+        XCTAssertNil(try DrelOAuthKeychainGrantMetadataStore().load(contextKey: grant.contextKey))
+    }
+
+    func testRefreshTransportFailureKeepsTheGrantForRetry() async throws {
+        let broker = try makeBroker { request in
+            request.url?.path == "/api/v1/auth/drel/refresh" ? (Data(), 503) : (Data(), 404)
+        }
+        let grant = grant(expiresIn: -10)
+        try broker.storeGrantForTesting(grant)
+
+        do {
+            _ = try await broker.refresh(grant: grant)
+            XCTFail("An unreachable refresh endpoint must fail the call")
+        } catch let error as DrelOAuthError {
+            XCTAssertEqual(error, .networkUnavailable)
+        }
+
+        let status = try broker.status(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+        XCTAssertEqual(status.status, "granted", "A transport failure says nothing about the grant")
+        try DrelOAuthKeychainStore().delete(account: grant.contextKey)
+    }
+
     private static func grantResponse(refreshToken: String) -> Data {
         let object: [String: Any] = [
             "grantId": "rotated-grant",

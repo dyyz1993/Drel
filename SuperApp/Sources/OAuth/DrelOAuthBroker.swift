@@ -269,11 +269,21 @@ public final class DrelOAuthBroker {
     @discardableResult
     public func refresh(grant: DrelOAuthGrant) async throws -> DrelOAuthGrant {
         try await refreshFlight.run(contextKey: grant.contextKey) { [service, tokenStore, keyStore, metadataStore, grant, now] in
-            let response = try await service.refresh(
-                resourceBaseURL: grant.resourceOrigin,
-                grantID: grant.grantID,
-                refreshToken: grant.refreshToken
-            )
+            let response: DrelOAuthGrantResponse
+            do {
+                response = try await service.refresh(
+                    resourceBaseURL: grant.resourceOrigin,
+                    grantID: grant.grantID,
+                    refreshToken: grant.refreshToken
+                )
+            } catch DrelOAuthError.invalidGrant {
+                // The server no longer honours this grant (rotated elsewhere, revoked, or device
+                // binding lost). The local copy still looks valid for months, so drop it here;
+                // otherwise every request retries with it forever and never re-authorizes.
+                try? tokenStore.delete(account: grant.contextKey)
+                try? metadataStore.delete(contextKey: grant.contextKey)
+                throw DrelOAuthError.authorizationRequired
+            }
             let nowDate = now()
             let refreshed = DrelOAuthGrant(
                 contextKey: grant.contextKey,
