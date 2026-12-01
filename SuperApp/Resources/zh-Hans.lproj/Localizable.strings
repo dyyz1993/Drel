@@ -473,14 +473,14 @@
 "app.open.fallback.resolution" = "打开应用时出现问题：%@";
 "app.open.fallback.untrusted" = "这个链接没有通过签名清单或路由校验。";
 "app.registration.title" = "输入应用地址";
-"app.registration.placeholder" = "输入 https://... 或 app.xxx.yyy";
+"app.registration.placeholder" = "输入 http(s)://... 或 app.xxx.yyy";
 "app.registration.scan" = "扫码";
 "app.registration.scan.tip" = "扫描应用地址或应用 ID 的二维码";
 "app.registration.camera.denied.title" = "无法使用相机";
 "app.registration.camera.denied.message" = "你仍可以粘贴应用地址或应用 ID，或前往系统设置允许 Drel 访问相机。";
 "app.registration.paste" = "粘贴";
 "app.registration.add" = "添加";
-"app.registration.invalid_input" = "请输入有效的 https 链接或 app.xxx.yyy 形式的应用 ID。";
+"app.registration.invalid_input" = "请输入有效的 http(s) 链接（局域网地址也可以）或 app.xxx.yyy 形式的应用 ID。";
 "app.registration.app_not_found" = "没找到这个应用的签名清单，已用网页打开";
 "favorite.empty_title" = "暂无收藏";
 "favorite.empty_description" = "收藏的链接会显示在这里";

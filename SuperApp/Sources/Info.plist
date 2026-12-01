@@ -94,7 +94,11 @@
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>允许你打开局域网里的应用和服务（例如家里服务器上的页面）</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

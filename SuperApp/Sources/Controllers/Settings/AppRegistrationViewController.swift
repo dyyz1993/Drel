@@ -206,7 +206,7 @@ final class AppRegistrationViewController: UIViewController {
 
     private func validatedURL(from input: String) -> URL? {
         guard input.count <= 2_048 else { return nil }
-        return DrelAppOpenFallback.trustedHTTPSURLForRegistration(from: input)
+        return DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: input)
     }
 
     private func validatedAppID(from input: String) -> String? {
