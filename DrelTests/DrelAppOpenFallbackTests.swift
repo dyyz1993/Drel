@@ -72,10 +72,56 @@ final class DrelAppOpenFallbackTests: XCTestCase {
             return XCTFail("expected a browser fallback")
         }
         XCTAssertEqual(url.absoluteString, "https://vot.19930810.xyz/", "userinfo URL must be dropped, derivation wins")
-        XCTAssertNil(DrelAppOpenFallback.trustedHTTPSURLForRegistration(from: "https://user:pw@example.com/"))
-        XCTAssertNil(DrelAppOpenFallback.trustedHTTPSURLForRegistration(from: "https://127.0.0.1/"))
-        XCTAssertNil(DrelAppOpenFallback.trustedHTTPSURLForRegistration(from: "http://example.com/"))
-        XCTAssertNotNil(DrelAppOpenFallback.trustedHTTPSURLForRegistration(from: "https://example.com/path"))
+    }
+
+    /// "Add app by address" is user-initiated, so it behaves like Safari:
+    /// http and https on any host (including LAN) are accepted, while an
+    /// embedded userinfo component that reads as one host but navigates to
+    /// another is still rejected. Push-driven fallbacks stay strict above.
+    func testUserProvidedRegistrationURLAcceptsLANAndPlainHTTP() {
+        XCTAssertEqual(
+            DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "http://192.168.1.10:8080/index.html")?.absoluteString,
+            "http://192.168.1.10:8080/index.html"
+        )
+        XCTAssertEqual(
+            DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "http://nas.local:5000/")?.absoluteString,
+            "http://nas.local:5000/"
+        )
+        XCTAssertEqual(
+            DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "http://127.0.0.1:9000/")?.absoluteString,
+            "http://127.0.0.1:9000/"
+        )
+        XCTAssertEqual(
+            DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "HTTPS://Example.com/Path")?.absoluteString,
+            "HTTPS://Example.com/Path",
+            "upper-case input is accepted; URL keeps its original spelling"
+        )
+        XCTAssertNil(DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "https://user:pw@example.com/"))
+        XCTAssertNil(DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "ftp://example.com/"))
+        XCTAssertNil(DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "file:///etc/hosts"))
+        XCTAssertNil(DrelAppOpenFallback.trustedUserProvidedURLForRegistration(from: "not a url"))
+    }
+
+    /// The push-driven fallback keeps its strict public-HTTPS boundary: a
+    /// remote push must not be able to aim the in-app browser at the device's
+    /// LAN. A push carrying a LAN URL does not open anything from itself.
+    func testPushFallbackStillRejectsLANURLs() {
+        let payload = PushPayload(userInfo: [
+            "appId": "app.example.com",
+            "route": "/",
+            "url": "http://192.168.1.10/admin",
+            "title": "LAN push"
+        ])
+        let decision = DrelAppOpenFallback.decide(
+            appID: "app.example.com",
+            route: "/",
+            untrustedManifests: [],
+            payload: payload
+        )
+        guard case .openInBrowser(let url, _) = decision else {
+            return XCTFail("expected derivation to answer the push")
+        }
+        XCTAssertEqual(url.absoluteString, "https://example.com/", "LAN push URL must be dropped, derivation wins")
     }
 
     func testDecidePrefersHTTPSURLFromPayload() {
