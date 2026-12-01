@@ -50,7 +50,6 @@ enum DrelOAuthJSONWebToken {
     ) async throws -> String {
         var header: [String: Any] = ["typ": typ, "alg": "ES256"]
         header["jwk"] = try keyStore.publicKeyJWK()
-        NSLog("%@", "[OAuthJWT] publicKeyReady typ=\(typ)")
         var proofClaims = claims
         let now = Int(Date().timeIntervalSince1970)
         proofClaims["iat"] = now
@@ -61,9 +60,7 @@ enum DrelOAuthJSONWebToken {
             proofClaims["ath"] = DrelOAuthPKCE.base64URL(Data(SHA256.hash(data: Data(accessToken.utf8))))
         }
         let encoded = (try encodedJSON(header)) + "." + (try encodedJSON(proofClaims))
-        NSLog("%@", "[OAuthJWT] encodedReady length=\(encoded.utf8.count)")
         let signature = try keyStore.sign(payload: Data(encoded.utf8))
-        NSLog("%@", "[OAuthJWT] signedReady length=\(signature.rawRepresentation.count)")
         return encoded + "." + DrelOAuthPKCE.base64URL(signature.rawRepresentation)
     }
 

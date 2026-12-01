@@ -48,7 +48,6 @@ public final class DrelOAuthService {
     ) async throws -> DrelOAuthGrantResponse {
         let grantURL = URL(string: resourceBaseURL + "/api/v1/auth/drel/grants")!
         _ = try keyStore.currentIdentity() ?? { try keyStore.generateIdentity() }()
-        NSLog("%@", "[OAuthNetwork] completeGrant keyReady pairing=\(pairingRequestID ?? "unpaired") url=\(grantURL.absoluteString)")
         var claims: [String: Any] = [
             "aud": request.clientID,
             "clientId": request.clientID,
@@ -65,7 +64,6 @@ public final class DrelOAuthService {
             deviceID: "drel-device",
             typ: "drel-device-grant+jwt"
         )
-        NSLog("%@", "[OAuthNetwork] completeGrant deviceGrantReady length=\(deviceGrant.utf8.count)")
         var body: [String: Any] = [
             "clientId": request.clientID,
             "requestedScopes": request.scope.map(\.name).sorted(),
@@ -81,7 +79,6 @@ public final class DrelOAuthService {
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
         let proof = try await proof(for: urlRequest, accessToken: nil)
         urlRequest.setValue(proof, forHTTPHeaderField: "DPoP")
-        NSLog("%@", "[OAuthNetwork] completeGrant proofReady")
         return try await execute(urlRequest)
     }
 
@@ -143,7 +140,7 @@ public final class DrelOAuthService {
     private func executeBody(_ request: URLRequest, expected: Set<Int>) async throws -> (Data, HTTPURLResponse) {
         do {
             let (data, response) = try await httpClient.data(for: request)
-            NSLog("%@", "[OAuthNetwork] response status=\(response.statusCode) bytes=\(data.count)")
+            
             if !expected.contains(response.statusCode) {
                 NSLog("%@", "[OAuthNetwork] response body \(String(data: data.prefix(512), encoding: .utf8) ?? "")")
             }
