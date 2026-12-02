@@ -1,14 +1,14 @@
 {
   "schemaVersion": "1",
   "appId": "dev.gyro.offline",
-  "version": "11",
-  "entrypoint": "bridge-gyro.v11.html",
+  "version": "12",
+  "entrypoint": "bridge-gyro.v12.html",
   "files": [
     {
-      "path": "bridge-gyro.v11.html",
-      "url": "https://gyro.drel.app/bridge-gyro.v11.html",
-      "sha256": "09178f0d50aa9af8aae85f7358074b726ef217b3c5eedfebc99dc44a72a92a8d",
-      "size": 19446,
+      "path": "bridge-gyro.v12.html",
+      "url": "https://gyro.drel.app/bridge-gyro.v12.html",
+      "sha256": "50ccb07c96944db4bf864796a14d5bab745aac8898a140ef272559fc97fc0067",
+      "size": 22010,
       "mimeType": "text/html"
     }
   ]

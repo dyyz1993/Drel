@@ -141,3 +141,51 @@ v8 真机复测：开始后 18Hz，校准后 30Hz，游戏结束显示 `传感�
 （截图 `iphone-130-settings-build.jpg` 保留在内部记录）
 
 （截图 `iphone-130-gyro-v8-bridge.jpg` 保留在内部记录）
+
+## v12：采样率可切换 + 校准按时间门控（2026-12-02）
+
+### 31Hz 从哪来（代码实锤）
+
+- 网页两处 `startAccelerometer` 都传 `interval: 0.033`（v11 第 176、281 行）→ 30Hz 请求值；
+  真机 HUD 显示 31Hz = 30Hz + 计时抖动，不是链路瓶颈。
+- 原生 `WebSensorsHandler.swift:45/86` 把 JS 的 `interval` 原样写给
+  `CMMotionManager.accelerometerUpdateInterval`（未传则默认 0.1s = 10Hz），每个样本在主线程
+  经 `evaluateJavaScript("BarkBridge.receiveEvent(...)")` 直送（149–153 行），JS 侧不节流、不合并。
+- 游戏循环 60fps（`requestAnimationFrame`）只读最新 `tilt`，输入延迟上限 = 1 个采样间隔。
+- 30Hz 是有意的：v8 起真机基线「校准后 30Hz」（上文 Build 130 一节）。
+
+### v12 改了什么（`test_resources/gyro/host/public/bridge-gyro.v12.html`，默认行为不变）
+
+1. **采样率开关**：调试面板新增「采样 30Hz」按钮，切换 30↔60Hz，偏好存
+   `localStorage["gyro-bridge-rate"]`，下一次「开始游戏」生效。切换本身不发 bridge 调用——
+   「允许一次」授权下每次 `sensors` 调用都会再弹面板（`HTMLAppRuntime.swift:729–743`），
+   所以网页里**不能**在结束页发 `stopAccelerometer`。
+2. **校准按时间门控**：≥1 s 且 ≥30 样本才评估（原为 30 样本即评估）。30Hz 下等价；
+   60Hz 下校准不会被缩短到 0.5 s。
+3. **调试 DOM 限频**：面板收起时事件流不再每个样本重写 `#debugFacts`（原先 30 次/秒），
+   面板打开时限 10Hz。减少纯 JS/DOM 开销，对「面板开着玩」的延迟有帮助。
+
+node 桩验证 16/16：默认 30Hz、切换持久化、`callNative("sensors",{action:"startAccelerometer",interval})`
+在 60Hz 下收到 `0.01667`、30/60Hz 校准门控、面板收起 0 次重写。
+
+### 真机量 Hz / A/B 步骤
+
+1. 安装 v12 后打开游戏，HUD 右侧 `Hz` 芯片即 JS 侧每秒收到的事件数（已含主线程排队损耗，
+   是端到端有效频率）。静置读 3 个数取中位：预期 30Hz 档 ≈ 30±2。
+2. 点「传感器调试」→「采样 30Hz」变「采样 60Hz」→「收起调试」→「再来一局」：
+   `CALL startAccelerometer {"interval":0.0167}` 出现在调试日志，Hz 芯片预期 ≈ 60±4。
+   若仍 ≈30，说明该机型 CoreMotion 把 interval 夹到了下限（SDK 头文件注明有上下限），
+   60Hz 档在此机型无效，保持 30Hz 默认即可。
+3. 每档各玩 3 局对比手感（快速左右倾的跟随感）；差异说不出来就保持 30Hz 默认。
+4. 想改默认：改 `sampleInterval()` 里的 `0.033` 一处常量，重算 sha/size，出新包版本。
+
+### 未做 / 后续建议
+
+- **结束页停流**（真省电点）：流在「撞上了！」页仍以 30Hz 跑，但网页停流会触发授权面板。
+  干净修法在框架：把 `stopAccelerometer`/`stopGyroscope` 判为免授权（停流不暴露数据），
+  属 `HTMLAppBridgeCapabilityPolicy` 策略变更，需框架发版 + Drel 钉版，本轮未动。
+- **>60Hz**：若要 100Hz+，应改为原生侧按帧合批（一次 `evaluateJavaScript` 带多个样本），
+  而不是继续加每样本一次 IPC；本轮无需求，未改原生。
+- **发布**：v12 的 `package.json`（sha `50ccb07c…`，22010 B）与 `bridge-gyro.webmanifest`
+  已在仓库更新；`gyro.drel.app` 部署与官方网关登记（全局 + deviceKey 私有条目，
+  见 ERR-20261117-001）未做，由主任务决定。
