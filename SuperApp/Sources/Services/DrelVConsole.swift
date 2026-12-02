@@ -12,6 +12,13 @@ import WebBridgeKit
 ///
 /// Enabled by Settings → 「网页调试面板」, or for a single launch by `vconsole=1`
 /// (`vconsole=0` forces it off).
+///
+/// Bundled library: `SuperApp/Resources/vconsole/vconsole.min.js` is the unmodified
+/// `dist/vconsole.min.js` of vConsole 3.15.1 (MIT, Tencent) from npm `vconsole@3.15.1`
+/// — `dist.integrity sha512-KH8XLdrq9T5YHJO/ixrjivHfmF2PC2CdVoK6RWZB4yftMykYIaXY1mxZYAic70vADM54kpMQF+dYmvl5NRNy1g==`,
+/// file sha256 `341885ebd1db9f578514e86279a449c0a698be8826d94941808d6b556283ea16`.
+/// To upgrade: `npm pack vconsole@<ver>`, replace the file, refresh both hashes here
+/// and the version assertion in `DrelVConsoleTests`.
 public enum DrelVConsole {
     public static let settingsKey = "drel.vconsole.enabled"
     public static let launchParameter = "vconsole"
