@@ -233,6 +233,9 @@ enum DrelHTMLAppLaunchSupport {
             animated: animated
         ) { _ in
             DrelOAuthBridgeInstaller.attachIfPossible(context: oauthContext)
+            if DrelVConsole.shouldEnable(parameters: target.context.parameters) {
+                DrelVConsole.attachIfPossible()
+            }
         }
     }
 

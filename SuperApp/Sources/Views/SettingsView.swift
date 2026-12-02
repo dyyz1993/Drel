@@ -11,6 +11,7 @@ struct SettingsView: View {
     #endif
     @State private var appeared = false
     @State private var notificationPermissionSummary = "检查中"
+    @State private var webDebugPanelEnabled = DrelVConsole.isEnabledBySetting
     @AppStorage(SettingsPreferenceKeys.defaultStartupAppID) private var defaultStartupAppID = ""
 
     #if !DREL_RELEASE_MINIMAL_SETTINGS
@@ -219,12 +220,21 @@ struct SettingsView: View {
             iconBackgroundColor: item.iconBackgroundColor ?? .clear,
             iconTintColor: item.iconTintColor ?? ThemeTokens.Color.primary,
             title: item.title,
-            trailingText: item.action == .notificationSettings
-                ? notificationPermissionSummary
-                : item.value,
+            trailingText: item.hasToggle
+                ? nil
+                : item.action == .notificationSettings
+                    ? notificationPermissionSummary
+                    : item.value,
             showChevron: item.showArrow,
             isToggle: item.hasToggle,
-            isToggleOn: .constant(false),
+            isToggleOn: Binding(
+                get: { item.action == .webDebugPanel ? webDebugPanelEnabled : item.toggleIsOn },
+                set: { newValue in
+                    guard item.action == .webDebugPanel else { return }
+                    webDebugPanelEnabled = newValue
+                    DrelVConsole.isEnabledBySetting = newValue
+                }
+            ),
             isDestructive: false,
             badge: item.badge,
             toggleAccessibilityIdentifier: item.action.map { "settings.toggle.\($0.rawValue)" },
@@ -278,6 +288,7 @@ struct SettingsView: View {
         case .debugPanel: onNavigate(.debugPanel)
         case .cacheDashboard: onNavigate(.cacheDashboard)
         case .offlineDiagnostics: onNavigate(.offlineDiagnostics)
+        case .webDebugPanel: break
         case .exportDiagnostics: onNavigate(.exportDiagnostics)
         case .debugCenter: onNavigate(.debugCenter)
         case .deepLinks: onNavigate(.deepLinks)

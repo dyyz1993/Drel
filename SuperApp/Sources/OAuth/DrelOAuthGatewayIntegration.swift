@@ -283,8 +283,11 @@ public enum DrelOAuthLaunchIntegration {
             }
         }
         NSLog("[OAuthLaunch] prepareLaunch app=%@ gateway=%@ context=%@", target.manifest.appID, gatewayIdentity, oauthContext == nil ? "nil" : "ok")
+        let vconsole = DrelVConsole.shouldEnable(parameters: target.context.parameters)
         guard let oauthContext else {
-            WebBrowserManager.shared.immersiveHostExtensionProvider = nil
+            WebBrowserManager.shared.immersiveHostExtensionProvider = vconsole
+                ? { DrelBrowserHostExtension(parts: [DrelVConsoleHostExtension()]) }
+                : nil
             DrelOAuthBridgeInstaller.prepareLaunch(context: DrelOAuthManagedContext(
                 gatewayIdentity: "", authorizationGatewayKey: "", appID: "", origin: "", parameters: [:]
             ))
@@ -292,7 +295,9 @@ public enum DrelOAuthLaunchIntegration {
         }
         DrelOAuthBridgeInstaller.prepareLaunch(context: oauthContext)
         WebBrowserManager.shared.immersiveHostExtensionProvider = {
-            DrelOAuthBrowserHostExtension(context: oauthContext)
+            var parts: [WebBrowserHostExtension] = [DrelOAuthBrowserHostExtension(context: oauthContext)]
+            if vconsole { parts.append(DrelVConsoleHostExtension()) }
+            return DrelBrowserHostExtension(parts: parts)
         }
         return oauthContext
     }

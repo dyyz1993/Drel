@@ -32,6 +32,7 @@ class SettingsViewModel {
         case deepLinks
         case cacheDashboard
         case offlineDiagnostics
+        case webDebugPanel
         case exportDiagnostics
         case about
     }
@@ -267,6 +268,18 @@ class SettingsViewModel {
                     value: "本机保留最近记录",
                     iconBackgroundColor: eb,
                     iconTintColor: et
+                ),
+                SettingsItem(
+                    icon: nil,
+                    lucideIcon: .terminal,
+                    title: "网页调试面板",
+                    action: .webDebugPanel,
+                    value: nil,
+                    showArrow: false,
+                    iconBackgroundColor: tb,
+                    iconTintColor: tt,
+                    hasToggle: true,
+                    toggleIsOn: DrelVConsole.isEnabledBySetting
                 )
             ])
         sections.append(SettingsSection(header: L10n.tr("settings.section.preferences"), items: preferenceItems))
