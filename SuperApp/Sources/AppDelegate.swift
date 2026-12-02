@@ -119,6 +119,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         let start = Date()
 
         CrashLogManager.shared.initialize()
+        DrelSessionExitSentinel.shared.checkPreviousSession()
         NetworkMonitor.shared.startMonitoring()
         HTMLAppHostUI.settingsViewControllerProvider = SuperAppHTMLAppSettingsProvider.shared
         DrelOfflineDiagnostics.presentationProvider = { hostViewController, appID in
@@ -617,10 +618,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        DrelSessionExitSentinel.shared.markBackground()
         Log.info("App entering background", category: .general)
     }
 
+    func applicationWillTerminate(_ application: UIApplication) {
+        DrelSessionExitSentinel.shared.markBackground()
+    }
+
     func applicationDidBecomeActive(_ application: UIApplication) {
+        DrelSessionExitSentinel.shared.markActive()
         // Import push payloads recorded by the Notification Service Extension
         // while the app was backgrounded or killed (Bark-style recovery).
         Task {

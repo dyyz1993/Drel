@@ -609,7 +609,6 @@ xcrun simctl openurl 79EA5C9F-C501-47FD-8D1B-2DE497F5CDD0 \
 ## Current Availability Verdict
 
 ## Push Relay `/ws/stream` Retry Storm Evidence (2026-10-23)
-
 The optional SSE push relay was hammering a server that has no SSE route.
 Confirmed and fixed on 2026-10-23.
 
@@ -678,3 +677,7 @@ The items not marked fully available are real-device/system-level flows, Push/Ba
 - Background/lock-screen notification behavior
 - Phone-specific backend reachability and LAN/firewall/VPN differences outside simulator
 - Diagnostics system share-sheet presentation remains manual-only; diagnostics copy/export-file, network seeded content/clear, and Manifest full smart-load WebView execution are now proven by UI automation
+
+## Drel ↔ VOT Integration Status (2026-12-02)
+
+Per-item evidence (fast login, token refresh, `/oauth/pairing`, the VOT Home-Screen return, gyro sample rate) lives in `docs/verification/drel-vot-integration-status-20261202.md`. This pass added the session-exit sentinel (`DrelSessionExitSentinel`, unit 7/7, simulator artifact verified: two foreground `simctl terminate` runs left two `drel.sessionExit.history` records) and a Jetsam/watchdog forensic checklist for the 12-01 "returned to Home Screen without a crash report" incident. No real-device run was performed in this pass; the real-device results quoted there come from the 12-02 ledger of another session.
