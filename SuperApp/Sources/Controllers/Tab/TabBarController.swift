@@ -650,8 +650,6 @@ class TabBarController: UITabBarController {
             #else
             showAppShellInfo(title: "Links", message: "Deep Link tools are available in DEBUG builds.")
             #endif
-        case .webDebugPanel:
-            break
         case .about:
             let vc = UIHostingController(rootView: AboutView())
             vc.title = L10n.tr("about.title")
