@@ -84,7 +84,6 @@ public enum DrelVConsole {
     /// Installs the document-start script for every later navigation and, when the
     /// web view already shows a document, evaluates the same source so the panel
     /// shows up on the current page without a reload.
-    @MainActor
     public static func install(into webView: WKWebView) {
         guard let source = scriptSource() else { return }
         let controller = webView.configuration.userContentController
@@ -121,7 +120,7 @@ public enum DrelVConsole {
 }
 
 public final class DrelVConsoleHostExtension: NSObject, WebBrowserHostExtension {
-    public init() {}
+    public override init() {}
 
     public func install(on webView: WKWebView, bridge: WebJavaScriptBridge) {
         DrelVConsole.install(into: webView)
