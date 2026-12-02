@@ -33,6 +33,7 @@ enum OfflineAppDiagnosticsCoordinator {
         _ target: HTMLAppLaunchTarget,
         source: String
     ) -> WebBrowserParams.OfflineDiagnosticsContext {
+        DrelSessionExitSentinel.shared.noteOpenedApp(target.manifest.appID)
         let diagnostics = begin(manifest: target.manifest, source: source)
         DrelOfflineDiagnostics.shared.record(
             attemptID: diagnostics.attemptID,
