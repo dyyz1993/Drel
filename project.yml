@@ -35,6 +35,7 @@ targets:
         excludes:
           - "**/*.strings"
           - "**/*.lproj/**"
+          - "vconsole/README.md"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.webbridgekit.superapp
