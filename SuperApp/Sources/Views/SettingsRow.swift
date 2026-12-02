@@ -23,7 +23,7 @@ struct SettingsRow: View {
             if isToggle {
                 Button(
                     action: { isToggleOn.toggle() },
-                    label: { rowContent.allowsHitTesting(false) }
+                    label: { rowContent }
                 )
                 .buttonStyle(PlainButtonStyle())
                 .accessibilityAddTraits(.isButton)
@@ -85,6 +85,12 @@ struct SettingsRow: View {
             if isToggle {
                 Toggle("", isOn: $isToggleOn)
                     .labelsHidden()
+                    // The row itself is the button; the switch only mirrors the
+                    // value. Keeping it out of hit testing stops it from
+                    // swallowing the tap, and leaving rowContent hittable keeps
+                    // the whole row tappable (disabling the label collapsed the
+                    // button's hit area to nothing).
+                    .allowsHitTesting(false)
                     .accessibilityIdentifier(toggleAccessibilityIdentifier ?? "settings.toggle")
             } else if showChevron {
                 Image(systemName: "chevron.right")
