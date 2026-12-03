@@ -30,7 +30,13 @@ async function open({ url, title = "", presentation = "sheet" }) {
   }
   const request = (action, sessionId) =>
     Promise.resolve().then(() => bridge.postMessage({ action, sessionId }))
-      .catch(() => ({ status: "unavailable" }));
+      .then(result => {
+        if (result?.status === "closed" || result?.status === "failed") return result;
+        if (action === "ready" && result?.status === "ready" &&
+            Number.isFinite(result.navigationMs) && result.navigationMs >= 0) return result;
+        return { status: "indeterminate" };
+      })
+      .catch(() => ({ status: "indeterminate" }));
   try {
     const result = await bridge.postMessage({
       action: "open",
@@ -39,7 +45,10 @@ async function open({ url, title = "", presentation = "sheet" }) {
       title: typeof title === "string" ? title : "",
       presentation,
     });
-    if (result?.status !== "opened") return result ?? { status: "unavailable" };
+    if (["unavailable", "blocked", "busy", "gestureRequired"].includes(result?.status)) return result;
+    if (result?.status !== "opened" || typeof result.sessionId !== "string" || !result.sessionId) {
+      return { status: "indeterminate" };
+    }
     const { sessionId } = result;
     return Object.freeze({
       status: "opened",
@@ -50,7 +59,7 @@ async function open({ url, title = "", presentation = "sheet" }) {
   } catch {
     // The host or parent document went away. The caller decides whether
     // opening a fresh grant as a web preview still makes sense.
-    return { status: "unavailable" };
+    return { status: "indeterminate" };
   }
 }
 

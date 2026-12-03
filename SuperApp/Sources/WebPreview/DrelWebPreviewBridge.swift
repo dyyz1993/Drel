@@ -3,6 +3,12 @@ import WebKit
 import WebBridgeKit
 
 final class DrelWebPreviewHostExtension: NSObject, WebBrowserHostExtension {
+    #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+    @MainActor
+    static func installIsolatedQA(on webView: WKWebView) {
+        DrelWebPreviewBridge.installIsolatedQA(on: webView)
+    }
+    #endif
     private let gatewayIdentity: String
     private let verifiedEntry: URL?
 
@@ -52,6 +58,19 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
     private let verifiedEntry: URL?
     private var lastGesture: TimeInterval?
     private var session: Session?
+    #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+    private var isolatedQA = false
+    private var lastGestureWallClockMs: Int?
+    static func installIsolatedQA(on webView: WKWebView) {
+        let bridge = Self(parent: webView, gatewayIdentity: "", verifiedEntry: nil)
+        bridge.isolatedQA = true
+        bridge.installHandlers(on: webView)
+    }
+
+    private func qaLog(_ event: String, _ fields: [String: Any] = [:]) {
+        DrelWebPreviewViewController.DrelQATiming.log(event, fields)
+    }
+    #endif
 
     private init(parent: WKWebView, gatewayIdentity: String, verifiedEntry: URL?) {
         self.parent = parent
@@ -61,17 +80,21 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
 
     static func install(on webView: WKWebView, gatewayIdentity: String, verifiedEntry: URL?) {
         let bridge = Self(parent: webView, gatewayIdentity: gatewayIdentity, verifiedEntry: verifiedEntry)
+        bridge.installHandlers(on: webView)
+    }
+
+    private func installHandlers(on webView: WKWebView) {
         let scripts = webView.configuration.userContentController
-        scripts.removeScriptMessageHandler(forName: name, contentWorld: .page)
-        scripts.removeScriptMessageHandler(forName: gestureName, contentWorld: gestureWorld)
-        scripts.addScriptMessageHandler(bridge, contentWorld: .page, name: name)
-        scripts.addScriptMessageHandler(bridge, contentWorld: gestureWorld, name: gestureName)
-        if !scripts.userScripts.contains(where: { $0.source == gestureScript }) {
+        scripts.removeScriptMessageHandler(forName: Self.name, contentWorld: .page)
+        scripts.removeScriptMessageHandler(forName: Self.gestureName, contentWorld: Self.gestureWorld)
+        scripts.addScriptMessageHandler(self, contentWorld: .page, name: Self.name)
+        scripts.addScriptMessageHandler(self, contentWorld: Self.gestureWorld, name: Self.gestureName)
+        if !scripts.userScripts.contains(where: { $0.source == Self.gestureScript }) {
             scripts.addUserScript(WKUserScript(
-                source: gestureScript,
+                source: Self.gestureScript,
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: true,
-                in: gestureWorld
+                in: Self.gestureWorld
             ))
         }
     }
@@ -81,20 +104,25 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
         didReceive message: WKScriptMessage,
         replyHandler reply: @escaping Reply
     ) {
-        let runtime = HTMLAppRuntimeCenter.shared
         guard let parent, message.webView === parent, message.frameInfo.isMainFrame,
               let document = message.frameInfo.request.url,
-              DrelWebPreviewPolicy.allowsSource(document, verifiedEntry: verifiedEntry),
-              runtime.gatewayIdentity == gatewayIdentity,
-              let manifest = runtime.trustRegistry.manifest(for: DrelWebPreviewPolicy.appID),
-              let start = URL(string: manifest.startURL),
-              HTMLAppOrigin.canonicalOrigin(forDocumentURL: start) == DrelWebPreviewPolicy.sourceOrigin else {
+              DrelWebPreviewPolicy.allowsSource(document, verifiedEntry: verifiedEntry) else {
             reply(["status": "unavailable"], nil)
             return
         }
+        #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+        if !isolatedQA {
+            guard hasManagedTrust() else { reply(["status": "unavailable"], nil); return }
+        }
+        #else
+        guard hasManagedTrust() else { reply(["status": "unavailable"], nil); return }
+        #endif
 
         if message.name == Self.gestureName {
             lastGesture = ProcessInfo.processInfo.systemUptime
+            #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+            lastGestureWallClockMs = Int(Date().timeIntervalSince1970 * 1000)
+            #endif
             reply(true, nil)
             return
         }
@@ -119,6 +147,14 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
         default:
             reply(["status": "blocked"], nil)
         }
+    }
+
+    private func hasManagedTrust() -> Bool {
+        let runtime = HTMLAppRuntimeCenter.shared
+        guard runtime.gatewayIdentity == gatewayIdentity,
+              let manifest = runtime.trustRegistry.manifest(for: DrelWebPreviewPolicy.appID),
+              let start = URL(string: manifest.startURL) else { return false }
+        return HTMLAppOrigin.canonicalOrigin(forDocumentURL: start) == DrelWebPreviewPolicy.sourceOrigin
     }
 
     private func open(_ body: [String: Any], from parent: WKWebView, reply: @escaping Reply) {
@@ -163,6 +199,12 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
         )
         current.controller = preview
         session = current
+        #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+        qaLog("open", [
+            "presentation": presentation.rawValue,
+            "tapMs": lastGestureWallClockMs ?? -1
+        ])
+        #endif
         presenter.present(preview, animated: !UIAccessibility.isReduceMotionEnabled) {
             preview.didPresent()
         }
@@ -192,6 +234,9 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
         let milliseconds = (ProcessInfo.processInfo.systemUptime - session.started) * 1000
         let result: [String: Any] = ["status": "ready", "navigationMs": milliseconds]
         session.ready = result
+        #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+        qaLog("ready", ["navigationMs": milliseconds])
+        #endif
         let waiting = session.waitReady
         session.waitReady.removeAll()
         waiting.forEach { $0(result, nil) }
@@ -201,6 +246,12 @@ private final class DrelWebPreviewBridge: NSObject, WKScriptMessageHandlerWithRe
         guard let session, session.id == id, session.terminal == nil else { return }
         let result = ["status": failed ? "failed" : "closed"]
         session.terminal = result
+        #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+        qaLog("closed", [
+            "failed": failed,
+            "sessionMs": (ProcessInfo.processInfo.systemUptime - session.started) * 1000
+        ])
+        #endif
         let waiting = session.waitReady + session.waitClosed
         session.waitReady.removeAll()
         session.waitClosed.removeAll()

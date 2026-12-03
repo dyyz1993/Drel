@@ -5,6 +5,14 @@ final class DrelWebPreviewPolicyTests: XCTestCase {
     private let assetHost = "p-0123456789abcdef0123456789abcdef.vot.19930810.xyz"
     private let otherAssetHost = "p-abcdef0123456789abcdef0123456789.vot.19930810.xyz"
 
+    func testLaterNavigationCancellationIsNotPresentedAsFailure() {
+        XCTAssertFalse(DrelWebPreviewPolicy.shouldReportLaterNavigationFailure(URLError(.cancelled)))
+        XCTAssertTrue(DrelWebPreviewPolicy.shouldReportLaterNavigationFailure(URLError(.timedOut)))
+        XCTAssertTrue(DrelWebPreviewPolicy.shouldReportLaterNavigationFailure(
+            NSError(domain: "other", code: NSURLErrorCancelled)
+        ))
+    }
+
     func testGrantPreservesShortLivedURL() throws {
         let raw = "https://\(assetHost):8443/__grant?t=payload.signature"
         XCTAssertEqual(try XCTUnwrap(DrelWebPreviewPolicy.grantURL(raw)).absoluteString, raw)
