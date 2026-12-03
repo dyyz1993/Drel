@@ -66,6 +66,9 @@ private extension UIViewController {
 }
 
 public final class DrelOAuthBroker {
+    // Browser hosts use one broker for the same production credential stores.
+    // Explicitly constructed brokers retain independent flights and dependencies.
+    public static let sharedBrowserBroker = DrelOAuthBroker()
     private let trustRegistry: HTMLAppTrustRegistry
     private let storage: HTMLAppRuntimeStorage
     private let authorizationGatewayKey: String?
@@ -75,6 +78,7 @@ public final class DrelOAuthBroker {
     private let consentPresenter: DrelOAuthConsentPresenting
     private let now: () -> Date
     private let refreshFlight = DrelOAuthRefreshFlight()
+    private let authorizationFlight = DrelOAuthAuthorizationFlight()
     private let metadataStore = DrelOAuthKeychainGrantMetadataStore()
 
     public init(
@@ -120,12 +124,19 @@ public final class DrelOAuthBroker {
         }
         let pairingID = pairingRequestID?.trimmingCharacters(in: .whitespacesAndNewlines)
         let pairing = (pairingID?.isEmpty ?? true) ? nil : pairingID
-        NSLog("[OAuthBroker] request consent pairing=%@ scopes=%@", pairing ?? "unpaired", requested.map(\.name).sorted())
-        return try await performAuthorization(
-            request: request,
-            pairingRequestID: pairing,
-            displayName: displayName(for: appID)
-        )
+        let flightKey = [request.contextKey, pairing ?? "", requested.map(\.name).sorted().joined(separator: " ")].joined(separator: "|")
+        return try await authorizationFlight.run(key: flightKey) { [self] in
+            if let grant = try? loadGrant(for: request),
+               grant.refreshTokenExpiresAt > now(),
+               requested.isSubset(of: grant.scope) {
+                return status(for: grant)
+            }
+            return try await performAuthorization(
+                request: request,
+                pairingRequestID: pairing,
+                displayName: displayName(for: appID)
+            )
+        }
     }
 
     private func displayName(for appID: String) -> String {
@@ -437,6 +448,23 @@ public final class DrelOAuthBroker {
             return .init(status: response.statusCode, headers: headers, bodyType: "json", body: .json(json))
         }
         return .init(status: response.statusCode, headers: headers, bodyType: "text", body: .text(String(bytes: data, encoding: .utf8) ?? ""))
+    }
+}
+
+public actor DrelOAuthAuthorizationFlight {
+    private var tasks: [String: Task<DrelOAuthGrantStatus, Error>] = [:]
+
+    public func run(
+        key: String,
+        operation: @escaping @Sendable () async throws -> DrelOAuthGrantStatus
+    ) async throws -> DrelOAuthGrantStatus {
+        if let existing = tasks[key] {
+            return try await existing.value
+        }
+        let task = Task { try await operation() }
+        tasks[key] = task
+        defer { tasks[key] = nil }
+        return try await task.value
     }
 }
 
