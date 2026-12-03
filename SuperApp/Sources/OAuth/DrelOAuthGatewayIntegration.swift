@@ -296,6 +296,15 @@ public enum DrelOAuthLaunchIntegration {
         DrelOAuthBridgeInstaller.prepareLaunch(context: oauthContext)
         WebBrowserManager.shared.immersiveHostExtensionProvider = {
             var parts: [WebBrowserHostExtension] = [DrelOAuthBrowserHostExtension(context: oauthContext)]
+            #if !DREL_CONTAINER_ONLY || DREL_V2_MANAGED_ACTIONS_ONLY
+            if oauthContext.appID == DrelWebPreviewPolicy.appID,
+               oauthContext.origin == DrelWebPreviewPolicy.sourceOrigin {
+                parts.append(DrelWebPreviewHostExtension(
+                    gatewayIdentity: oauthContext.gatewayIdentity,
+                    verifiedEntry: target.installedPackageURL
+                ))
+            }
+            #endif
             if vconsole { parts.append(DrelVConsoleHostExtension()) }
             return DrelBrowserHostExtension(parts: parts)
         }
