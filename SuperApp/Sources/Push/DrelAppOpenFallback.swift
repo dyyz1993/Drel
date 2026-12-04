@@ -30,7 +30,8 @@ enum DrelAppOpenFallback {
         registry: HTMLAppTrustRegistry = HTMLAppRuntimeCenter.shared.trustRegistry
     ) -> FallbackDecision {
         let requestedAppID = appID ?? payload?.appid
-        let manifest = untrustedManifests.first { $0.appID == requestedAppID }
+        let registeredManifest = requestedAppID.flatMap { registry.manifest(for: $0) }
+        let manifest = registeredManifest ?? untrustedManifests.first { $0.appID == requestedAppID }
         let appName = payload?.title ?? manifest?.name ?? requestedAppID ?? "应用"
 
         if let url = trustedHTTPSURL(from: payload?.url) {
