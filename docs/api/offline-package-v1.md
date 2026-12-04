@@ -90,6 +90,32 @@ ineligibility, manifest/file digest mismatch, identity mismatch, unsafe path,
 disallowed origin or redirect, quota violation, size mismatch, transport
 failure, and persistence failure. No partial staging directory becomes active.
 
+## Offline API CORS and preflight
+
+Strong offline packages load their local entrypoint from a `file://` document.
+When that document calls an HTTPS API, WebKit sends `Origin: null`. Requests
+that carry `Authorization` or non-simple headers also require a successful
+`OPTIONS` preflight. The application's API server, not Drel, must allow those
+requests.
+
+For a trusted Drel HTML app, return a restricted CORS response when the request
+has both `Origin: null` and a Drel/WebBridgeKit user agent:
+
+```http
+Access-Control-Allow-Origin: null
+Vary: Origin
+Access-Control-Allow-Methods: GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS
+Access-Control-Allow-Headers: Authorization,Content-Type
+Access-Control-Max-Age: 600
+```
+
+Do not use a global wildcard for `null`, and do not enable this response for
+ordinary browser pages. Continue to require the app's bearer token or another
+application-level authentication.
+
+Offline-package acceptance must include an online login and API request from
+the installed `file://` package, not only a static shell in airplane mode.
+
 ## Migration
 
 - Existing network-only manifests remain network-only.
