@@ -139,6 +139,54 @@ final class DrelOAuthBrokerTests: XCTestCase {
         try await broker.revoke(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
     }
 
+    func testConcurrentAuthorizationRequestsShareConsentAndGrant() async throws {
+        let consents = Counter()
+        let grants = Counter()
+        let broker = try makeBroker(consent: MockConsent(allowed: true, counter: consents, delay: 0.3)) { request in
+            if request.url?.path == "/api/v1/auth/drel/grants" {
+                grants.increment()
+                return (Self.grantResponse(refreshToken: "refresh-concurrent"), 200)
+            }
+            return (Data(), 404)
+        }
+        try await broker.revoke(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+        async let first = broker.authorizationRequest(scopes: [], gatewayIdentity: "gateway", appID: appID, documentOrigin: origin, pairingRequestID: nil)
+        async let second = broker.authorizationRequest(scopes: [], gatewayIdentity: "gateway", appID: appID, documentOrigin: origin, pairingRequestID: nil)
+        async let third = broker.authorizationRequest(scopes: [], gatewayIdentity: "gateway", appID: appID, documentOrigin: origin, pairingRequestID: nil)
+        let results = try await [first, second, third]
+        XCTAssertEqual(results.map(\.status), ["granted", "granted", "granted"])
+        XCTAssertEqual(consents.value, 1)
+        XCTAssertEqual(grants.value, 1)
+        try await broker.revoke(gatewayIdentity: "gateway", appID: appID, documentOrigin: origin)
+    }
+
+    func testSeparateInjectedBrokersDoNotShareAuthorizationResults() async throws {
+        let deniedConsents = Counter()
+        let allowedConsents = Counter()
+        let grants = Counter()
+        let denied = try makeBroker(consent: MockConsent(allowed: false, counter: deniedConsents, delay: 0.3)) { _ in
+            XCTFail("A denied authorization must not issue a grant")
+            return (Data(), 404)
+        }
+        let allowed = try makeBroker(consent: MockConsent(allowed: true, counter: allowedConsents, delay: 0.3)) { request in
+            if request.url?.path == "/api/v1/auth/drel/grants" {
+                grants.increment()
+                return (Self.grantResponse(refreshToken: "isolated-broker-refresh"), 200)
+            }
+            return (Data(), 404)
+        }
+        let gateway = "isolated-broker-\(UUID().uuidString)"
+        async let rejected = try? denied.authorizationRequest(scopes: [], gatewayIdentity: gateway, appID: appID, documentOrigin: origin, pairingRequestID: nil)
+        async let accepted = try? allowed.authorizationRequest(scopes: [], gatewayIdentity: gateway, appID: appID, documentOrigin: origin, pairingRequestID: nil)
+        let (rejectedResult, acceptedResult) = await (rejected, accepted)
+        XCTAssertNil(rejectedResult)
+        XCTAssertEqual(acceptedResult?.status, "granted")
+        XCTAssertEqual(deniedConsents.value, 1)
+        XCTAssertEqual(allowedConsents.value, 1)
+        XCTAssertEqual(grants.value, 1)
+        try await allowed.revoke(gatewayIdentity: gateway, appID: appID, documentOrigin: origin)
+    }
+
     func testDecliningUnpairedConsentStopsWithoutAGrant() async throws {
         let grants = Counter()
         let broker = try makeBroker(consent: MockConsent(allowed: false)) { request in
@@ -371,10 +419,12 @@ final class DrelOAuthBrokerTests: XCTestCase {
     private final class MockConsent: DrelOAuthConsentPresenting {
         let allowed: Bool
         let counter: Counter?
+        let delay: TimeInterval
 
-        init(allowed: Bool, counter: Counter? = nil) {
+        init(allowed: Bool, counter: Counter? = nil, delay: TimeInterval = 0) {
             self.allowed = allowed
             self.counter = counter
+            self.delay = delay
         }
 
         @MainActor
@@ -385,7 +435,11 @@ final class DrelOAuthBrokerTests: XCTestCase {
             completion: @escaping (Bool) -> Void
         ) {
             counter?.increment()
-            completion(allowed)
+            if delay > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [allowed] in completion(allowed) }
+            } else {
+                completion(allowed)
+            }
         }
     }
 }

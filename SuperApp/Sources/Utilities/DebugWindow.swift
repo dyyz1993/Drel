@@ -8,7 +8,7 @@
 
 import UIKit
 
-#if DEBUG
+#if DEBUG && !DREL_CONTAINER_ONLY
 class DebugWindow: UIWindow {
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
         super.motionEnded(motion, with: event)

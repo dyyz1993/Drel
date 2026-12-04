@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Drel SDK Lab</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; font: 16px -apple-system, system-ui, sans-serif; }
+  #call { width: 100%; height: 100%; border: 0; border-radius: 12px; background: #4F6AF6; color: #fff; font-size: 17px; font-weight: 600; }
+  #call:disabled { background: #c9ced6; color: #fff; }
+</style>
+</head>
+<body>
+<button id="call" type="button" disabled>准备中…</button>
+<script>
+(function () {
+  // Same message shape as the bridge script the framework injects, so the
+  // native side sees exactly what a page sends.
+  if (!window.BarkBridge) {
+    window.BarkBridge = {
+      _callbackId: 0,
+      _callbacks: {},
+      callNative: function (action, params) {
+        return new Promise(function (resolve, reject) {
+          var id = ++window.BarkBridge._callbackId;
+          window.BarkBridge._callbacks[id] = { resolve: resolve, reject: reject };
+          try {
+            window.webkit.messageHandlers.barkBridge.postMessage({ action: action, params: params || {}, callbackId: String(id) });
+          } catch (error) { reject(error); }
+        });
+      },
+      receiveResult: function (result) {
+        var callback = window.BarkBridge._callbacks[result.callbackId];
+        if (!callback) return;
+        delete window.BarkBridge._callbacks[result.callbackId];
+        if (result.success !== false) callback.resolve(result); else callback.reject(new Error(result.error || 'Unknown error'));
+      },
+      receiveEvent: function () {}
+    };
+  }
+
+  var pending = null;
+  var IPC_LIMIT = 2 * 1024 * 1024;
+
+  function tap(kind, action, value, extra) {
+    var text;
+    try { text = JSON.stringify(value === undefined ? null : value); } catch (e) { text = String(value); }
+    if (text === undefined) text = 'null';
+    var message = { kind: kind, action: action, payload: text, at: Date.now(), pageTruncated: false, originalChars: text.length };
+    if (text.length > IPC_LIMIT) { message.payload = text.slice(0, IPC_LIMIT); message.pageTruncated = true; }
+    Object.assign(message, extra || {});
+    try { window.webkit.messageHandlers.DrelSDKLabet.postMessage(message); } catch (e) {}
+  }
+
+  function parseParams(json) {
+    if (!json || !json.trim()) return {};
+    var value = JSON.parse(json);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('参数必须是 JSON 对象');
+    return value;
+  }
+
+  document.getElementById('call').addEventListener('click', function () {
+    if (!pending) return;
+    var action = pending.action;
+    var params;
+    try { params = parseParams(pending.paramsJson); }
+    catch (e) { tap('error', action, { error: '参数不是合法 JSON: ' + e.message }); return; }
+    run(action, params);
+  });
+
+  function run(action, params) {
+    var started = Date.now();
+    tap('request', action, params);
+    window.BarkBridge.callNative(action, params).then(function (result) {
+      tap('response', action, result, { durationMs: Date.now() - started });
+    }, function (error) {
+      tap('error', action, { error: String((error && error.message) || error) }, { durationMs: Date.now() - started });
+    });
+  }
+
+  window.drelLab = {
+    // For read-only calls such as getCapabilities; gesture-gated actions
+    // answer "gesture required" here, exactly as they would for a page.
+    callNow: function (action, paramsJson) {
+      var params;
+      try { params = parseParams(paramsJson); } catch (e) { tap('error', action, { error: '参数不是合法 JSON: ' + e.message }); return; }
+      run(action, params);
+    },
+    prepare: function (action, paramsJson, label) {
+      pending = { action: action, paramsJson: paramsJson };
+      var button = document.getElementById('call');
+      button.textContent = '调用 ' + (label || action);
+      button.disabled = false;
+    },
+    setEnabled: function (enabled) {
+      document.getElementById('call').disabled = !enabled;
+    }
+  };
+  tap('ready', 'lab', { userAgent: navigator.userAgent });
+})();
+</script>
+</body>
+</html>

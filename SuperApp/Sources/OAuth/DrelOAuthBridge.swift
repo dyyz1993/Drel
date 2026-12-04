@@ -169,7 +169,7 @@ public final class DrelOAuthBrowserHostExtension: NSObject, WebBrowserHostExtens
     private let broker: DrelOAuthBroker
     private let context: DrelOAuthManagedContext
 
-    public init(broker: DrelOAuthBroker = DrelOAuthBroker(), context: DrelOAuthManagedContext) {
+    public init(broker: DrelOAuthBroker = DrelOAuthBroker.sharedBrowserBroker, context: DrelOAuthManagedContext) {
         self.broker = broker
         self.context = context
     }
@@ -258,7 +258,7 @@ public enum DrelOAuthBridgeInstaller {
 
     @MainActor
     public static func attachIfPossible(
-        broker: DrelOAuthBroker = DrelOAuthBroker(),
+        broker: DrelOAuthBroker = DrelOAuthBroker.sharedBrowserBroker,
         context: DrelOAuthManagedContext? = nil
     ) {
         if let context { DrelOAuthManagedContextStore.shared.set(context) }

@@ -65,6 +65,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
+        // This bundle is only a test harness. Do not initialize production
+        // gateways, push, OAuth, shared storage, or other native capabilities.
+        return true
+        #endif
         // Offline stale-package fallback hooks for every WebJavaScriptBridge
         // created through the framework's convenience initializer. The
         // verifier carries the official gateway public key; the offline
@@ -77,11 +82,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         DrelOfflineE2EFixture.bootstrapIfNeeded()
 #endif
 
+#if !DREL_ISOLATED_PREVIEW_TEST
         PushCipher.configure(
             appGroup: "group.com.webbridgekit.superapp",
             keychainService: "com.webbridgekit.superapp.push-crypto"
         )
         SelfHostedPushCrypto.configure(appGroup: "group.com.webbridgekit.superapp")
+#endif
         #if DREL_CONTAINER_ONLY && !DREL_V2_MANAGED_ACTIONS_ONLY
         WebBridgeHostCapabilityPolicy.containerOnlyOverride = true
         WebBridgeHostCapabilityPolicy.nativeActionAllowlist = nil
@@ -100,6 +107,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         if ProcessInfo.processInfo.arguments.contains("--wbk-audio-allowlist-probe") {
             NSLog("drel.action.audioLevel.allowlisted")
         }
+        #endif
+        // Native photo picker / camera with on-device compression (Drel#44). Off in every existing release train until a build sets the flag.
+        #if DREL_158_MEDIA_PICK
+        WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.insert("pickImage")
+        if ProcessInfo.processInfo.arguments.contains("--wbk-media-allowlist-probe") { NSLog("drel.action.pickImage.allowlisted") }
         #endif
         WebBrowserManager.shared.webGrantsPresenter = nil
         #else
