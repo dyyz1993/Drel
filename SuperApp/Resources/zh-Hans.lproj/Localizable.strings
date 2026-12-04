@@ -234,7 +234,6 @@
 "settings.diagnostics.ok" = "确定";
 "settings.diagnostics.cancel" = "取消";
 "settings.about" = "关于";
-"settings.sdk.lab" = "SDK 能力调试";
 "settings.clear_cache.title" = "清除缓存";
 "settings.clear_cache.message" = "确定要清除所有缓存资源吗？";
 "settings.clear_cache.confirm" = "清除";

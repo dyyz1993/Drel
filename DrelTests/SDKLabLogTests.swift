@@ -133,14 +133,11 @@ final class SDKLabLogTests: XCTestCase {
         XCTAssertTrue(SDKLabCatalog.availability(fromResult: ["data": "oops"]).isEmpty)
     }
 
-    func testUsageTextCarriesTheRunningVersions() {
-        let capability = SDKLabCapability(
-            id: "share", category: "分享", displayName: "分享", summary: "分享文本",
-            parameters: [.init(name: "text", type: "string", required: true, defaultValue: nil, description: "内容", options: nil)],
-            requiredPermissions: [], availability: nil)
+    func testUsageTextCarriesTheRunningVersions() throws {
+        let share = try XCTUnwrap(SDKLabCatalog.interfaces().first { $0.id == "share" })
         let version = SDKLabVersion(appVersion: "1.5.8", build: "175", sdkVersion: "1.0")
-        let usage = capability.usageText(version: version)
-        XCTAssertTrue(usage.contains("BarkBridge.callNative('share', {\"text\":\"\"})"))
+        let usage = share.usageText(version: version)
+        XCTAssertTrue(usage.contains("BarkBridge.callNative('share'"))
         XCTAssertTrue(usage.contains("sdk=1.0 app=1.5.8(175)"))
         XCTAssertEqual(version.skillURL(id: "share").absoluteString, "https://drel.app/skills/share?v=1.0")
         XCTAssertEqual(version.skillIndexURL(latest: true).absoluteString, "https://drel.app/skills?v=latest")
@@ -177,5 +174,63 @@ final class SDKLabBridgeHostTests: XCTestCase {
         wait(for: [ready], timeout: 20)
         wait(for: [answered], timeout: 20)
         XCTAssertEqual(host.webView.url?.lastPathComponent, "sdk-lab.html", "lab page loaded")
+    }
+}
+
+@MainActor
+final class SDKLabVerdictTests: XCTestCase {
+    /// The host rejects an action it does not enable before the handler runs
+    /// (`WebBridgeResponse.error(code: 403, "Action is not enabled by the host
+    /// policy")`). The user must read that as a version/build limit.
+    func testHostPolicyRejectionReadsAsVersionLimit() {
+        let payload = #"{"error":"Action is not enabled by the host policy","code":403}"#
+        XCTAssertEqual(SDKLabViewModel.verdict(forError: payload), "当前 Drel 版本或构建未开放这项能力")
+    }
+
+    func testUnknownActionReadsAsUnsupportedVersion() {
+        let payload = #"{"error":"Unsupported action: pickImage","code":404}"#
+        XCTAssertEqual(SDKLabViewModel.verdict(forError: payload), "当前 Drel 版本不认识这个动作")
+    }
+
+    func testGestureAndPermissionRejectionsKeepTheirOwnMeaning() {
+        XCTAssertTrue(SDKLabViewModel.verdict(forError: #"{"error":"gesture required"}"#).contains("点一下"))
+        XCTAssertEqual(SDKLabViewModel.verdict(forError: #"{"error":"permission denied"}"#), "权限未授予")
+    }
+
+    /// The catalogue is what the directory renders; every JS entry needs a
+    /// demo, a shipped support verdict, or both to be useful in the lab.
+    func testCatalogueEntriesAreWellFormed() {
+        let interfaces = SDKLabCatalog.interfaces()
+        XCTAssertGreaterThanOrEqual(interfaces.count, 20)
+        XCTAssertEqual(Set(interfaces.map(\.id)).count, interfaces.count, "ids are unique")
+        for interface in interfaces {
+            XCTAssertFalse(interface.usage.isEmpty, interface.id)
+            XCTAssertFalse(interface.parameters.filter(\.required).contains { $0.options != nil && ($0.options?.isEmpty ?? true) })
+        }
+        let demos = Set(interfaces.compactMap(\.demo))
+        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic"])
+    }
+
+    func testSchemaTextMatchesTheParameterTable() throws {
+        let gyro = try XCTUnwrap(SDKLabCatalog.interfaces().first { $0.id == "sensors" })
+        let text = SDKLabSchema.text(for: gyro)
+        let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        let schema = try XCTUnwrap(object)
+        XCTAssertEqual(schema["additionalProperties"] as? Bool, false)
+        XCTAssertEqual((schema["required"] as? [String])?.sorted(), ["action", "interval"])
+        let properties = try XCTUnwrap(schema["properties"] as? [String: Any])
+        let action = try XCTUnwrap(properties["action"] as? [String: Any])
+        XCTAssertEqual((action["enum"] as? [String])?.count, 4)
+    }
+
+    func testExampleAppsLinkBackToTheirInterfaces() {
+        for app in SDKLabExampleApps.all {
+            XCTAssertFalse(app.interfaces.isEmpty, app.id)
+            for interfaceID in app.interfaces {
+                XCTAssertFalse(SDKLabExampleApps.apps(for: interfaceID).map(\.id).contains(app.id) == false)
+            }
+        }
+        XCTAssertEqual(SDKLabExampleApps.apps(for: "sensors").count, 2)
+        XCTAssertTrue(SDKLabExampleApps.apps(for: "clipboard").isEmpty)
     }
 }
