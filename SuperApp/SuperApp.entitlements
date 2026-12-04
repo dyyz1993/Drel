@@ -12,5 +12,9 @@
 	<array>
 		<string>group.com.webbridgekit.superapp</string>
 	</array>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:drel.app</string>
+	</array>
 </dict>
 </plist>
