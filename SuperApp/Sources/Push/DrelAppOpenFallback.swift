@@ -40,6 +40,16 @@ enum DrelAppOpenFallback {
             }
             return .openInBrowser(url, appName: appName)
         }
+        if let registeredManifest, let route = payload?.route,
+           registeredManifest.allows(route: route) {
+            return .openTrustedApp(
+                DrelTrustedAppClaim(
+                    manifest: registeredManifest,
+                    route: route,
+                    parameters: payload?.stringParams ?? [:]
+                )
+            )
+        }
         if let manifest, let url = trustedHTTPSURL(from: manifest.startURL)
             ?? manifest.allowedOrigins.lazy.compactMap({ trustedHTTPSURL(from: $0) }).first {
             if let claim = DrelTrustedAppLinkOpener.trustedAppClaiming(url: url, registry: registry) {
