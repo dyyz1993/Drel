@@ -60,6 +60,14 @@ extension MessageDetailViewController: WKUIDelegate {
     /// reference material, so the browser pushes with a back button instead
     /// of taking over the full screen.
     private func openRecognizedLink(_ url: URL) {
+        if DrelTrustedAppLinkOpener.openIfClaimed(
+            url: url,
+            from: self,
+            source: .direct,
+            sourceID: "messageLink"
+        ) {
+            return
+        }
         WebBrowserManager.shared.openBrowser(
             url: url,
             params: DrelMessageOpenPolicy.browserParams(
