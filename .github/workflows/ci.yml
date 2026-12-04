@@ -165,6 +165,7 @@ jobs:
               -configuration Debug \
               -resultBundlePath "build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult" \
               -only-testing:DrelUITests/DrelSmokeTests \
+              -only-testing:DrelUITests/SDKLabNavigationTests \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
               CODE_SIGNING_ALLOWED=NO \

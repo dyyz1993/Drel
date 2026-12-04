@@ -97,7 +97,7 @@ struct SDKLabInterface: Identifiable, Equatable {
     var sampleParametersJSON: String {
         var object: [String: Any] = [:]
         for parameter in parameters where parameter.required || parameter.defaultValue != nil {
-            object[parameter.name] = parameter.defaultValue ?? ""
+            object[parameter.name] = parameter.defaultValue ?? parameter.options?.first ?? ""
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
@@ -193,7 +193,7 @@ enum SDKLabCatalog {
                       summary: "订阅加速度计或陀螺仪数据流。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 (130) 起",
                       support: .available, parameters: [
-                          parameter("action", .enumeration(["startAccelerometer", "stopAccelerometer", "startGyroscope", "stopGyroscope"]), required: true, description: "要执行的子操作"),
+                          parameter("action", .enumeration(["startAccelerometer", "stopAccelerometer", "startGyroscope", "stopGyroscope"]), required: true, default: "startGyroscope", description: "要执行的子操作"),
                           parameter("interval", .number, required: true, default: "0.1", description: "采样间隔（秒）")
                       ], returns: "onAccelerometerChange / onGyroscopeChange 事件；结束时调用对应 stop。",
                       usage: """

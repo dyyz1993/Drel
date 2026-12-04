@@ -20,6 +20,10 @@ struct SDKLabTapEvent: Equatable {
 @MainActor
 final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let tapHandlerName = "DrelSDKLabet"
+    /// The bundled page is loaded under a first-party origin: a `file://`
+    /// document has no canonical origin, so the bridge would refuse every
+    /// protected call made from it.
+    static let pageOrigin = URL(string: "https://sdk-lab.drel.app/index.html")!
 
     let webView: WKWebView
     @Published private(set) var isReady = false
@@ -46,9 +50,18 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             gestureInterceptor = WebGestureInterceptor(webView: webView, gestureHandler: gestureHandler)
         }
         webView.navigationDelegate = self
-        if let page = Bundle.main.url(forResource: "sdk-lab", withExtension: "html") {
-            webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        if let page = Bundle.main.url(forResource: "sdk-lab", withExtension: "html"),
+           let html = try? String(contentsOf: page, encoding: .utf8) {
+            webView.loadHTMLString(html, baseURL: Self.pageOrigin)
         }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        decisionHandler(navigationAction.request.url?.host == Self.pageOrigin.host ? .allow : .cancel)
     }
 
     deinit {
