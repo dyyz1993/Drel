@@ -1,0 +1,181 @@
+import CryptoKit
+import XCTest
+@testable import Drel
+
+final class SDKLabLogTests: XCTestCase {
+    private func sha256(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func testPayloadUnderLimitIsSanitizedButNotTruncated() {
+        let raw = #"{"name":"share","token":"abc123","count":2}"#
+        let output = SDKLabPayloadLimiter().process(raw)
+        XCTAssertFalse(output.truncated)
+        XCTAssertEqual(output.originalBytes, raw.utf8.count)
+        XCTAssertEqual(output.sha256, sha256(raw))
+        XCTAssertTrue(output.payload.contains("\"token\":\"[redacted]\""))
+        XCTAssertTrue(output.payload.contains("\"name\":\"share\""))
+        XCTAssertTrue(output.payload.contains("\"count\":2"))
+    }
+
+    func testExactLimitIsNotTruncatedAndOneByteOverIs() {
+        let limit = SDKLabPayloadLimiter.defaultLimit
+        let exactly = String(repeating: "a", count: limit)
+        XCTAssertFalse(SDKLabPayloadLimiter().process(exactly).truncated)
+        let over = exactly + "b"
+        let output = SDKLabPayloadLimiter().process(over)
+        XCTAssertTrue(output.truncated)
+        XCTAssertEqual(output.originalBytes, limit + 1)
+        XCTAssertTrue(output.payload.hasPrefix("…") == false)
+        XCTAssertTrue(output.payload.contains("…[省略 1 字节]…"))
+    }
+
+    func testOversizedPayloadKeepsHeadAndTailWithinBudget() {
+        let raw = String(repeating: "x", count: 40 * 1024)
+        let output = SDKLabPayloadLimiter(limitBytes: 16 * 1024).process(raw)
+        XCTAssertTrue(output.truncated)
+        XCTAssertEqual(output.originalBytes, 40 * 1024)
+        XCTAssertEqual(output.sha256, sha256(raw))
+        XCTAssertTrue(output.payload.contains("…[省略 \(40 * 1024 - 16 * 1024) 字节]…"))
+        XCTAssertLessThanOrEqual(output.payload.utf8.count, 16 * 1024 + 64)
+    }
+
+    func testLimitIsClampedToTheSupportedRange() {
+        XCTAssertEqual(SDKLabPayloadLimiter(limitBytes: 1).limitBytes, 4 * 1024)
+        XCTAssertEqual(SDKLabPayloadLimiter(limitBytes: 10_000_000).limitBytes, 64 * 1024)
+        XCTAssertEqual(SDKLabPayloadLimiter(limitBytes: 8 * 1024).limitBytes, 8 * 1024)
+    }
+
+    func testBase64DataURLsAndLongUnbrokenRunsAreCompacted() {
+        let base64 = String(repeating: "QUJD", count: 600)
+        let dataURL = "data:image/png;base64,\(base64)"
+        let compacted = SDKLabSanitizer.compact(dataURL)
+        XCTAssertTrue(compacted.hasPrefix("data:image/png;base64,QUJDQUJD"))
+        XCTAssertTrue(compacted.contains("…[省略 \(base64.utf8.count - 64) 字节]"))
+        XCTAssertLessThan(compacted.utf8.count, 200)
+
+        let run = "blob:" + String(repeating: "z", count: 3000) + ":end"
+        let compactedRun = SDKLabSanitizer.compact(run)
+        XCTAssertTrue(compactedRun.hasPrefix("blob:zzzz"))
+        XCTAssertTrue(compactedRun.hasSuffix(":end"))
+        XCTAssertTrue(compactedRun.contains("…[省略 \(3000 - 64) 字节]"))
+
+        XCTAssertEqual(SDKLabSanitizer.compact("short token-like value stays"), "short token-like value stays")
+    }
+
+    func testSensitiveKeysAndGrantURLsAreRedacted() {
+        let raw = [
+            #"{"api_key":"k1","ACCESS_TOKEN":"t1","password":"p1","Authorization":"Bearer x","#,
+            #""cookie":"c1","nested":{"clientSecret":"s1","pageKey":"page-1"},"grant":"https://p-abc.vot.example:8443/__grant?t=a.b&x=1"}"#
+        ].joined()
+        let sanitized = SDKLabSanitizer.sanitize(raw)
+        for secret in ["k1", "t1", "p1", "Bearer x", "c1", "s1", "page-1"] {
+            XCTAssertFalse(sanitized.contains("\"\(secret)\""), "\(secret) must be redacted")
+        }
+        XCTAssertTrue(sanitized.contains("\"api_key\":\"[redacted]\""))
+        XCTAssertTrue(sanitized.contains("\"ACCESS_TOKEN\":\"[redacted]\""))
+        XCTAssertTrue(sanitized.contains("\"password\":\"[redacted]\""))
+        XCTAssertTrue(sanitized.contains("\"Authorization\":\"[redacted]\""))
+        XCTAssertTrue(sanitized.contains("\"cookie\":\"[redacted]\""))
+        XCTAssertTrue(sanitized.contains("\"clientSecret\":\"[redacted]\""))
+        XCTAssertEqual(
+            SDKLabSanitizer.compact("https://p-abc.vot.example:8443/__grant?t=a.b&x=1"),
+            "https://p-abc.vot.example:8443/__grant?[query omitted]")
+        XCTAssertEqual(
+            SDKLabSanitizer.compact("https://p-abc.vot.example:8443/__grant"),
+            "https://p-abc.vot.example:8443/__grant")
+        XCTAssertEqual(SDKLabSanitizer.compact("https://vot.example/api/assets/1/open"), "https://vot.example/api/assets/1/open")
+    }
+
+    func testPlainTextSecretsAreRedactedWithoutJSON() {
+        let sanitized = SDKLabSanitizer.sanitize("token: \"abc\"\npassword=\"p\" not json")
+        XCTAssertTrue(sanitized.contains("[redacted]"))
+        XCTAssertFalse(sanitized.contains("abc"))
+    }
+
+    func testStoreKeepsOnlyTheMostRecentEntriesAndHashesOriginals() {
+        let store = SDKLabLogStore(defaults: UserDefaults(suiteName: "SDKLabLogTests.\(UUID().uuidString)")!)
+        for index in 0..<SDKLabLogStore.maxEntries + 5 {
+            store.add(action: "a\(index)", direction: .request, status: "等待响应", rawPayload: "{\"i\":\(index)}")
+        }
+        XCTAssertEqual(store.entries.count, SDKLabLogStore.maxEntries)
+        XCTAssertEqual(store.entries.first?.action, "a5")
+        XCTAssertEqual(store.entries.last?.action, "a\(SDKLabLogStore.maxEntries + 4)")
+        XCTAssertEqual(store.entries.last?.sha256, sha256("{\"i\":\(SDKLabLogStore.maxEntries + 4)}"))
+        XCTAssertEqual(store.entries.last?.direction, .request)
+        store.clear()
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testStoreLimitDefaultsTo16KBPersistsAndClamps() {
+        let defaults = UserDefaults(suiteName: "SDKLabLogTests.limit.\(UUID().uuidString)")!
+        let store = SDKLabLogStore(defaults: defaults)
+        XCTAssertEqual(store.limitBytes, 16 * 1024)
+        store.limitBytes = 8 * 1024
+        XCTAssertEqual(SDKLabLogStore(defaults: defaults).limitBytes, 8 * 1024)
+        store.limitBytes = 1
+        XCTAssertEqual(store.limitBytes, 4 * 1024)
+        let report = try? store.report(appVersion: "1.0", build: "1", sdkVersion: "1.0", message: nil)
+        XCTAssertEqual(report?["appVersion"] as? String, "1.0")
+        XCTAssertEqual((report?["entries"] as? [[String: Any]])?.count, 0)
+    }
+
+    func testAvailabilityParsingReadsActionsObject() {
+        let result: [String: Any] = ["success": true, "data": ["actions": [
+            "pickImage": ["supported": true, "declared": true, "capability": "photoLibrary", "protocol": "1"],
+            "camera": ["supported": false, "declared": false]
+        ]]]
+        let parsed = SDKLabCatalog.availability(fromResult: result)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertTrue(parsed["pickImage"]?.isAvailable == true)
+        XCTAssertEqual(parsed["pickImage"]?.reason, "可用 · photoLibrary")
+        XCTAssertEqual(parsed["camera"]?.reason, "当前页面未声明该能力")
+        XCTAssertTrue(SDKLabCatalog.availability(fromResult: ["data": "oops"]).isEmpty)
+    }
+
+    func testUsageTextCarriesTheRunningVersions() {
+        let capability = SDKLabCapability(
+            id: "share", category: "分享", displayName: "分享", summary: "分享文本",
+            parameters: [.init(name: "text", type: "string", required: true, defaultValue: nil, description: "内容", options: nil)],
+            requiredPermissions: [], availability: nil)
+        let version = SDKLabVersion(appVersion: "1.5.8", build: "175", sdkVersion: "1.0")
+        let usage = capability.usageText(version: version)
+        XCTAssertTrue(usage.contains("BarkBridge.callNative('share', {\"text\":\"\"})"))
+        XCTAssertTrue(usage.contains("sdk=1.0 app=1.5.8(175)"))
+        XCTAssertEqual(version.skillURL(id: "share").absoluteString, "https://drel.app/skills/share?v=1.0")
+        XCTAssertEqual(version.skillIndexURL(latest: true).absoluteString, "https://drel.app/skills?v=latest")
+    }
+
+    func testRemoteSkillIndexDecodesListOrWrappedList() {
+        let list = try? SDKLabRemoteSkills.decode(Data("[{\"id\":\"share\",\"name\":\"分享\",\"version\":\"1.0\",\"summary\":\"s\",\"docUrl\":\"https://drel.app/skills/share\",\"install\":\"npx skills add x\"}]".utf8))
+        XCTAssertEqual(list?.first?.id, "share")
+        XCTAssertEqual(list?.first?.docUrl, "https://drel.app/skills/share")
+        let wrapped = try? SDKLabRemoteSkills.decode(Data("{\"skills\":[{\"id\":\"clipboard\",\"name\":\"剪贴板\",\"url\":\"https://drel.app/skills/clipboard\"}]}".utf8))
+        XCTAssertEqual(wrapped?.count, 1)
+        XCTAssertEqual(wrapped?.first?.docUrl, "https://drel.app/skills/clipboard")
+        let empty = (try? SDKLabRemoteSkills.decode(Data("{\"ok\":true}".utf8))) ?? []
+        XCTAssertEqual(empty.count, 0)
+    }
+}
+
+@MainActor
+final class SDKLabBridgeHostTests: XCTestCase {
+    /// The hidden page must load, report ready and answer a read-only call
+    /// through the real bridge — this is the chain the lab depends on.
+    func testHostLoadsPageAndAnswersGetCapabilities() {
+        let host = SDKLabBridgeHost()
+        let ready = expectation(description: "page ready")
+        let answered = expectation(description: "getCapabilities answered")
+        host.onEvent = { event in
+            if event.kind == .ready {
+                ready.fulfill()
+                host.webView.evaluateJavaScript("window.drelLab && window.drelLab.callNow('getCapabilities', '{}')", completionHandler: nil)
+            } else if event.action == "getCapabilities", event.kind == .response || event.kind == .error {
+                answered.fulfill()
+            }
+        }
+        wait(for: [ready], timeout: 20)
+        wait(for: [answered], timeout: 20)
+        XCTAssertEqual(host.webView.url?.lastPathComponent, "sdk-lab.html", "lab page loaded")
+    }
+}
