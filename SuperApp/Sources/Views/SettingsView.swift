@@ -59,6 +59,7 @@ struct SettingsView: View {
         case debugCenter
         case deepLinks
         case about
+        case sdkLab
     }
 
     private var versionText: String {
@@ -293,6 +294,7 @@ struct SettingsView: View {
         case .debugCenter: onNavigate(.debugCenter)
         case .deepLinks: onNavigate(.deepLinks)
         case .about: onNavigate(.about)
+        case .sdkLab: onNavigate(.sdkLab)
         }
     }
 }
