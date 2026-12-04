@@ -265,3 +265,89 @@ final class SDKLabVerdictTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class SDKLabFeedbackRequestTests: XCTestCase {
+    private let deviceKey = "paired-device-key-0123456789"
+
+    private func makeReport(entries: Int, payloadBytes: Int) -> [String: Any] {
+        var list: [[String: Any]] = []
+        for index in 0..<entries {
+            list.append([
+                "action": "getCapabilities",
+                "direction": "in",
+                "status": "ok",
+                "payload": String(repeating: "p", count: payloadBytes) + "\(index)"
+            ])
+        }
+        return ["appVersion": "1.5.8", "build": "172", "sdkVersion": "1.0.0", "entries": list]
+    }
+
+    /// The Worker reads the key from `Authorization: Bearer` only. A key in
+    /// the JSON body is ignored and the report is rejected with 401.
+    func testRequestCarriesBearerHeaderAndBodyHasNoDeviceKey() throws {
+        let body = try XCTUnwrap(SDKLabViewModel.feedbackBody(
+            report: makeReport(entries: 2, payloadBytes: 10),
+            os: "iOS 18.3",
+            deviceModel: "iPhone",
+            limitBytes: 4096
+        ))
+        let request = SDKLabViewModel.feedbackRequest(body: body, deviceKey: deviceKey)
+
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url, SDKLabVersion.feedbackURL)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(deviceKey)")
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertNil(json["device_key"])
+        XCTAssertEqual(json["os"] as? String, "iOS 18.3")
+        XCTAssertEqual((json["entries"] as? [[String: Any]])?.count, 2)
+        XCTAssertFalse(try XCTUnwrap(String(bytes: body, encoding: .utf8)).contains(deviceKey))
+    }
+
+    func testBodyDropsOldestEntriesUntilItFits() throws {
+        let body = try XCTUnwrap(SDKLabViewModel.feedbackBody(
+            report: makeReport(entries: 8, payloadBytes: 512),
+            os: "iOS 18.3",
+            deviceModel: "iPhone",
+            limitBytes: 2048
+        ))
+        XCTAssertLessThanOrEqual(body.count, 2048)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let entries = try XCTUnwrap(json["entries"] as? [[String: Any]])
+        XCTAssertLessThan(entries.count, 8)
+        let newest = try XCTUnwrap(entries.last?["payload"] as? String)
+        XCTAssertTrue(newest.hasSuffix("7"), "the newest entry survives")
+    }
+
+    func testBodyNeedsAnEntriesArray() {
+        let broken: [String: Any] = ["appVersion": "1.5.8"]
+        XCTAssertNil(SDKLabViewModel.feedbackBody(report: broken, os: "iOS", deviceModel: "iPhone", limitBytes: 1024))
+    }
+
+    /// 401 / 413 / 429 all come back as `{ "error": "..." }`; the user reads
+    /// that text, and a rate limit also says when to try again.
+    func testFailureCopyShowsTheWorkerErrorAndRetryAfter() {
+        XCTAssertEqual(
+            SDKLabViewModel.feedbackFailure(status: 401, transportError: nil, serverError: "Missing device key", retryAfter: nil),
+            "反馈失败（401）：Missing device key"
+        )
+        XCTAssertEqual(
+            SDKLabViewModel.feedbackFailure(status: 413, transportError: nil, serverError: "feedback exceeds 64 KB", retryAfter: "0"),
+            "反馈失败（413）：feedback exceeds 64 KB"
+        )
+        let limited = SDKLabViewModel.feedbackFailure(
+            status: 429,
+            transportError: nil,
+            serverError: "Rate limit exceeded: 5 feedback reports per device per hour",
+            retryAfter: "3600"
+        )
+        XCTAssertTrue(limited.contains("（429）"), limited)
+        XCTAssertTrue(limited.contains("60 分钟"), limited)
+        XCTAssertEqual(
+            SDKLabViewModel.feedbackFailure(status: 0, transportError: "offline", serverError: nil, retryAfter: nil),
+            "反馈失败：offline"
+        )
+    }
+}

@@ -108,10 +108,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             NSLog("drel.action.audioLevel.allowlisted")
         }
         #endif
-        // Native photo picker / camera with on-device compression (Drel#44). Off in every existing release train until a build sets the flag.
+        // Native photo / video picking with on-device compression (Drel#44, Drel#45). Off in every release train before 1.5.8; a build opts in by setting the flag.
         #if DREL_158_MEDIA_PICK
-        WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.insert("pickImage")
-        if ProcessInfo.processInfo.arguments.contains("--wbk-media-allowlist-probe") { NSLog("drel.action.pickImage.allowlisted") }
+        WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.formUnion(["pickImage", "pickVideo"])
+        if ProcessInfo.processInfo.arguments.contains("--wbk-media-allowlist-probe") { NSLog("drel.action.pickImage.allowlisted"); NSLog("drel.action.pickVideo.allowlisted") }
         #endif
         WebBrowserManager.shared.webGrantsPresenter = nil
         #else
