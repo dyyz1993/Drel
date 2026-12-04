@@ -164,7 +164,7 @@ struct SDKLabAvailability: Equatable {
 enum SDKLabCatalog {
     private static let trusted = "已注册的可信网页、签名清单声明、前台用户点击"
 
-    private struct InterfaceSpec {
+    struct InterfaceSpec {
         let id: String
         let kind: SDKLabInterfaceKind
         let category: SDKLabCategory
@@ -178,9 +178,11 @@ enum SDKLabCatalog {
         let returns: String
         let usage: String
         var demo: String? = nil
+        /// Output rows supplied by the entry itself; the shared table wins when it has the id.
+        var outputParameters: [SDKLabInterface.Parameter]? = nil
     }
 
-    private static func call(_ action: String, _ parameters: String = "{}") -> String {
+    static func call(_ action: String, _ parameters: String = "{}") -> String {
         "await window.BarkBridge.callNative('\(action)', \(parameters));"
     }
 
@@ -265,16 +267,7 @@ enum SDKLabCatalog {
                           parameter("reason", .string, required: true, description: "展示给用户的理由")
                       ], returns: "宿主展示添加流程及结果",
                       usage: call("addToHomeScreen", "{ reason: '以后更快打开这个应用' }"))),
-            interface(.init(id: "pickImage", kind: .javascript, category: .media, name: "选择图片 / 拍照", symbol: "pickImage",
-                      summary: "从相册选图或拍照，在本机压缩。",
-                      version: "Media Pick v1", hostSupport: "开发分支 1.5.8 候选",
-                      support: .unavailable(reason: "构建未开放"), parameters: [
-                          parameter("source", .enumeration(["library", "camera"]), default: "library", description: "来源"),
-                          parameter("maxCount", .integer, default: "1", description: "相册 1–9"),
-                          parameter("maxDimension", .enumeration(["0", "1280", "1920", "2560"]), default: "1920", description: "最长边像素"),
-                          parameter("format", .enumeration(["jpeg", "png", "heic", "webp"]), default: "jpeg", description: "输出格式")
-                      ], returns: "data.files[]：临时 URL、尺寸、大小和过期时间",
-                      usage: call("pickImage", "{ source: 'library', maxCount: 1, maxDimension: 1920, format: 'jpeg' }"))),
+        ] + mediaInterfaces + [
             interface(.init(id: "open-web-preview", kind: .javascript, category: .media, name: "网页预览", symbol: "DrelWebPreview.open()",
                       summary: "在原生半屏或全屏预览中打开网页。",
                       version: "独立 JS 模块 v1", hostSupport: "隔离 QA 已验证",
@@ -406,13 +399,13 @@ enum SDKLabCatalog {
         ]
     }
 
-    private static func interface(_ spec: InterfaceSpec) -> SDKLabInterface {
+    static func interface(_ spec: InterfaceSpec) -> SDKLabInterface {
         SDKLabInterface(
             id: spec.id, kind: spec.kind, category: spec.category,
             name: spec.name, symbol: spec.symbol, summary: spec.summary,
             version: spec.version, hostSupport: spec.hostSupport, support: spec.support,
             parameters: spec.parameters,
-            outputParameters: Self.outputParameters[spec.id] ?? [],
+            outputParameters: Self.outputParameters[spec.id] ?? spec.outputParameters ?? [],
             eventParameters: Self.eventParameters[spec.id] ?? [],
             returns: spec.returns, usage: spec.usage, demo: spec.demo
         )
@@ -453,10 +446,6 @@ enum SDKLabCatalog {
         ],
         "addToHomeScreen": [
             .init(name: "status", type: "string", required: true, defaultValue: nil, description: "添加流程状态", options: ["added", "cancelled", "failed"])
-        ],
-        "pickImage": [
-            .init(name: "files", type: "array", required: true, defaultValue: nil, description: "图片文件列表", options: nil),
-            .init(name: "taskId", type: "string", required: true, defaultValue: nil, description: "本次任务标识", options: nil)
         ],
         "open-web-preview": [
             .init(name: "status", type: "string", required: true, defaultValue: nil, description: "打开结果", options: ["opened", "busy", "indeterminate", "unavailable", "blocked", "gestureRequired"])
@@ -514,7 +503,7 @@ enum SDKLabCatalog {
         ],
     ]
 
-    private static func parameter(
+    static func parameter(
         _ name: String, _ type: SDKLabParameterType,
         required: Bool = false, default defaultValue: String? = nil, description: String
     ) -> SDKLabInterface.Parameter {
