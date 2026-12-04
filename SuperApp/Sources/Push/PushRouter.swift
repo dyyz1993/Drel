@@ -84,6 +84,14 @@ class PushRouter {
             if DrelExternalAppLinkOpener.openIfAppLink(url, from: rootVC) {
                 return
             }
+            if DrelTrustedAppLinkOpener.openIfClaimed(
+                url: url,
+                from: rootVC,
+                source: .notification,
+                sourceID: "pushURL"
+            ) {
+                return
+            }
             openBrowser(url: url, mode: payload.mode, from: rootVC)
             return
         }
