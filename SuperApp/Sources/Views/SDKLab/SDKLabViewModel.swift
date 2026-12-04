@@ -203,49 +203,82 @@ final class SDKLabViewModel: ObservableObject {
             feedbackStatus = "未配对官方设备密钥，无法反馈"
             return
         }
-        guard var report = try? store.report(appVersion: version.appVersion, build: version.build, sdkVersion: version.sdkVersion, message: message),
-              let entries = report["entries"] as? [[String: Any]] else {
+        guard let report = try? store.report(appVersion: version.appVersion, build: version.build, sdkVersion: version.sdkVersion, message: message),
+              let entries = report["entries"] as? [[String: Any]], !entries.isEmpty else {
             feedbackStatus = "没有可反馈的日志"
             return
         }
-        var kept = entries
-        var body = Data()
-        func encode(_ list: [[String: Any]]) -> Data? {
-            var payload = report
-            payload["entries"] = list
-            payload["device_key"] = deviceKey
-            payload["os"] = "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
-            payload["deviceModel"] = UIDevice.current.model
-            return try? JSONSerialization.data(withJSONObject: payload)
-        }
-        while !kept.isEmpty {
-            guard let candidate = encode(kept) else { break }
-            if candidate.count <= Self.feedbackLimitBytes { body = candidate; break }
-            kept.removeFirst()
-        }
-        guard !body.isEmpty else {
-            feedbackStatus = "反馈内容超过 64 KB，已清空日志后重试"
+        guard let body = Self.feedbackBody(
+            report: report,
+            os: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
+            deviceModel: UIDevice.current.model,
+            limitBytes: Self.feedbackLimitBytes
+        ) else {
+            feedbackStatus = "反馈内容超过 64 KB，无法提交"
             return
         }
-        var request = URLRequest(url: SDKLabVersion.feedbackURL)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
-        request.timeoutInterval = 20
         feedbackStatus = "反馈中…"
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+        URLSession.shared.dataTask(with: Self.feedbackRequest(body: body, deviceKey: deviceKey)) { [weak self] data, response, error in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let http = response as? HTTPURLResponse
+                let status = http?.statusCode ?? 0
                 let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
                 if (200..<300).contains(status), let id = json?["id"] as? String {
                     self.lastFeedbackID = id
                     self.feedbackStatus = "反馈编号 \(id)"
                 } else {
-                    let reason = error?.localizedDescription ?? (json?["error"] as? String) ?? "HTTP \(status)"
-                    self.feedbackStatus = "反馈失败：\(reason)"
+                    self.feedbackStatus = Self.feedbackFailure(
+                        status: status,
+                        transportError: error?.localizedDescription,
+                        serverError: json?["error"] as? String,
+                        retryAfter: http?.value(forHTTPHeaderField: "Retry-After")
+                    )
                 }
             }
         }.resume()
+    }
+
+    /// Serializes the report and drops the oldest entries first until the
+    /// body fits `limitBytes`. The device key is never part of the body.
+    static func feedbackBody(report: [String: Any], os: String, deviceModel: String, limitBytes: Int) -> Data? {
+        guard let allEntries = report["entries"] as? [[String: Any]] else { return nil }
+        var payload = report
+        payload["os"] = os
+        payload["deviceModel"] = deviceModel
+        var kept = allEntries
+        while true {
+            payload["entries"] = kept
+            guard let candidate = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+            if candidate.count <= limitBytes { return candidate }
+            guard !kept.isEmpty else { return nil }
+            kept.removeFirst()
+        }
+    }
+
+    /// The Worker reads the paired device key only from the Authorization
+    /// header (`Bearer`), so the key travels there and nowhere else.
+    static func feedbackRequest(body: Data, deviceKey: String) -> URLRequest {
+        var request = URLRequest(url: SDKLabVersion.feedbackURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(deviceKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = body
+        request.timeoutInterval = 20
+        return request
+    }
+
+    /// Turns a non-2xx reply into readable copy. The Worker answers every
+    /// rejection as `{ "error": "..." }`; 429 also carries Retry-After.
+    static func feedbackFailure(status: Int, transportError: String?, serverError: String?, retryAfter: String?) -> String {
+        if let serverError, !serverError.isEmpty {
+            if status == 429, let seconds = retryAfter.flatMap(Double.init), seconds > 0 {
+                let minutes = max(1, Int((seconds / 60).rounded()))
+                return "反馈失败（429）：\(serverError)，请约 \(minutes) 分钟后再试"
+            }
+            return "反馈失败（\(status)）：\(serverError)"
+        }
+        if let transportError { return "反馈失败：\(transportError)" }
+        return "反馈失败：HTTP \(status)"
     }
 }
