@@ -177,7 +177,7 @@ enum SDKLabCatalog {
         let parameters: [SDKLabInterface.Parameter]
         let returns: String
         let usage: String
-        let demo: String?
+        var demo: String? = nil
     }
 
     private static func call(_ action: String, _ parameters: String = "{}") -> String {
