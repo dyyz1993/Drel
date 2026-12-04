@@ -73,7 +73,7 @@ jobs:
           health = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "health.json")))
           assert health["status"] == "ok"
           assert health["servedBy"] == "edge"
-          assert health["version"] == "2026.11.27-gateway-allowlist"
+          assert health["version"] == "2026.12.04-sdk-feedback"
           PY
           KEY="ci-route-$(date +%s)-$RANDOM"
           printf '%s' "{\"deviceKey\":\"$KEY\",\"title\":\"route validation\",\"body\":\"missing appId\",\"route\":\"/tasks/42\"}" > "$RUNNER_TEMP/missing.json"
