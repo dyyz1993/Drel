@@ -10,6 +10,7 @@ SKILL_STAGE="$ROOT/build/drel-skill-staging"
 bash "$ROOT/tools/build-drel-data-template-site.sh" "$STAGE"
 bash "$ROOT/tools/build-drel-app-development-skill-site.sh" "$SKILL_STAGE"
 cp -R "$SKILL_STAGE/skills/." "$STAGE/skills/"
+node "$ROOT/tools/build-drel-skills-index.mjs" --out "$STAGE/skills.json" --site-root "$STAGE"
 bash "$ROOT/tools/build-drel-action-demo-site.sh" "$STAGE"
 # The Drel 1.0 Bridge test fixtures, published under an explicit version
 # path so the historical contract stays inspectable.

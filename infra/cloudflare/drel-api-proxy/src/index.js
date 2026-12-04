@@ -9,6 +9,7 @@ const HOP_BY_HOP_REQUEST_HEADERS = [
 ];
 
 import { ManagedPushRegistry, handleManagedPush } from "./managed-push.js";
+import { handleSdkLab } from "./sdk-lab.js";
 import {
   GatewayManifestRegistry,
   gatewaySignerIsReady,
@@ -100,6 +101,11 @@ export default {
     // deployment without a key keeps working exactly as before.
     const gatewayResponse = await handleGateway(request, env);
     if (gatewayResponse) return gatewayResponse;
+
+    // SDK Lab feedback (issue #50) is always served at the edge; it needs the
+    // paired device registry and the SDK_FEEDBACK D1 binding.
+    const sdkLabResponse = await handleSdkLab(request, env);
+    if (sdkLabResponse) return sdkLabResponse;
 
     // The official push surface moves to the edge only when DREL_PUSH_AT_EDGE
     // is exactly "1". With the flag off (or without the APNs credential) every

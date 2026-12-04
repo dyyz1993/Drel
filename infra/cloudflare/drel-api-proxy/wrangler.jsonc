@@ -20,7 +20,7 @@
     // registration without the admin key (paired-key check, 20/key cap,
     // private manifests visible only to ?key=<deviceKey> listings).
     // 2026-11-02: gate audio demo manifests by client action support.
-    "DREL_EDGE_VERSION": "2026.11.27-gateway-allowlist"
+    "DREL_EDGE_VERSION": "2026.12.04-sdk-feedback"
   },
   "durable_objects": {
     "bindings": [
@@ -58,6 +58,19 @@
     {
       "tag": "v4-approval-state",
       "new_sqlite_classes": ["ApprovalRegistry"]
+    }
+  ],
+  "d1_databases": [
+    {
+      // Drel issue #50: SDK Lab feedback store. Create the database once
+      // (needs an approved deploy window): `wrangler d1 create drel-sdk-feedback`,
+      // then replace the placeholder id below before `wrangler deploy`.
+      // Local dev and tests use the preview database id "local".
+      "binding": "SDK_FEEDBACK",
+      "database_name": "drel-sdk-feedback",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "preview_database_id": "local",
+      "migrations_dir": "migrations"
     }
   ],
   "observability": {
