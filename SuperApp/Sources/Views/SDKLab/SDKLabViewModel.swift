@@ -1,0 +1,251 @@
+import Combine
+import Foundation
+import UIKit
+import WebBridgeKit
+
+@MainActor
+final class SDKLabViewModel: ObservableObject {
+    static let feedbackLimitBytes = 64 * 1024
+
+    let version = SDKLabVersion.current
+    let store = SDKLabLogStore()
+    let host = SDKLabBridgeHost()
+
+    @Published private(set) var interfaces: [SDKLabInterface] = SDKLabCatalog.interfaces()
+    @Published private(set) var logs: [SDKLabLogEntry] = []
+    @Published var selected: SDKLabInterface?
+    @Published var parametersJSON: String = "{}"
+    @Published private(set) var remoteSkills: [SDKLabRemoteSkill] = []
+    @Published var remoteStatus: String = ""
+    @Published var feedbackStatus: String = ""
+    @Published var lastFeedbackID: String?
+    @Published var logLimitKB: Int
+
+    // Directory
+    @Published var query = "" { didSet { applyFilters() } }
+    @Published var kind: SDKLabInterfaceKind? { didSet { applyFilters() } }
+    @Published var category: SDKLabCategory? { didSet { applyFilters() } }
+    @Published private(set) var filtered: [SDKLabInterface] = SDKLabCatalog.interfaces()
+
+    // Live state of the selected interface
+    @Published private(set) var availability: [String: SDKLabAvailability] = [:]
+    @Published private(set) var deviceOutput: String = "等待调用"
+    @Published private(set) var requestPreview: String = "{}"
+    @Published private(set) var deviceStatus: String = ""
+    @Published private(set) var deviceBusy = false
+
+    private var waitingForCapabilities = false
+
+    init() {
+        logLimitKB = store.limitBytes / 1024
+        host.onEvent = { [weak self] event in self?.handle(event) }
+        if let cached = UserDefaults.standard.data(forKey: SDKLabRemoteSkills.cacheKey),
+           let skills = try? SDKLabRemoteSkills.decode(cached) {
+            remoteSkills = skills
+            remoteStatus = "缓存 · \(skills.count) 个"
+        }
+    }
+
+    // MARK: - Directory
+
+    private func applyFilters() {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        filtered = interfaces.filter { interface in
+            (kind == nil || interface.kind == kind) &&
+            (category == nil || interface.category == category) &&
+            (needle.isEmpty || "\(interface.name) \(interface.symbol) \(interface.id)".lowercased().contains(needle))
+        }
+    }
+
+    func select(_ interface: SDKLabInterface) {
+        selected = interface
+        parametersJSON = interface.sampleParametersJSON
+        requestPreview = interface.sampleParametersJSON
+        deviceOutput = "等待调用"
+        deviceStatus = ""
+        host.prepare(action: interface.id, parametersJSON: parametersJSON, label: interface.name)
+    }
+
+    func parametersEdited(_ text: String) {
+        parametersJSON = text
+        requestPreview = store.limiter.process(text).payload
+        if selected != nil { host.prepare(action: selected!.id, parametersJSON: text, label: selected!.name) }
+    }
+
+    func refreshCapabilities() {
+        guard !waitingForCapabilities else { return }
+        waitingForCapabilities = true
+        host.webView.evaluateJavaScript("window.drelLab && window.drelLab.callNow('getCapabilities', '{}')", completionHandler: nil)
+    }
+
+    /// What the host said about this action, or the catalogue's shipped fact.
+    var selectedSupport: SDKLabSupport {
+        guard let selected else { return .unknown }
+        if let live = availability[selected.id] {
+            return live.isAvailable ? .available : .unavailable(reason: live.reason)
+        }
+        return selected.support
+    }
+
+    // MARK: - Events from the page
+
+    private func handle(_ event: SDKLabTapEvent) {
+        switch event.kind {
+        case .ready:
+            refreshCapabilities()
+        case .request:
+            append(action: event.action, direction: .request, status: "已发送", durationMs: nil, payload: event.payload)
+            if event.action == selected?.id {
+                deviceBusy = true
+                requestPreview = store.limiter.process(event.payload).payload
+                deviceStatus = "调用中…"
+            }
+        case .response:
+            if event.action == "getCapabilities", waitingForCapabilities,
+               let data = event.payload.data(using: .utf8),
+               let result = try? JSONSerialization.jsonObject(with: data) {
+                availability = SDKLabCatalog.availability(fromResult: result)
+                waitingForCapabilities = false
+            }
+            append(action: event.action, direction: .response, status: "成功", durationMs: event.durationMs, payload: event.payload)
+            if event.action == selected?.id {
+                deviceOutput = store.limiter.process(event.payload).payload
+                deviceStatus = "Drel 已返回"
+            }
+        case .error:
+            append(action: event.action, direction: .response, status: "失败", durationMs: event.durationMs, payload: event.payload)
+            if event.action == selected?.id {
+                deviceOutput = store.limiter.process(event.payload).payload
+                deviceStatus = SDKLabViewModel.verdict(forError: event.payload)
+            }
+        }
+        if event.action == selected?.id { deviceBusy = false }
+    }
+
+    /// Turns the raw rejection into the reason the user reads first.
+    static func verdict(forError payload: String) -> String {
+        let lowered = payload.lowercased()
+        if lowered.contains("not enabled by the host policy") { return "当前 Drel 版本或构建未开放这项能力" }
+        if lowered.contains("unsupported action") { return "当前 Drel 版本不认识这个动作" }
+        if lowered.contains("gesture") { return "需要先在页面上点一下" }
+        if lowered.contains("permission") || lowered.contains("denied") { return "权限未授予" }
+        return "调用失败"
+    }
+
+    private func append(
+        action: String,
+        direction: SDKLabLogEntry.Direction,
+        status: String,
+        durationMs: Int?,
+        payload: String
+    ) {
+        store.add(action: action, direction: direction, status: status, durationMs: durationMs, rawPayload: payload)
+        logs = store.entries
+    }
+
+    func setLogLimit(kilobytes: Int) {
+        logLimitKB = kilobytes
+        store.limitBytes = kilobytes * 1024
+    }
+
+    func clearLogs() {
+        store.clear()
+        logs = []
+    }
+
+    // MARK: - Copy
+
+    func copyUsage(for interface: SDKLabInterface) {
+        UIPasteboard.general.string = interface.usageText(version: version)
+    }
+
+    func copySkillURL(for interface: SDKLabInterface) {
+        UIPasteboard.general.string = version.skillURL(id: interface.id).absoluteString
+    }
+
+    // MARK: - Remote skills
+
+    func fetchSkills(latest: Bool) {
+        var request = URLRequest(url: version.skillIndexURL(latest: latest))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
+        remoteStatus = latest ? "拉取最新…" : "拉取 v\(version.sdkVersion)…"
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let label = latest ? "最新" : "v\(self.version.sdkVersion)"
+                if let data, (response as? HTTPURLResponse)?.statusCode == 200,
+                   let skills = try? SDKLabRemoteSkills.decode(data) {
+                    self.remoteSkills = skills
+                    self.remoteStatus = "官网 Skill（\(label)）· \(skills.count) 个"
+                    if !latest { UserDefaults.standard.set(data, forKey: SDKLabRemoteSkills.cacheKey) }
+                } else {
+                    let reason = error?.localizedDescription ?? "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)"
+                    self.remoteStatus = "官网 Skill 列表暂不可用（\(reason)）"
+                }
+            }
+        }.resume()
+    }
+
+    // MARK: - Export & feedback
+
+    func exportURL() -> URL? {
+        guard let data = try? store.exportJSON(appVersion: version.appVersion, build: version.build, sdkVersion: version.sdkVersion) else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("drel-sdk-lab-\(Int(Date().timeIntervalSince1970)).json")
+        try? data.write(to: url, options: .atomic)
+        return url
+    }
+
+    /// Posts the sanitized entries to the official Worker (D1). Entries are
+    /// dropped oldest-first until the body fits the 64 KB budget.
+    func sendFeedback(message: String) {
+        guard let deviceKey = OfficialPushIdentityStore.shared.currentIfAvailable(), !deviceKey.isEmpty else {
+            feedbackStatus = "未配对官方设备密钥，无法反馈"
+            return
+        }
+        guard var report = try? store.report(appVersion: version.appVersion, build: version.build, sdkVersion: version.sdkVersion, message: message),
+              let entries = report["entries"] as? [[String: Any]] else {
+            feedbackStatus = "没有可反馈的日志"
+            return
+        }
+        var kept = entries
+        var body = Data()
+        func encode(_ list: [[String: Any]]) -> Data? {
+            var payload = report
+            payload["entries"] = list
+            payload["device_key"] = deviceKey
+            payload["os"] = "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)"
+            payload["deviceModel"] = UIDevice.current.model
+            return try? JSONSerialization.data(withJSONObject: payload)
+        }
+        while !kept.isEmpty {
+            guard let candidate = encode(kept) else { break }
+            if candidate.count <= Self.feedbackLimitBytes { body = candidate; break }
+            kept.removeFirst()
+        }
+        guard !body.isEmpty else {
+            feedbackStatus = "反馈内容超过 64 KB，已清空日志后重试"
+            return
+        }
+        var request = URLRequest(url: SDKLabVersion.feedbackURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 20
+        feedbackStatus = "反馈中…"
+        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                if (200..<300).contains(status), let id = json?["id"] as? String {
+                    self.lastFeedbackID = id
+                    self.feedbackStatus = "反馈编号 \(id)"
+                } else {
+                    let reason = error?.localizedDescription ?? (json?["error"] as? String) ?? "HTTP \(status)"
+                    self.feedbackStatus = "反馈失败：\(reason)"
+                }
+            }
+        }.resume()
+    }
+}

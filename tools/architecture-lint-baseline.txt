@@ -20,6 +20,8 @@ SuperApp/Sources/Managers/TestDataSeeder.swift 586
 SuperApp/Sources/Push/PushNotificationManager.swift 774
 SuperApp/Sources/ViewModels/InboxViewModel.swift 539
 SuperApp/Sources/ViewModels/ManifestTestCasesViewModel.swift 583
+SuperApp/Sources/Views/SDKLab/SDKLabCatalog.swift 718
+SuperApp/Sources/Views/SDKLab/SDKLabView.swift 820
 SuperApp/Sources/Views/PWAHome/PWAAppCatalogView.swift 617
 SuperApp/Sources/Views/PWAHome/PWAHomeView.swift 733
 SuperApp/Sources/Views/PWAHome/PushExampleCatalogView.swift 638

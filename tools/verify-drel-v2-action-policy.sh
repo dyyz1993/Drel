@@ -48,6 +48,8 @@ rg -A 7 '^        Drel152Release:$' project.yml | rg -q 'MARKETING_VERSION: "1.5
 rg -A 7 '^        Drel152Release:$' project.yml | rg -q 'CURRENT_PROJECT_VERSION: "138"' || fail "microphone build mismatch"
 rg -q '#if DREL_151_MICROPHONE \|\| DREL_152_MICROPHONE' SuperApp/Sources/AppDelegate.swift || fail "microphone allowlist gate missing"
 rg -q 'nativeActionAllowlist\?\.insert\("audioLevel"\)' SuperApp/Sources/AppDelegate.swift || fail "microphone action missing"
+rg -q '#if DREL_158_MEDIA_PICK' SuperApp/Sources/AppDelegate.swift || fail "media pick allowlist gate missing"
+rg -q 'nativeActionAllowlist\?\.insert\("pickImage"\)' SuperApp/Sources/AppDelegate.swift || fail "media pick action missing"
 rg -q 'allowedActions.contains\(action\)' "$FRAMEWORK/Sources/Core/WebJavaScriptBridge.swift" || fail "SDK does not enforce the host action allowlist"
 rg -q 'testHostActionAllowlistRejectsUnlistedNativeActionBeforeHandler' "$FRAMEWORK/Tests/CoreTests/WebJavaScriptBridgeTests.swift" || fail "host allowlist regression test missing"
 rg -q 'testDeclaredShareRunsAfterGestureWithoutReusableConsentGrant' "$FRAMEWORK/Tests/CoreTests/WebJavaScriptBridgeTests.swift" || fail "no-persistent-grant regression test missing"
