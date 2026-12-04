@@ -62,13 +62,12 @@
   ],
   "d1_databases": [
     {
-      // Drel issue #50: SDK Lab feedback store. Create the database once
-      // (needs an approved deploy window): `wrangler d1 create drel-sdk-feedback`,
-      // then replace the placeholder id below before `wrangler deploy`.
+      // Drel issue #50: SDK Lab feedback store. Created 2026-12-04 with
+      // `wrangler d1 create drel-sdk-feedback`; its schema lives in migrations/.
       // Local dev and tests use the preview database id "local".
       "binding": "SDK_FEEDBACK",
       "database_name": "drel-sdk-feedback",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "11059dad-d046-49f6-86a3-deea86276f79",
       "preview_database_id": "local",
       "migrations_dir": "migrations"
     }
