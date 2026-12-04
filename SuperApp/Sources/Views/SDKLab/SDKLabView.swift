@@ -359,14 +359,57 @@ private struct SDKLabInterfaceView: View {
                 VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
                     Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle)).foregroundColor(Color.appText)
                     Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
-                    Link(destination: app.url) {
-                        Label("打开网页", systemImage: "arrow.up.right.square")
-                            .font(.caption)
+                    HStack(spacing: ThemeTokens.Spacing.sm) {
+                        Button {
+                            openExampleApp(app)
+                        } label: {
+                            Label("原生半屏打开", systemImage: "rectangle.bottomhalf.inset.filled")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        Link(destination: app.url) {
+                            Label("文档", systemImage: "book")
+                                .font(.caption)
+                        }
                     }
                 }
                 .padding(.vertical, ThemeTokens.Spacing.xs)
             }
         }
+    }
+
+    private func openExampleApp(_ app: SDKLabExampleApp) {
+        guard let url = app.previewURL(),
+              let presenter = Self.topViewController() else { return }
+        let params = WebBrowserParams(
+            displayMode: .modal,
+            modalSize: .half,
+            customTitle: app.name,
+            useManifestLoader: false
+        )
+        WebBrowserManager.shared.openBrowser(url: url, params: params, from: presenter)
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+        guard let scene = scenes.first,
+              let root = scene.keyWindow?.rootViewController else { return nil }
+        return Self.topViewController(from: root)
+    }
+
+    private static func topViewController(from viewController: UIViewController) -> UIViewController {
+        if let presented = viewController.presentedViewController {
+            return topViewController(from: presented)
+        }
+        if let navigation = viewController as? UINavigationController {
+            return navigation.visibleViewController.map { topViewController(from: $0) } ?? navigation
+        }
+        if let tab = viewController as? UITabBarController {
+            return tab.selectedViewController.map { topViewController(from: $0) } ?? tab
+        }
+        return viewController
     }
 
     private func payload(title: String, text: String, identifier: String) -> some View {
@@ -481,36 +524,74 @@ private struct SDKLabSchemaForm: View {
 
 /// JSON Schema text for an interface, rendered from the parameter table.
 enum SDKLabSchema {
+    private static let errorFields: [SDKLabInterface.Parameter] = [
+        .init(name: "code", type: "integer", required: true, defaultValue: nil, description: "HTTP 状态码或宿主错误码", options: nil),
+        .init(name: "message", type: "string", required: true, defaultValue: nil, description: "错误说明", options: nil),
+    ]
+
     static func text(for interface: SDKLabInterface) -> String {
-        var properties: [String: Any] = [:]
-        var required: [String] = []
-        for parameter in interface.parameters {
-            var field: [String: Any] = [:]
-            if let options = parameter.options {
-                field["type"] = "string"
-                field["enum"] = options
-            } else {
-                switch parameter.type {
-                case "integer": field["type"] = "integer"
-                case "number": field["type"] = "number"
-                case "boolean": field["type"] = "boolean"
-                default: field["type"] = "string"
-                }
-            }
-            if !parameter.description.isEmpty { field["description"] = parameter.description }
-            properties[parameter.name] = field
-            if parameter.required { required.append(parameter.name) }
+        var definitions: [String: Any] = [
+            "Error": schemaObject(for: errorFields, title: "\(interface.id)Error")
+        ]
+        definitions["Input"] = schemaObject(for: interface.parameters, title: "\(interface.id)Input")
+        definitions["Output"] = schemaObject(for: interface.outputSchemaFields, title: "\(interface.id)Output")
+        if !interface.eventSchemaFields.isEmpty {
+            definitions["Event"] = schemaObject(for: interface.eventSchemaFields, title: "\(interface.id)Event")
         }
+
+        var rootProperties: [String: Any] = [
+            "input": ["$ref": "#/$defs/Input"],
+            "output": ["$ref": "#/$defs/Output"],
+            "error": ["$ref": "#/$defs/Error"],
+        ]
+        var rootRequired = ["input", "output", "error"]
+        if !interface.eventSchemaFields.isEmpty {
+            rootProperties["event"] = ["$ref": "#/$defs/Event"]
+            rootRequired.append("event")
+        }
+
         let schema: [String: Any] = [
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "\(interface.id)Input",
+            "title": "\(interface.id)Contract",
+            "type": "object",
+            "properties": rootProperties,
+            "required": rootRequired,
+            "additionalProperties": false,
+            "$defs": definitions,
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: schema, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func schemaObject(for fields: [SDKLabInterface.Parameter], title: String) -> [String: Any] {
+        var properties: [String: Any] = [:]
+        var required: [String] = []
+        for field in fields {
+            var schemaField: [String: Any] = [:]
+            if let options = field.options {
+                schemaField["type"] = "string"
+                schemaField["enum"] = options
+            } else {
+                switch field.type {
+                case "integer": schemaField["type"] = "integer"
+                case "number": schemaField["type"] = "number"
+                case "boolean": schemaField["type"] = "boolean"
+                case "array": schemaField["type"] = "array"
+                case "object": schemaField["type"] = "object"
+                default: schemaField["type"] = "string"
+                }
+            }
+            if !field.description.isEmpty { schemaField["description"] = field.description }
+            properties[field.name] = schemaField
+            if field.required { required.append(field.name) }
+        }
+        return [
+            "title": title,
             "type": "object",
             "properties": properties,
             "required": required,
             "additionalProperties": false,
         ]
-        let data = (try? JSONSerialization.data(withJSONObject: schema, options: [.prettyPrinted, .sortedKeys])) ?? Data()
-        return String(decoding: data, as: UTF8.self)
     }
 }
 
@@ -523,8 +604,15 @@ private struct SDKLabExamplesView: View {
                 VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
                     Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle))
                     Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
+                    Button {
+                        openExampleApp(app)
+                    } label: {
+                        Label("原生半屏打开", systemImage: "rectangle.bottomhalf.inset.filled")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
                     Link(destination: app.url) {
-                        Label("打开网页", systemImage: "arrow.up.right.square").font(.caption)
+                        Label("文档", systemImage: "book").font(.caption)
                     }
                 }
                 .padding(.vertical, ThemeTokens.Spacing.xs)
@@ -532,6 +620,40 @@ private struct SDKLabExamplesView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("示例应用")
+    }
+
+    private func openExampleApp(_ app: SDKLabExampleApp) {
+        guard let url = app.previewURL(),
+              let presenter = topViewController() else { return }
+        let params = WebBrowserParams(
+            displayMode: .modal,
+            modalSize: .half,
+            customTitle: app.name,
+            useManifestLoader: false
+        )
+        WebBrowserManager.shared.openBrowser(url: url, params: params, from: presenter)
+    }
+
+    private func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+        guard let scene = scenes.first,
+              let root = scene.keyWindow?.rootViewController else { return nil }
+        return topViewController(from: root)
+    }
+
+    private func topViewController(from viewController: UIViewController) -> UIViewController {
+        if let presented = viewController.presentedViewController {
+            return topViewController(from: presented)
+        }
+        if let navigation = viewController as? UINavigationController {
+            return navigation.visibleViewController.map { topViewController(from: $0) } ?? navigation
+        }
+        if let tab = viewController as? UITabBarController {
+            return tab.selectedViewController.map { topViewController(from: $0) } ?? tab
+        }
+        return viewController
     }
 }
 
