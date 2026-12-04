@@ -1,0 +1,21 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "B45VZCNYU3.com.webbridgekit.superapp"
+        ],
+        "components": [
+          {
+            "/": "/launch/*",
+            "comment": "Drel Home Screen handoff and trusted app launch"
+          },
+          {
+            "/": "/launch",
+            "comment": "Drel Home Screen handoff without a trailing slash"
+          }
+        ]
+      }
+    ]
+  }
+}
