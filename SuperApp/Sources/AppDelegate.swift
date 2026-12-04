@@ -734,7 +734,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     /// registered HTML app — the app equivalent of a push launch. The separate
     /// `drel://open?url=https://…` form opens an ordinary HTTPS page in Drel's
     /// browser without granting registered-app bridge privileges.
-    private func handleDrelExternalURL(_ url: URL) -> Bool {
+    func handleDrelExternalURL(_ url: URL) -> Bool {
         markSceneLaunchDestination(true)
         if DrelExternalAppLink.parse(url) != nil {
             openExternalAppLinkFromHandoff(url)

@@ -39,6 +39,20 @@ drel://open?url=https%3A%2F%2Fexample.com%2Fpage
 应用的桥接能力。仅接受 HTTPS、非空主机名、没有用户名或密码的 URL，长度上限
 为 4096 字节。其他协议以及无效参数会被拒绝。
 
+## HTTPS Universal Link
+
+`https://drel.app/launch` 是 `drel://` 的 Universal Link 形式：
+
+- `https://drel.app/launch?app_id=…&route=…&param_…=…`
+- `https://drel.app/launch/dev.drel.demo`
+- `https://drel.app/launch?url=https%3A%2F%2Fexample.com`
+
+命中 `app_id` 时走与 `drel://app` 相同的信任注册、OAuth 桥和沉浸式容器；命中
+`url` 时走与 `drel://open` 相同的普通浏览器边界。网站通过
+`.well-known/apple-app-site-association` 声明路径，App 通过
+`applinks:drel.app` 关联域名。Apple Developer 后台的 App ID 还需要开启
+Associated Domains 能力。
+
 ## 安全边界
 
 `drel://app` 只接受 appId+route，且必须命中网关签名的受信注册表

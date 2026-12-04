@@ -58,6 +58,8 @@ ACTION_DEMO_ACTIONS = [
     "vibrate",
 ]
 
+EXPECTED_APP_ID = "B45VZCNYU3.com.webbridgekit.superapp"
+
 
 class Site:
     def __init__(self, root: Path):
@@ -372,6 +374,55 @@ def check_action_demo_contract(site: Site, failures: list[str]) -> int:
     return len(declared)
 
 
+def check_universal_links(site: Site, failures: list[str]) -> int:
+    """AASA must exist, parse, and match the app's associated domain."""
+    aasa_path = site.root / ".well-known" / "apple-app-site-association"
+    if not aasa_path.is_file():
+        failures.append("[universal-links] .well-known/apple-app-site-association is missing")
+        return 0
+
+    try:
+        aasa = json.loads(aasa_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        failures.append(f"[universal-links] AASA is not valid JSON: {error}")
+        return 0
+
+    details = aasa.get("applinks", {}).get("details", [])
+    app_ids = {
+        app_id
+        for detail in details
+        if isinstance(detail, dict)
+        for app_id in detail.get("appIDs", [])
+        if isinstance(app_id, str)
+    }
+    if EXPECTED_APP_ID not in app_ids:
+        failures.append(
+            f"[universal-links] AASA must include app ID {EXPECTED_APP_ID}"
+        )
+
+    components = {
+        component.get("/")
+        for detail in details
+        if isinstance(detail, dict)
+        for component in detail.get("components", [])
+        if isinstance(component, dict)
+    }
+    if "/launch/*" not in components or "/launch" not in components:
+        failures.append("[universal-links] AASA must cover /launch and /launch/*")
+
+    headers_path = site.root / "_headers"
+    if not headers_path.is_file():
+        failures.append("[universal-links] _headers is missing")
+    else:
+        headers_text = headers_path.read_text(encoding="utf-8")
+        if "/.well-known/apple-app-site-association" not in headers_text:
+            failures.append("[universal-links] _headers has no AASA rule")
+        elif "application/json" not in headers_text.split("/.well-known/apple-app-site-association", 1)[1].split("\n\n", 1)[0]:
+            failures.append("[universal-links] AASA Content-Type must be application/json")
+
+    return len(app_ids) + len(components)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", default="build/drel-site-staging")
@@ -394,6 +445,7 @@ def main() -> int:
     package_files = check_package_integrity(site, failures, notes)
     diagrams = check_diagrams(site, failures, notes)
     action_contract = check_action_demo_contract(site, failures)
+    universal_links = check_universal_links(site, failures)
 
     print(f"Site root: {root}")
     print(f"Links checked:       {links}")
@@ -403,6 +455,7 @@ def main() -> int:
     print(f"Package files hashed:{package_files:>4}")
     print(f"Diagram references:  {diagrams:>4}")
     print(f"Action declarations: {action_contract:>4}")
+    print(f"Universal-link rules:{universal_links:>4}")
 
     if failures:
         print()

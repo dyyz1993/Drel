@@ -21,6 +21,10 @@
 /launch/assets/*
   Cache-Control: public, max-age=604800
 
+/.well-known/apple-app-site-association
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
 /404.html
   X-Robots-Tag: noindex
 

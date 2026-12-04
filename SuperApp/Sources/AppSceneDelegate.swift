@@ -30,6 +30,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = TabBarController()
         let hasExplicitLaunchDestination = connectionOptions.notificationResponse != nil
             || !connectionOptions.urlContexts.isEmpty
+            || !connectionOptions.userActivities.isEmpty
         appDelegate?.markSceneLaunchDestination(hasExplicitLaunchDestination)
         window.makeKeyAndVisible()
         self.window = window
@@ -44,6 +45,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if connectionOptions.notificationResponse == nil {
             DispatchQueue.main.async { [weak self] in
                 self?.openURLContexts(connectionOptions.urlContexts)
+                self?.continueUserActivities(connectionOptions.userActivities)
             }
         }
     }
@@ -52,9 +54,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         openURLContexts(URLContexts)
     }
 
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        continueUserActivities([userActivity])
+    }
+
     private func openURLContexts(_ contexts: Set<UIOpenURLContext>) {
         for context in contexts {
             _ = appDelegate?.application(UIApplication.shared, open: context.url)
+        }
+    }
+
+    private func continueUserActivities(_ activities: Set<NSUserActivity>) {
+        for activity in activities where activity.activityType == NSUserActivityTypeBrowsingWeb {
+            guard let url = activity.webpageURL else { continue }
+            _ = appDelegate?.handleUniversalLink(url)
         }
     }
 
