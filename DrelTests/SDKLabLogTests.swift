@@ -205,10 +205,23 @@ final class SDKLabVerdictTests: XCTestCase {
         XCTAssertEqual(Set(interfaces.map(\.id)).count, interfaces.count, "ids are unique")
         for interface in interfaces {
             XCTAssertFalse(interface.usage.isEmpty, interface.id)
+            XCTAssertFalse(interface.outputParameters.isEmpty, interface.id)
             XCTAssertFalse(interface.parameters.filter(\.required).contains { $0.options != nil && ($0.options?.isEmpty ?? true) })
         }
         let demos = Set(interfaces.compactMap(\.demo))
         XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic"])
+    }
+
+    func testEveryInterfaceContractIncludesInputOutputAndError() throws {
+        for interface in SDKLabCatalog.interfaces() {
+            let text = SDKLabSchema.text(for: interface)
+            let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+            let schema = try XCTUnwrap(object, interface.id)
+            let definitions = try XCTUnwrap(schema["$defs"] as? [String: Any], interface.id)
+            XCTAssertNotNil(definitions["Input"], interface.id)
+            XCTAssertNotNil(definitions["Output"], interface.id)
+            XCTAssertNotNil(definitions["Error"], interface.id)
+        }
     }
 
     func testSchemaTextMatchesTheParameterTable() throws {
@@ -217,10 +230,19 @@ final class SDKLabVerdictTests: XCTestCase {
         let object = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
         let schema = try XCTUnwrap(object)
         XCTAssertEqual(schema["additionalProperties"] as? Bool, false)
-        XCTAssertEqual((schema["required"] as? [String])?.sorted(), ["action", "interval"])
+        XCTAssertEqual((schema["required"] as? [String])?.sorted(), ["error", "event", "input", "output"])
         let properties = try XCTUnwrap(schema["properties"] as? [String: Any])
-        let action = try XCTUnwrap(properties["action"] as? [String: Any])
+        let definitions = try XCTUnwrap(schema["$defs"] as? [String: Any])
+        let input = try XCTUnwrap(definitions["Input"] as? [String: Any])
+        XCTAssertEqual(input["additionalProperties"] as? Bool, false)
+        XCTAssertEqual((input["required"] as? [String])?.sorted(), ["action", "interval"])
+        let inputProperties = try XCTUnwrap(input["properties"] as? [String: Any])
+        let action = try XCTUnwrap(inputProperties["action"] as? [String: Any])
         XCTAssertEqual((action["enum"] as? [String])?.count, 4)
+        let output = try XCTUnwrap(definitions["Output"] as? [String: Any])
+        XCTAssertEqual((output["required"] as? [String])?.sorted(), ["interval", "status"])
+        let event = try XCTUnwrap(definitions["Event"] as? [String: Any])
+        XCTAssertEqual((event["required"] as? [String])?.count, 4)
     }
 
     func testExampleAppsLinkBackToTheirInterfaces() {
@@ -232,5 +254,14 @@ final class SDKLabVerdictTests: XCTestCase {
         }
         XCTAssertEqual(SDKLabExampleApps.apps(for: "sensors").count, 2)
         XCTAssertTrue(SDKLabExampleApps.apps(for: "clipboard").isEmpty)
+    }
+
+    func testExampleAppsGeneratePreviewFiles() throws {
+        for app in SDKLabExampleApps.all {
+            let url = try XCTUnwrap(app.previewURL(), app.id)
+            let html = try String(contentsOf: url, encoding: .utf8)
+            XCTAssertTrue(html.contains("<!doctype html>"), app.id)
+            XCTAssertTrue(html.contains(app.name), app.id)
+        }
     }
 }

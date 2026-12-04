@@ -86,6 +86,8 @@ struct SDKLabInterface: Identifiable, Equatable {
     let hostSupport: String
     let support: SDKLabSupport
     let parameters: [Parameter]
+    let outputParameters: [Parameter]
+    let eventParameters: [Parameter]
     let returns: String
     let usage: String
     /// The device demo this interface hands off to, when it has one.
@@ -116,6 +118,12 @@ struct SDKLabInterface: Identifiable, Equatable {
         lines.append("// \(version.userAgentSuffix)")
         return lines.joined(separator: "\n")
     }
+
+    /// Output fields returned by the host or the service.
+    var outputSchemaFields: [Parameter] { outputParameters }
+
+    /// Event fields delivered while a stream action is running.
+    var eventSchemaFields: [Parameter] { eventParameters }
 }
 
 /// Why an action is (not) usable in this build, as reported by the host.
@@ -391,9 +399,108 @@ enum SDKLabCatalog {
         SDKLabInterface(
             id: id, kind: kind, category: category, name: name, symbol: symbol, summary: summary,
             version: version, hostSupport: hostSupport, support: support,
-            parameters: parameters, returns: returns, usage: usage, demo: demo
+            parameters: parameters,
+            outputParameters: Self.outputParameters[id] ?? [],
+            eventParameters: Self.eventParameters[id] ?? [],
+            returns: returns, usage: usage, demo: demo
         )
     }
+
+    private static let outputParameters: [String: [SDKLabInterface.Parameter]] = [
+        "sensors": [
+            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "started 或 stopped", options: ["started", "stopped"]),
+            .init(name: "interval", type: "number", required: true, defaultValue: nil, description: "实际采样间隔（秒）", options: nil)
+        ],
+        "audioLevel": [
+            .init(name: "message", type: "string", required: true, defaultValue: nil, description: "宿主返回的说明", options: nil),
+            .init(name: "fps", type: "integer", required: true, defaultValue: nil, description: "实际回调频率", options: nil)
+        ],
+        "bluetooth": [
+            .init(name: "available", type: "boolean", required: true, defaultValue: nil, description: "蓝牙是否可用", options: nil),
+            .init(name: "state", type: "string", required: true, defaultValue: nil, description: "系统蓝牙状态", options: ["poweredOn", "poweredOff", "unauthorized", "unknown", "resetting", "unsupported", "unavailable"])
+        ],
+        "getLocation": [
+            .init(name: "latitude", type: "number", required: true, defaultValue: nil, description: "纬度", options: nil),
+            .init(name: "longitude", type: "number", required: true, defaultValue: nil, description: "经度", options: nil),
+            .init(name: "accuracy", type: "number", required: true, defaultValue: nil, description: "精度（米）", options: nil)
+        ],
+        "vibrate": [
+            .init(name: "duration", type: "integer", required: true, defaultValue: nil, description: "振动时长（毫秒）", options: nil)
+        ],
+        "haptic": [
+            .init(name: "style", type: "string", required: true, defaultValue: nil, description: "触感类型", options: ["light", "medium", "heavy", "success", "warning", "error", "selection"])
+        ],
+        "share": [
+            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "宿主回执状态", options: ["opening", "cancelled", "failed"])
+        ],
+        "fullscreen": [
+            .init(name: "fullscreen", type: "boolean", required: true, defaultValue: nil, description: "当前页面是否进入全屏", options: nil)
+        ],
+        "clipboard": [
+            .init(name: "text", type: "string", required: false, defaultValue: nil, description: "读取时返回剪贴板内容", options: nil)
+        ],
+        "addToHomeScreen": [
+            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "添加流程状态", options: ["added", "cancelled", "failed"])
+        ],
+        "pickImage": [
+            .init(name: "files", type: "array", required: true, defaultValue: nil, description: "图片文件列表", options: nil),
+            .init(name: "taskId", type: "string", required: true, defaultValue: nil, description: "本次任务标识", options: nil)
+        ],
+        "open-web-preview": [
+            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "打开结果", options: ["opened", "busy", "indeterminate", "unavailable", "blocked", "gestureRequired"])
+        ],
+        "runtime": [
+            .init(name: "appVersion", type: "string", required: true, defaultValue: nil, description: "Drel 版本", options: nil),
+            .init(name: "buildNumber", type: "string", required: true, defaultValue: nil, description: "Drel 构建号", options: nil),
+            .init(name: "bridgeVersion", type: "string", required: true, defaultValue: nil, description: "Bridge 协议版本", options: nil),
+            .init(name: "isOfflinePackage", type: "boolean", required: true, defaultValue: nil, description: "是否运行在离线包", options: nil)
+        ],
+        "getCapabilities": [
+            .init(name: "schemaVersion", type: "string", required: true, defaultValue: nil, description: "能力快照版本", options: ["1"]),
+            .init(name: "actions", type: "object", required: true, defaultValue: nil, description: "按动作名索引的能力快照", options: nil)
+        ],
+        "push": [
+            .init(name: "status", type: "integer", required: true, defaultValue: nil, description: "HTTP 状态码", options: nil),
+            .init(name: "body", type: "object", required: true, defaultValue: nil, description: "服务响应体", options: nil)
+        ],
+        "bark-push": [
+            .init(name: "status", type: "integer", required: true, defaultValue: nil, description: "HTTP 状态码", options: nil),
+            .init(name: "body", type: "object", required: true, defaultValue: nil, description: "服务响应体", options: nil)
+        ],
+        "approval-status": [
+            .init(name: "state", type: "string", required: true, defaultValue: nil, description: "审批状态", options: ["pending", "approved", "rejected", "cancelled", "expired"]),
+            .init(name: "revision", type: "integer", required: true, defaultValue: nil, description: "当前版本", options: nil)
+        ],
+        "approval-response": [
+            .init(name: "state", type: "string", required: true, defaultValue: nil, description: "响应后的审批状态", options: ["approved", "rejected", "cancelled", "expired"]),
+            .init(name: "revision", type: "integer", required: true, defaultValue: nil, description: "更新后的版本", options: nil)
+        ],
+        "route": [
+            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "路由结果", options: ["opened", "not_registered", "route_invalid"]),
+            .init(name: "screen", type: "string", required: false, defaultValue: nil, description: "实际打开的页面", options: nil)
+        ],
+        "app-link": [
+            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "拉起结果", options: ["opened", "not_registered", "route_invalid"]),
+            .init(name: "error", type: "string", required: false, defaultValue: nil, description: "失败原因", options: nil)
+        ],
+        "offline": [
+            .init(name: "source", type: "string", required: true, defaultValue: nil, description: "启动来源", options: ["local_package", "network"]),
+            .init(name: "version", type: "string", required: false, defaultValue: nil, description: "本地包版本", options: nil),
+            .init(name: "entrypoint", type: "string", required: false, defaultValue: nil, description: "本地入口文件", options: nil)
+        ],
+    ]
+
+    private static let eventParameters: [String: [SDKLabInterface.Parameter]] = [
+        "sensors": [
+            .init(name: "x", type: "number", required: true, defaultValue: nil, description: "X 轴角速度", options: nil),
+            .init(name: "y", type: "number", required: true, defaultValue: nil, description: "Y 轴角速度", options: nil),
+            .init(name: "z", type: "number", required: true, defaultValue: nil, description: "Z 轴角速度", options: nil),
+            .init(name: "timestamp", type: "number", required: true, defaultValue: nil, description: "设备时间戳", options: nil)
+        ],
+        "audioLevel": [
+            .init(name: "level", type: "number", required: true, defaultValue: nil, description: "0–1 的音量值", options: nil)
+        ],
+    ]
 
     private static func parameter(
         _ name: String, _ type: SDKLabParameterType,
@@ -482,7 +589,21 @@ struct SDKLabExampleApp: Identifiable, Equatable {
     let name: String
     let summary: String
     let url: URL
+    let html: String
     let interfaces: [String]
+
+    /// Writes the bundled preview HTML to a temporary file so the release
+    /// build can still open it with the host browser.
+    func previewURL() -> URL? {
+        let fileName = "sdk-lab-\(id).html"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try html.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            return nil
+        }
+    }
 }
 
 enum SDKLabExampleApps {
@@ -491,12 +612,14 @@ enum SDKLabExampleApps {
             id: "gyro-charge", name: "陀螺充能",
             summary: "轻转手机，在 20 秒内把能量充到 100。",
             url: URL(string: "https://drel.app/sdk/examples/gyro-charge/v1/")!,
+            html: Self.gyroChargeHTML,
             interfaces: ["sensors"]
         ),
         SDKLabExampleApp(
             id: "motion-compass", name: "旋转指针",
             summary: "把 Z 轴角速度映射到指针，观察转动方向和快慢。",
             url: URL(string: "https://drel.app/sdk/demos/motion-compass/v1/")!,
+            html: Self.motionCompassHTML,
             interfaces: ["sensors"]
         ),
     ]
@@ -504,4 +627,80 @@ enum SDKLabExampleApps {
     static func apps(for interfaceID: String) -> [SDKLabExampleApp] {
         all.filter { $0.interfaces.contains(interfaceID) }
     }
+
+    private static let gyroChargeHTML = """
+    <!doctype html>
+    <html lang="zh-CN">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>陀螺充能</title>
+    <style>
+    body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
+    .wrap { padding:24px 20px; }
+    h1 { font-size:24px; margin:0 0 8px; }
+    p { margin:0 0 16px; color:#61667e; line-height:1.5; }
+    .bar { height:10px; background:#e7e9f4; border-radius:6px; overflow:hidden; }
+    .bar span { display:block; height:100%; width:0; background:linear-gradient(90deg,#5147c9,#2b9b86); transition:width .15s; }
+    button { margin-top:18px; width:100%; height:44px; border:0; border-radius:10px; background:#5147c9; color:#fff; font-size:15px; font-weight:600; }
+    .tip { margin-top:12px; font-size:12px; color:#61667e; }
+    </style>
+    </head>
+    <body>
+    <div class="wrap">
+    <h1>陀螺充能</h1>
+    <p>轻转手机，把能量充到 100。</p>
+    <div class="bar"><span id="fill"></span></div>
+    <button id="charge">手动充能</button>
+    <div class="tip">示例应用 · 原生半屏</div>
+    </div>
+    <script>
+    const fill = document.getElementById('fill');
+    let value = 0;
+    document.getElementById('charge').addEventListener('click', () => {
+      value = Math.min(100, value + 10);
+      fill.style.width = value + '%';
+    });
+    </script>
+    </body>
+    </html>
+    """
+
+    private static let motionCompassHTML = """
+    <!doctype html>
+    <html lang="zh-CN">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>旋转指针</title>
+    <style>
+    body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
+    .wrap { padding:24px 20px; text-align:center; }
+    h1 { font-size:24px; margin:0 0 8px; }
+    p { margin:0 0 16px; color:#61667e; line-height:1.5; }
+    .dial { position:relative; width:110px; height:110px; margin:0 auto 12px; border:1px solid #ddd7f5; border-radius:50%; background:repeating-conic-gradient(from -3deg,#d8d0f1 0 1deg,transparent 1deg 15deg),#f1edfc; }
+    .needle { position:absolute; left:50%; top:50%; width:3px; height:38px; background:#6553d1; transform-origin:50% 100%; transform:translate(-50%,-100%) rotate(0deg); transition:transform .12s; }
+    button { margin-top:12px; width:100%; height:44px; border:0; border-radius:10px; background:#5147c9; color:#fff; font-size:15px; font-weight:600; }
+    .tip { margin-top:12px; font-size:12px; color:#61667e; }
+    </style>
+    </head>
+    <body>
+    <div class="wrap">
+    <h1>旋转指针</h1>
+    <p>左右转动手机，观察指针方向。</p>
+    <div class="dial"><div class="needle" id="needle"></div></div>
+    <button id="rotate">手动转动</button>
+    <div class="tip">示例应用 · 原生半屏</div>
+    </div>
+    <script>
+    const needle = document.getElementById('needle');
+    let angle = 0;
+    document.getElementById('rotate').addEventListener('click', () => {
+      angle = (angle + 30) % 360;
+      needle.style.transform = 'translate(-50%,-100%) rotate(' + angle + 'deg)';
+    });
+    </script>
+    </body>
+    </html>
+    """
 }
