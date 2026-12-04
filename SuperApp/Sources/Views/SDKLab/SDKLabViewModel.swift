@@ -11,9 +11,9 @@ final class SDKLabViewModel: ObservableObject {
     let store = SDKLabLogStore()
     let host = SDKLabBridgeHost()
 
-    @Published private(set) var capabilities: [SDKLabCapability] = SDKLabCatalog.capabilities()
+    @Published private(set) var interfaces: [SDKLabInterface] = SDKLabCatalog.interfaces()
     @Published private(set) var logs: [SDKLabLogEntry] = []
-    @Published var selectedID: String?
+    @Published var selected: SDKLabInterface?
     @Published var parametersJSON: String = "{}"
     @Published private(set) var remoteSkills: [SDKLabRemoteSkill] = []
     @Published var remoteStatus: String = ""
@@ -21,9 +21,19 @@ final class SDKLabViewModel: ObservableObject {
     @Published var lastFeedbackID: String?
     @Published var logLimitKB: Int
 
-    private var availability: [String: SDKLabAvailability] = [:] {
-        didSet { applyAvailability() }
-    }
+    // Directory
+    @Published var query = "" { didSet { applyFilters() } }
+    @Published var kind: SDKLabInterfaceKind? { didSet { applyFilters() } }
+    @Published var category: SDKLabCategory? { didSet { applyFilters() } }
+    @Published private(set) var filtered: [SDKLabInterface] = SDKLabCatalog.interfaces()
+
+    // Live state of the selected interface
+    @Published private(set) var availability: [String: SDKLabAvailability] = [:]
+    @Published private(set) var deviceOutput: String = "等待调用"
+    @Published private(set) var requestPreview: String = "{}"
+    @Published private(set) var deviceStatus: String = ""
+    @Published private(set) var deviceBusy = false
+
     private var waitingForCapabilities = false
 
     init() {
@@ -36,37 +46,45 @@ final class SDKLabViewModel: ObservableObject {
         }
     }
 
-    var selected: SDKLabCapability? {
-        guard let selectedID else { return nil }
-        return capabilities.first { $0.id == selectedID }
-    }
+    // MARK: - Directory
 
-    // MARK: - Capabilities
-
-    func select(_ capability: SDKLabCapability) {
-        selectedID = capability.id
-        parametersJSON = capability.sampleParametersJSON
-        armSelected()
-    }
-
-    /// Pushes the current parameter JSON to the page's call button.
-    func armSelected() {
-        guard let selected else { return }
-        host.prepare(action: selected.id, parametersJSON: parametersJSON, label: selected.displayName)
-    }
-
-    private func applyAvailability() {
-        capabilities = capabilities.map { capability in
-            var copy = capability
-            copy.availability = availability[capability.id] ?? SDKLabAvailability(info: ["supported": false])
-            return copy
+    private func applyFilters() {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        filtered = interfaces.filter { interface in
+            (kind == nil || interface.kind == kind) &&
+            (category == nil || interface.category == category) &&
+            (needle.isEmpty || "\(interface.name) \(interface.symbol) \(interface.id)".lowercased().contains(needle))
         }
+    }
+
+    func select(_ interface: SDKLabInterface) {
+        selected = interface
+        parametersJSON = interface.sampleParametersJSON
+        requestPreview = interface.sampleParametersJSON
+        deviceOutput = "等待调用"
+        deviceStatus = ""
+        host.prepare(action: interface.id, parametersJSON: parametersJSON, label: interface.name)
+    }
+
+    func parametersEdited(_ text: String) {
+        parametersJSON = text
+        requestPreview = store.limiter.process(text).payload
+        if selected != nil { host.prepare(action: selected!.id, parametersJSON: text, label: selected!.name) }
     }
 
     func refreshCapabilities() {
         guard !waitingForCapabilities else { return }
         waitingForCapabilities = true
         host.webView.evaluateJavaScript("window.drelLab && window.drelLab.callNow('getCapabilities', '{}')", completionHandler: nil)
+    }
+
+    /// What the host said about this action, or the catalogue's shipped fact.
+    var selectedSupport: SDKLabSupport {
+        guard let selected else { return .unknown }
+        if let live = availability[selected.id] {
+            return live.isAvailable ? .available : .unavailable(reason: live.reason)
+        }
+        return selected.support
     }
 
     // MARK: - Events from the page
@@ -76,7 +94,12 @@ final class SDKLabViewModel: ObservableObject {
         case .ready:
             refreshCapabilities()
         case .request:
-            append(action: event.action, direction: .request, status: "等待响应", durationMs: nil, payload: event.payload)
+            append(action: event.action, direction: .request, status: "已发送", durationMs: nil, payload: event.payload)
+            if event.action == selected?.id {
+                deviceBusy = true
+                requestPreview = store.limiter.process(event.payload).payload
+                deviceStatus = "调用中…"
+            }
         case .response:
             if event.action == "getCapabilities", waitingForCapabilities,
                let data = event.payload.data(using: .utf8),
@@ -85,9 +108,28 @@ final class SDKLabViewModel: ObservableObject {
                 waitingForCapabilities = false
             }
             append(action: event.action, direction: .response, status: "成功", durationMs: event.durationMs, payload: event.payload)
+            if event.action == selected?.id {
+                deviceOutput = store.limiter.process(event.payload).payload
+                deviceStatus = "Drel 已返回"
+            }
         case .error:
             append(action: event.action, direction: .response, status: "失败", durationMs: event.durationMs, payload: event.payload)
+            if event.action == selected?.id {
+                deviceOutput = store.limiter.process(event.payload).payload
+                deviceStatus = SDKLabViewModel.verdict(forError: event.payload)
+            }
         }
+        if event.action == selected?.id { deviceBusy = false }
+    }
+
+    /// Turns the raw rejection into the reason the user reads first.
+    static func verdict(forError payload: String) -> String {
+        let lowered = payload.lowercased()
+        if lowered.contains("not enabled by the host policy") { return "当前 Drel 版本或构建未开放这项能力" }
+        if lowered.contains("unsupported action") { return "当前 Drel 版本不认识这个动作" }
+        if lowered.contains("gesture") { return "需要先在页面上点一下" }
+        if lowered.contains("permission") || lowered.contains("denied") { return "权限未授予" }
+        return "调用失败"
     }
 
     private func append(
@@ -113,12 +155,12 @@ final class SDKLabViewModel: ObservableObject {
 
     // MARK: - Copy
 
-    func copyUsage(for capability: SDKLabCapability) {
-        UIPasteboard.general.string = capability.usageText(version: version)
+    func copyUsage(for interface: SDKLabInterface) {
+        UIPasteboard.general.string = interface.usageText(version: version)
     }
 
-    func copySkillURL(for capability: SDKLabCapability) {
-        UIPasteboard.general.string = version.skillURL(id: capability.id).absoluteString
+    func copySkillURL(for interface: SDKLabInterface) {
+        UIPasteboard.general.string = version.skillURL(id: interface.id).absoluteString
     }
 
     // MARK: - Remote skills
@@ -139,7 +181,7 @@ final class SDKLabViewModel: ObservableObject {
                     if !latest { UserDefaults.standard.set(data, forKey: SDKLabRemoteSkills.cacheKey) }
                 } else {
                     let reason = error?.localizedDescription ?? "HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)"
-                    self.remoteStatus = "官网 Skill 列表暂不可用（\(reason)），接口未上线时显示此提示；当前\(self.remoteSkills.isEmpty ? "无" : "显示缓存")"
+                    self.remoteStatus = "官网 Skill 列表暂不可用（\(reason)）"
                 }
             }
         }.resume()

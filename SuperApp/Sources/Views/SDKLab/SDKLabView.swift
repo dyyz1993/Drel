@@ -2,30 +2,559 @@ import SwiftUI
 import WebKit
 import WebBridgeKit
 
-/// Release-facing playground for the native SDK: capability list, in/out
-/// logs with a size budget, versioned skill links and one-tap feedback.
+/// Release-facing SDK lab: an interface directory, and one page per interface
+/// that carries the call, the Schema form, the live device demo, the sanitized
+/// request/response and the example apps.
 struct SDKLabView: View {
     @StateObject private var viewModel = SDKLabViewModel()
     @State private var shareItem: SDKLabShareItem?
     @State private var feedbackMessage = ""
+    @State private var path: [SDKLabRoute] = []
 
-    private var grouped: [(category: String, items: [SDKLabCapability])] {
-        var order: [String] = []
-        var buckets: [String: [SDKLabCapability]] = [:]
-        for capability in viewModel.capabilities {
-            if buckets[capability.category] == nil { order.append(capability.category) }
-            buckets[capability.category, default: []].append(capability)
-        }
-        return order.compactMap { category in buckets[category].map { (category, $0) } }
+    private enum SDKLabRoute {
+        case directory
+        case detail
+        case examples
+        case settings
     }
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if path.last == .detail, let interface = viewModel.selected {
+                    SDKLabInterfaceView(viewModel: viewModel, interface: interface)
+                } else if path.last == .examples {
+                    SDKLabExamplesView()
+                } else if path.last == .settings {
+                    SDKLabSettingsView(viewModel: viewModel, message: $feedbackMessage, shareItem: $shareItem)
+                } else {
+                    SDKLabDirectoryView(viewModel: viewModel) { path.append(.detail) }
+                }
+            }
+            .navigationTitle("SDK 体验室")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if path.last != nil {
+                        Button {
+                            path.removeLast()
+                        } label: {
+                            Label("返回", systemImage: "chevron.left")
+                        }
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button { path.append(.examples) } label: { Label("示例应用", systemImage: "square.grid.2x2") }
+                        Button { path.append(.settings) } label: { Label("日志与反馈", systemImage: "doc.text") }
+                    } label: {
+                        Image(uiImage: LucideIcon.ellipsis.templateImage() ?? UIImage())
+                    }
+                    .accessibilityLabel("更多")
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .onAppear { viewModel.refreshCapabilities() }
+        .sheet(item: $shareItem) { item in
+            ActivityShareSheet(items: [item.url])
+        }
+        .sheet(item: Binding(
+            get: { viewModel.selected },
+            set: { if $0 == nil { viewModel.selected = nil } }
+        )) { interface in
+            SDKLabExampleSheet(interface: interface)
+        }
+    }
+}
+
+// MARK: - Directory
+
+private struct SDKLabDirectoryView: View {
+    @ObservedObject var viewModel: SDKLabViewModel
+    let open: () -> Void
 
     var body: some View {
         List {
             Section {
-                row(title: "宿主", value: "\(viewModel.version.appVersion) (\(viewModel.version.build))")
-                row(title: "SDK", value: "v\(viewModel.version.sdkVersion)")
-                row(title: "能力", value: "\(viewModel.capabilities.count) 个动作")
-                row(title: "载荷上限", value: "\(viewModel.logLimitKB) KB")
+                search
+                filters
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            ForEach(grouped, id: \.category) { group in
+                Section(group.category.rawValue) {
+                    ForEach(group.items) { interface in
+                        Button {
+                            viewModel.select(interface)
+                            open()
+                        } label: {
+                            SDKLabInterfaceRow(interface: interface)
+                        }
+                    }
+                }
+            }
+            if viewModel.filtered.isEmpty {
+                Text("没有找到接口。可以换个关键词，或清除筛选。")
+                    .font(.footnote)
+                    .foregroundColor(Color.appTextSecondary)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .accessibilityIdentifier("sdkLab.directory")
+    }
+
+    private var grouped: [(category: SDKLabCategory, items: [SDKLabInterface])] {
+        var order: [SDKLabCategory] = []
+        var buckets: [SDKLabCategory: [SDKLabInterface]] = [:]
+        for interface in viewModel.filtered {
+            if buckets[interface.category] == nil { order.append(interface.category) }
+            buckets[interface.category, default: []].append(interface)
+        }
+        return order.compactMap { category in buckets[category].map { (category, $0) } }
+    }
+
+    private var search: some View {
+        HStack(spacing: ThemeTokens.Spacing.sm) {
+            Image(uiImage: LucideIcon.search.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage())
+                .renderingMode(.template)
+                .foregroundColor(Color.appTextSecondary)
+            TextField("搜索接口、符号或分类", text: $viewModel.query)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("sdkLab.search")
+        }
+        .padding(ThemeTokens.Spacing.md)
+        .background(Color.appCardBackground, in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+    }
+
+    private var filters: some View {
+        HStack(spacing: ThemeTokens.Spacing.sm) {
+            Menu {
+                Button("全部类型") { viewModel.kind = nil }
+                ForEach(SDKLabInterfaceKind.allCases, id: \.rawValue) { kind in
+                    Button(kind.rawValue) { viewModel.kind = kind }
+                }
+            } label: {
+                filterLabel(viewModel.kind?.rawValue ?? "全部类型")
+            }
+            Menu {
+                Button("全部分类") { viewModel.category = nil }
+                ForEach(SDKLabCategory.allCases) { category in
+                    Button(category.rawValue) { viewModel.category = category }
+                }
+            } label: {
+                filterLabel(viewModel.category?.rawValue ?? "全部分类")
+            }
+            Spacer()
+            Text("\(viewModel.filtered.count) 项")
+                .font(.caption)
+                .foregroundColor(Color.appTextSecondary)
+        }
+    }
+
+    private func filterLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption)
+            .foregroundColor(Color.appPrimary)
+            .padding(.horizontal, ThemeTokens.Spacing.sm)
+            .padding(.vertical, ThemeTokens.Spacing.xs)
+            .background(Color(ThemeTokens.Color.primarySoft), in: Capsule())
+    }
+}
+
+private struct SDKLabInterfaceRow: View {
+    let interface: SDKLabInterface
+
+    var body: some View {
+        HStack(spacing: ThemeTokens.Spacing.md) {
+            Image(uiImage: LucideIcon.terminal.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
+                .renderingMode(.template)
+                .foregroundColor(Color.appPrimary)
+                .frame(width: 34, height: 34)
+                .background(Color(ThemeTokens.Color.primarySoft), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.sm))
+            VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xxs) {
+                Text(interface.name)
+                    .font(Font.app(ThemeTokens.Typography.rowTitle))
+                    .foregroundColor(Color.appText)
+                Text(interface.symbol)
+                    .font(Font.app(ThemeTokens.Typography.monospaceMeta))
+                    .foregroundColor(Color.appTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: ThemeTokens.Spacing.sm)
+            Text(interface.support.label)
+                .font(.caption2)
+                .foregroundColor(Color.appTextSecondary)
+            Image(uiImage: LucideIcon.chevronRight.templateImage(pointSize: ThemeTokens.Icons.Sizes.chevron) ?? UIImage())
+                .renderingMode(.template)
+                .foregroundColor(Color.appTextTertiary)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Interface detail
+
+private struct SDKLabInterfaceView: View {
+    @ObservedObject var viewModel: SDKLabViewModel
+    let interface: SDKLabInterface
+    @State private var schemaExpanded = false
+    @State private var copied: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: ThemeTokens.Spacing.lg) {
+                header
+                callCard
+                if interface.demo != nil { deviceCard }
+                schemaCard
+                compatibilityCard
+                ioCard
+                if !exampleApps.isEmpty { examplesCard }
+            }
+            .padding(.horizontal, ThemeTokens.Spacing.screenHorizontal)
+            .padding(.top, ThemeTokens.Spacing.md)
+            .padding(.bottom, ThemeTokens.Spacing.screenBottom)
+        }
+        .background(Color.appBackground.ignoresSafeArea())
+        .accessibilityIdentifier("sdkLab.interface")
+    }
+
+    private var exampleApps: [SDKLabExampleApp] { SDKLabExampleApps.apps(for: interface.id) }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+            Text(interface.name)
+                .font(Font.app(ThemeTokens.Typography.display))
+                .foregroundColor(Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            Text(interface.symbol)
+                .font(Font.app(ThemeTokens.Typography.monospaceBody))
+                .foregroundColor(Color.appPrimary)
+            Text(interface.summary)
+                .font(Font.app(ThemeTokens.Typography.metadata))
+                .foregroundColor(Color.appTextSecondary)
+        }
+    }
+
+    private var callCard: some View {
+        card {
+            HStack {
+                Text("调用方式")
+                    .font(Font.app(ThemeTokens.Typography.sectionTitle))
+                    .foregroundColor(Color.appText)
+                Spacer()
+                Button {
+                    viewModel.copyUsage(for: interface)
+                    copied = "已复制调用示例"
+                } label: {
+                    Label("复制", systemImage: "doc.on.doc")
+                }
+                .font(.caption)
+                .accessibilityIdentifier("sdkLab.copyUsage")
+            }
+            Text(interface.usage)
+                .font(Font.app(ThemeTokens.Typography.monospaceBody))
+                .foregroundColor(Color.appText)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(ThemeTokens.Spacing.md)
+                .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+            if let copied { Text(copied).font(.caption).foregroundColor(Color.appTextSecondary) }
+        }
+    }
+
+    private var deviceCard: some View {
+        card {
+            Text("设备体验")
+                .font(Font.app(ThemeTokens.Typography.sectionTitle))
+                .foregroundColor(Color.appText)
+            if !interface.parameters.isEmpty {
+                Text("调用参数")
+                    .font(.caption)
+                    .foregroundColor(Color.appTextSecondary)
+                SDKLabSchemaForm(interface: interface, text: $viewModel.parametersJSON)
+                    .onChange(of: viewModel.parametersJSON) { text in
+                        viewModel.parametersEdited(text)
+                    }
+            }
+            // The real WKWebView: only its call button is visible, so the tap
+            // that runs the call is a genuine gesture on the page.
+            SDKLabCallButton(host: viewModel.host)
+                .frame(height: 44)
+                .accessibilityIdentifier("sdkLab.call")
+            HStack(spacing: ThemeTokens.Spacing.xs) {
+                if viewModel.deviceBusy { ProgressView() }
+                Text(viewModel.deviceStatus)
+                    .font(.caption)
+                    .foregroundColor(Color.appTextSecondary)
+                Spacer()
+            }
+            .accessibilityIdentifier("sdkLab.deviceStatus")
+            payload(title: "入参", text: viewModel.requestPreview, identifier: "request")
+            payload(title: "出参", text: viewModel.deviceOutput, identifier: "response")
+        }
+    }
+
+    private var schemaCard: some View {
+        card {
+            DisclosureGroup(isExpanded: $schemaExpanded) {
+                Text(SDKLabSchema.text(for: interface))
+                    .font(Font.app(ThemeTokens.Typography.monospaceBody))
+                    .foregroundColor(Color.appText)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(ThemeTokens.Spacing.md)
+                    .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                Button {
+                    UIPasteboard.general.string = SDKLabSchema.text(for: interface)
+                    copied = "已复制 Schema"
+                } label: {
+                    Label("复制 Schema", systemImage: "doc.on.doc")
+                }
+                .font(.caption)
+            } label: {
+                Text("接口契约 Schema")
+                    .font(Font.app(ThemeTokens.Typography.sectionTitle))
+                    .foregroundColor(Color.appText)
+            }
+        }
+    }
+
+    private var compatibilityCard: some View {
+        card {
+            Text("版本与支持")
+                .font(Font.app(ThemeTokens.Typography.sectionTitle))
+                .foregroundColor(Color.appText)
+            fact("接口类型", interface.kind.rawValue)
+            fact("协议 / 模块", interface.version)
+            fact("已确认范围", interface.hostSupport)
+            fact("当前状态", viewModel.selectedSupport.label)
+        }
+    }
+
+    private var ioCard: some View {
+        card {
+            Text("入参与返回")
+                .font(Font.app(ThemeTokens.Typography.sectionTitle))
+                .foregroundColor(Color.appText)
+            if interface.parameters.isEmpty {
+                fact("入参", "无需参数")
+            } else {
+                ForEach(interface.parameters, id: \.name) { parameter in
+                    fact(parameter.name, "\(parameter.type)\(parameter.required ? " · 必填" : "") · \(parameter.description)")
+                }
+            }
+            fact("返回", interface.returns)
+        }
+    }
+
+    private var examplesCard: some View {
+        card {
+            Text("示例应用")
+                .font(Font.app(ThemeTokens.Typography.sectionTitle))
+                .foregroundColor(Color.appText)
+            ForEach(exampleApps) { app in
+                VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+                    Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle)).foregroundColor(Color.appText)
+                    Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
+                    Link(destination: app.url) {
+                        Label("打开网页", systemImage: "arrow.up.right.square")
+                            .font(.caption)
+                    }
+                }
+                .padding(.vertical, ThemeTokens.Spacing.xs)
+            }
+        }
+    }
+
+    private func payload(title: String, text: String, identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+            HStack {
+                Text(title).font(.caption).foregroundColor(Color.appTextSecondary)
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = "已复制\(title)"
+                } label: {
+                    Label("复制\(title)", systemImage: "doc.on.doc")
+                }
+                .font(.caption)
+                .accessibilityIdentifier("sdkLab.copy\(identifier)")
+            }
+            Text(text)
+                .font(Font.app(ThemeTokens.Typography.monospaceBody))
+                .foregroundColor(Color.appText)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(ThemeTokens.Spacing.md)
+                .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                .accessibilityIdentifier("sdkLab.\(identifier)")
+        }
+    }
+
+    private func fact(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: ThemeTokens.Spacing.md) {
+            Text(title)
+                .font(.caption)
+                .foregroundColor(Color.appTextSecondary)
+                .frame(width: 92, alignment: .leading)
+            Text(value)
+                .font(.caption)
+                .foregroundColor(Color.appText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.md) {
+            content()
+        }
+        .padding(ThemeTokens.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appCardBackground, in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.card))
+        .overlay(
+            RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.card)
+                .stroke(Color.appSeparator, lineWidth: 1)
+        )
+    }
+}
+
+/// The parameter form generated from the interface's contract.
+private struct SDKLabSchemaForm: View {
+    let interface: SDKLabInterface
+    @Binding var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.sm) {
+            ForEach(interface.parameters, id: \.name) { parameter in
+                VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+                    Text("\(parameter.name)\(parameter.required ? " · 必填" : "")")
+                        .font(.caption)
+                        .foregroundColor(Color.appTextSecondary)
+                    if let options = parameter.options {
+                        Picker("", selection: Binding(
+                            get: { value(for: parameter) ?? options.first ?? "" },
+                            set: { setValue($0, for: parameter) }
+                        )) {
+                            ForEach(options, id: \.self) { Text($0).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                    } else {
+                        TextField(parameter.type, text: Binding(
+                            get: { value(for: parameter) ?? "" },
+                            set: { setValue($0, for: parameter) }
+                        ))
+                        .font(Font.app(ThemeTokens.Typography.monospaceBody))
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                    }
+                }
+            }
+        }
+    }
+
+    private func value(for parameter: SDKLabInterface.Parameter) -> String? {
+        guard let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return parameter.defaultValue }
+        guard let raw = object[parameter.name] else { return parameter.defaultValue }
+        if let number = raw as? NSNumber { return number.stringValue }
+        if let bool = raw as? Bool { return bool ? "true" : "false" }
+        return raw as? String ?? parameter.defaultValue
+    }
+
+    private func setValue(_ newValue: String, for parameter: SDKLabInterface.Parameter) {
+        var object = (text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        if parameter.type == "boolean" {
+            object[parameter.name] = newValue == "true"
+        } else if parameter.type == "integer" || parameter.type == "number", let number = Double(newValue) {
+            object[parameter.name] = (parameter.type == "integer" ? Int(number) : number) as Any
+        } else {
+            object[parameter.name] = newValue
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+        text = String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// JSON Schema text for an interface, rendered from the parameter table.
+enum SDKLabSchema {
+    static func text(for interface: SDKLabInterface) -> String {
+        var properties: [String: Any] = [:]
+        var required: [String] = []
+        for parameter in interface.parameters {
+            var field: [String: Any] = [:]
+            if let options = parameter.options {
+                field["type"] = "string"
+                field["enum"] = options
+            } else {
+                switch parameter.type {
+                case "integer": field["type"] = "integer"
+                case "number": field["type"] = "number"
+                case "boolean": field["type"] = "boolean"
+                default: field["type"] = "string"
+                }
+            }
+            if !parameter.description.isEmpty { field["description"] = parameter.description }
+            properties[parameter.name] = field
+            if parameter.required { required.append(parameter.name) }
+        }
+        let schema: [String: Any] = [
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "\(interface.id)Input",
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: schema, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+// MARK: - Examples
+
+private struct SDKLabExamplesView: View {
+    var body: some View {
+        List {
+            ForEach(SDKLabExampleApps.all) { app in
+                VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+                    Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle))
+                    Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
+                    Link(destination: app.url) {
+                        Label("打开网页", systemImage: "arrow.up.right.square").font(.caption)
+                    }
+                }
+                .padding(.vertical, ThemeTokens.Spacing.xs)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("示例应用")
+    }
+}
+
+private struct SDKLabExampleSheet: View {
+    let interface: SDKLabInterface
+
+    var body: some View {
+        Text("示例应用会在这里以半屏打开。")
+    }
+}
+
+// MARK: - Settings (logs, limit, skills, feedback)
+
+private struct SDKLabSettingsView: View {
+    @ObservedObject var viewModel: SDKLabViewModel
+    @Binding var message: String
+    @Binding var shareItem: SDKLabShareItem?
+
+    var body: some View {
+        Form {
+            Section {
+                HStack { Text("宿主"); Spacer(); Text("\(viewModel.version.appVersion) (\(viewModel.version.build))") }
+                HStack { Text("SDK"); Spacer(); Text("v\(viewModel.version.sdkVersion)") }
                 Picker("单个载荷上限", selection: Binding(
                     get: { viewModel.logLimitKB },
                     set: { viewModel.setLogLimit(kilobytes: $0) }
@@ -33,55 +562,27 @@ struct SDKLabView: View {
                     ForEach([4, 8, 16, 32, 64], id: \.self) { Text("\($0) KB").tag($0) }
                 }
             }
-            Section("能力 · 按分类") {
-                ForEach(grouped, id: \.category) { group in
-                    DisclosureGroup("\(group.category)（\(group.items.count)）") {
-                        ForEach(group.items) { capability in
-                            Button {
-                                viewModel.select(capability)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Circle()
-                                        .fill(Color(capability.availability?.isAvailable == true
-                                            ? ThemeTokens.Color.primary : ThemeTokens.Color.border))
-                                        .frame(width: 10, height: 10)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(capability.displayName)
-                                            .font(.body)
-                                            .foregroundColor(Color(ThemeTokens.Color.text))
-                                        Text("\(capability.id) · \(capability.availability?.reason ?? "检查中")")
-                                            .font(.caption)
-                                            .foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                                    }
-                                }
-                            }
-                        }
-                    }
+            Section("调用记录（\(viewModel.logs.count)/\(SDKLabLogStore.maxEntries)）") {
+                ForEach(viewModel.logs.reversed()) { entry in
+                    SDKLabLogRow(entry: entry)
                 }
-            }
-            Section {
-                DisclosureGroup("日志（\(viewModel.logs.count)/\(SDKLabLogStore.maxEntries)）") {
-                    ForEach(viewModel.logs.reversed()) { entry in
-                        SDKLabLogRow(entry: entry)
-                    }
-                    if viewModel.logs.isEmpty {
-                        Text("调用能力后，入参和出参会显示在这里。")
-                            .font(.footnote)
-                            .foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                    }
-                    Button {
-                        shareItem = viewModel.exportURL().map(SDKLabShareItem.init)
-                    } label: {
-                        Label { Text("导出脱敏 JSON") } icon: { Image(uiImage: LucideIcon.upload.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage()) }
-                    }
-                    .disabled(viewModel.logs.isEmpty)
-                    Button(role: .destructive) {
-                        viewModel.clearLogs()
-                    } label: {
-                        Label { Text("清空日志") } icon: { Image(uiImage: LucideIcon.trash.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage()) }
-                    }
-                    .disabled(viewModel.logs.isEmpty)
+                if viewModel.logs.isEmpty {
+                    Text("调用接口后，入参和出参会显示在这里。")
+                        .font(.footnote)
+                        .foregroundColor(Color.appTextSecondary)
                 }
+                Button {
+                    shareItem = viewModel.exportURL().map(SDKLabShareItem.init)
+                } label: {
+                    Label("导出脱敏 JSON", systemImage: "square.and.arrow.up")
+                }
+                .disabled(viewModel.logs.isEmpty)
+                Button(role: .destructive) {
+                    viewModel.clearLogs()
+                } label: {
+                    Label("清空日志", systemImage: "trash")
+                }
+                .disabled(viewModel.logs.isEmpty)
             }
             Section("官网 Skill") {
                 HStack {
@@ -92,73 +593,38 @@ struct SDKLabView: View {
                 .buttonStyle(.bordered)
                 Text(viewModel.remoteStatus)
                     .font(.footnote)
-                    .foregroundColor(Color(ThemeTokens.Color.textSecondary))
+                    .foregroundColor(Color.appTextSecondary)
                 ForEach(viewModel.remoteSkills) { skill in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
                         HStack {
                             Text(skill.name).font(.body)
                             Spacer()
                             if let version = skill.version {
-                                Text(version).font(.caption).foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                            }
-                            if let install = skill.install, !install.isEmpty {
-                                Button {
-                                    UIPasteboard.general.string = install
-                                } label: {
-                                    Image(uiImage: LucideIcon.copy.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage())
-                                }
+                                Text(version).font(.caption).foregroundColor(Color.appTextSecondary)
                             }
                         }
                         if let summary = skill.summary {
-                            Text(summary).font(.caption).foregroundColor(Color(ThemeTokens.Color.textSecondary))
+                            Text(summary).font(.caption).foregroundColor(Color.appTextSecondary)
                         }
                     }
                 }
             }
             Section("一键反馈") {
-                TextField("补充说明（可选）", text: $feedbackMessage)
+                TextField("补充说明（可选）", text: $message)
                 Button {
-                    viewModel.sendFeedback(message: feedbackMessage)
+                    viewModel.sendFeedback(message: message)
                 } label: {
-                    Label { Text("把当前日志反馈到官方（脱敏、≤64 KB）") } icon: { Image(uiImage: LucideIcon.send.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage()) }
+                    Label("把当前日志反馈到官方（脱敏、≤64 KB）", systemImage: "paperplane")
                 }
                 .disabled(viewModel.logs.isEmpty)
                 if !viewModel.feedbackStatus.isEmpty {
                     Text(viewModel.feedbackStatus)
                         .font(.footnote)
-                        .foregroundColor(Color(ThemeTokens.Color.textSecondary))
+                        .foregroundColor(Color.appTextSecondary)
                 }
             }
         }
-        .navigationTitle("SDK 能力调试")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    viewModel.refreshCapabilities()
-                } label: {
-                    Image(uiImage: LucideIcon.refresh.templateImage() ?? UIImage())
-                }
-                .accessibilityLabel("刷新能力状态")
-            }
-        }
-        .sheet(item: Binding(
-            get: { viewModel.selected },
-            set: { if $0 == nil { viewModel.selectedID = nil } }
-        )) { capability in
-            SDKLabCapabilitySheet(viewModel: viewModel, capability: capability)
-        }
-        .sheet(item: $shareItem) { item in
-            ActivityShareSheet(items: [item.url])
-        }
-        .onAppear { viewModel.refreshCapabilities() }
-    }
-
-    private func row(title: String, value: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value).foregroundColor(Color(ThemeTokens.Color.textSecondary)).font(.footnote)
-        }
+        .navigationTitle("日志与反馈")
     }
 }
 
@@ -174,114 +640,38 @@ private struct SDKLabLogRow: View {
     var body: some View {
         DisclosureGroup {
             Text(entry.payload)
-                .font(.system(.caption2, design: .monospaced))
+                .font(Font.app(ThemeTokens.Typography.monospaceBody))
                 .textSelection(.enabled)
-                .foregroundColor(Color(ThemeTokens.Color.text))
+                .foregroundColor(Color.appText)
             HStack {
                 Button {
                     UIPasteboard.general.string = entry.payload
                 } label: {
-                    Label { Text("复制（已脱敏/截断）") } icon: { Image(uiImage: LucideIcon.copy.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage()) }
+                    Label("复制（已脱敏/截断）", systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.bordered)
                 Spacer()
                 if entry.truncated {
                     Text("原始 \(entry.originalBytes) 字节 · sha256 \(entry.sha256.prefix(12))…")
                         .font(.caption2)
-                        .foregroundColor(Color(ThemeTokens.Color.textSecondary))
+                        .foregroundColor(Color.appTextSecondary)
                 }
             }
         } label: {
-            HStack(spacing: 8) {
-                Text(entry.direction.rawValue)
-                    .font(.caption2)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color(ThemeTokens.Color.surfaceElevated))
-                    .cornerRadius(6)
-                VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+                HStack {
+                    Text(entry.direction.rawValue)
+                        .font(.caption2)
+                        .padding(.horizontal, ThemeTokens.Spacing.sm)
+                        .padding(.vertical, ThemeTokens.Spacing.xxs)
+                        .background(Color(ThemeTokens.Color.surfaceElevated), in: Capsule())
                     Text("\(entry.action) · \(entry.status)")
                         .font(.subheadline)
-                        .foregroundColor(Color(ThemeTokens.Color.text))
-                    Text("\(timeFormatter.string(from: entry.timestamp)) · \(entry.originalBytes) 字节\(entry.durationMs.map { " · \($0) ms" } ?? "")")
-                        .font(.caption2)
-                        .foregroundColor(Color(ThemeTokens.Color.textSecondary))
+                        .foregroundColor(Color.appText)
                 }
-            }
-        }
-    }
-
-    private var timeFormatter: DateFormatter {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss.SSS"
-        return formatter
-    }
-}
-
-private struct SDKLabCapabilitySheet: View {
-    @ObservedObject var viewModel: SDKLabViewModel
-    let capability: SDKLabCapability
-    @Environment(\.dismiss) private var dismiss
-    @State private var copied: String?
-
-    var body: some View {
-        NavigationView {
-            Form {
-                Section {
-                    Text(capability.summary).font(.footnote)
-                    Text("状态：\(capability.availability?.reason ?? "检查中")")
-                        .font(.footnote)
-                        .foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                    if !capability.requiredPermissions.isEmpty {
-                        Text("需要能力：\(capability.requiredPermissions.joined(separator: ", "))")
-                            .font(.footnote)
-                            .foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                    }
-                }
-                Section("调用") {
-                    TextEditor(text: $viewModel.parametersJSON)
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(minHeight: 96)
-                        .disableAutocorrection(true)
-                        .onChange(of: viewModel.parametersJSON) { _ in viewModel.armSelected() }
-                    SDKLabCallButton(host: viewModel.host)
-                        .frame(height: 44)
-                    Text("点按钮才算一次可信手势；需要手势或授权的能力，用「立即调用」会被拒绝，和网页里一样。")
-                        .font(.caption2)
-                        .foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                }
-                Section("用法") {
-                    Text(capability.usageText(version: viewModel.version))
-                        .font(.system(.caption2, design: .monospaced))
-                        .textSelection(.enabled)
-                    Button {
-                        viewModel.copyUsage(for: capability)
-                        copied = "用法已复制（含版本）"
-                    } label: {
-                        Label { Text("复制用法") } icon: { Image(uiImage: LucideIcon.copy.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage()) }
-                    }
-                }
-                Section("Skill") {
-                    Text(viewModel.version.skillURL(id: capability.id).absoluteString)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                    Button {
-                        viewModel.copySkillURL(for: capability)
-                        copied = "Skill 地址已复制（v\(viewModel.version.sdkVersion)）"
-                    } label: {
-                        Label { Text("复制 Skill 地址") } icon: { Image(uiImage: LucideIcon.share.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage()) }
-                    }
-                    if let copied {
-                        Text(copied).font(.caption).foregroundColor(Color(ThemeTokens.Color.textSecondary))
-                    }
-                }
-            }
-            .navigationTitle(capability.displayName)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
+                Text("\(entry.timestamp.formatted(date: .omitted, time: .standard)) · \(entry.originalBytes) 字节\(entry.durationMs.map { " · \($0) ms" } ?? "")")
+                    .font(.caption2)
+                    .foregroundColor(Color.appTextSecondary)
             }
         }
     }

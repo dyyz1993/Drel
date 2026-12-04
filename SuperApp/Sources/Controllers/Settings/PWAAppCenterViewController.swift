@@ -180,6 +180,12 @@ final class PWAAppCenterViewController: UIViewController {
             onManageApps: { [weak self] in self?.showAppManagement() },
             onOpenAPIExamples: { [weak self] in self?.showAPIExamples() },
             onOpenGuideAndDebug: { [weak self] in self?.showGuideAndDebug() },
+            onOpenSDKLab: { [weak self] in
+                let controller = UIHostingController(rootView: SDKLabView())
+                controller.title = "SDK 体验室"
+                controller.hidesBottomBarWhenPushed = true
+                self?.navigationController?.pushViewController(controller, animated: true)
+            },
             onRetryApps: { [weak self] in self?.reloadApps() },
             onOpenAppDiagnostics: { [weak self] in self?.showAppDiagnostics() },
             onAddAppFromPush: { [weak self] in self?.showAddAppFromPushHint() },

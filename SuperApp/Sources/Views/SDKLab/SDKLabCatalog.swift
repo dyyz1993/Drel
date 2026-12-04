@@ -30,8 +30,43 @@ struct SDKLabVersion: Equatable {
     }
 }
 
-/// One native action the lab can call, merged with the runtime verdict.
-struct SDKLabCapability: Identifiable, Equatable {
+/// The delivery surface of one catalogue entry.
+enum SDKLabInterfaceKind: String, CaseIterable {
+    case javascript = "JS SDK"
+    case http = "HTTP API"
+    case host = "宿主协议"
+}
+
+/// A functional grouping used by the catalogue filters.
+enum SDKLabCategory: String, CaseIterable, Identifiable {
+    case device = "设备与传感器"
+    case interaction = "界面与交互"
+    case media = "图片与网页"
+    case runtime = "运行环境"
+    case notifications = "推送与审批"
+    case host = "应用路由与离线"
+
+    var id: String { rawValue }
+}
+
+/// How a host decides whether an action reaches its handler. The catalogue
+/// ships these facts; `getCapabilities` supplies the live verdict.
+enum SDKLabSupport: Equatable {
+    case available
+    /// Not reachable in this build; the host answers before the handler runs.
+    case unavailable(reason: String)
+    case unknown
+
+    var label: String {
+        switch self {
+        case .available: return "可用"
+        case .unavailable(let reason): return reason
+        case .unknown: return "按宿主探测"
+        }
+    }
+}
+
+struct SDKLabInterface: Identifiable, Equatable {
     struct Parameter: Equatable {
         let name: String
         let type: String
@@ -42,12 +77,19 @@ struct SDKLabCapability: Identifiable, Equatable {
     }
 
     let id: String
-    let category: String
-    let displayName: String
+    let kind: SDKLabInterfaceKind
+    let category: SDKLabCategory
+    let name: String
+    let symbol: String
     let summary: String
+    let version: String
+    let hostSupport: String
+    let support: SDKLabSupport
     let parameters: [Parameter]
-    let requiredPermissions: [String]
-    var availability: SDKLabAvailability?
+    let returns: String
+    let usage: String
+    /// The device demo this interface hands off to, when it has one.
+    let demo: String?
 
     /// Default JSON built from the parameter table, ready to edit.
     var sampleParametersJSON: String {
@@ -61,7 +103,7 @@ struct SDKLabCapability: Identifiable, Equatable {
 
     /// Usage text copied to the clipboard, stamped with the running versions.
     func usageText(version: SDKLabVersion) -> String {
-        var lines = ["// \(displayName) (\(id)) — \(summary)"]
+        var lines = ["// \(name) (\(id)) — \(summary)"]
         if !parameters.isEmpty {
             lines.append("// 参数")
             for parameter in parameters {
@@ -70,10 +112,7 @@ struct SDKLabCapability: Identifiable, Equatable {
                 lines.append("//   \(parameter.name): \(parameter.type)\(parameter.required ? " 必填" : "")\(fallback)\(options) — \(parameter.description)")
             }
         }
-        if !requiredPermissions.isEmpty {
-            lines.append("// 需要能力: \(requiredPermissions.joined(separator: ", "))")
-        }
-        lines.append("BarkBridge.callNative('\(id)', \(sampleParametersJSON))")
+        lines.append(usage)
         lines.append("// \(version.userAgentSuffix)")
         return lines.joined(separator: "\n")
     }
@@ -106,7 +145,7 @@ struct SDKLabAvailability: Equatable {
         if supported == false {
             if declared == false { return "当前页面未声明该能力" }
             if appPermission == "denied" { return "用户拒绝了授权" }
-            return "宿主未开放（allowlist）"
+            return "宿主未开放"
         }
         if let systemPermission, ["denied", "restricted"].contains(systemPermission) { return "系统权限 \(systemPermission)" }
         if let capability { return "可用 · \(capability)" }
@@ -115,26 +154,255 @@ struct SDKLabAvailability: Equatable {
 }
 
 enum SDKLabCatalog {
-    /// All registered actions grouped by category, with sample parameters.
-    static func capabilities() -> [SDKLabCapability] {
-        HandlerMetaRegistry.registerAll()
-        return HandlerRegistry.shared.allHandlers()
-            .filter { $0.action != "gesture" }
-            .sorted { ($0.category.rawValue, $0.action) < ($1.category.rawValue, $1.action) }
-            .map { meta in
-                SDKLabCapability(
-                    id: meta.action,
-                    category: meta.category.displayName,
-                    displayName: meta.displayName,
-                    summary: meta.description,
-                    parameters: meta.parameters.map {
-                        SDKLabCapability.Parameter(
-                            name: $0.name, type: $0.type.rawValue, required: $0.required,
-                            defaultValue: $0.defaultValue, description: $0.description, options: $0.options)
-                    },
-                    requiredPermissions: meta.requiredPermissions
-                )
-            }
+    private static let trusted = "已注册的可信网页、签名清单声明、前台用户点击"
+
+    private static func call(_ action: String, _ parameters: String = "{}") -> String {
+        "await window.BarkBridge.callNative('\(action)', \(parameters));"
+    }
+
+    /// All catalogue entries in browsing order.
+    static func interfaces() -> [SDKLabInterface] {
+        [
+            interface("sensors", .javascript, .device, "陀螺仪与加速度计", "sensors",
+                      summary: "订阅加速度计或陀螺仪数据流。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.0 (130) 起",
+                      support: .available, parameters: [
+                          parameter("action", .enumeration(["startAccelerometer", "stopAccelerometer", "startGyroscope", "stopGyroscope"]), required: true, description: "要执行的子操作"),
+                          parameter("interval", .number, required: true, default: "0.1", description: "采样间隔（秒）")
+                      ], returns: "onAccelerometerChange / onGyroscopeChange 事件；结束时调用对应 stop。",
+                      usage: """
+                      window.addEventListener('bark_onGyroscopeChange', ({ detail }) => {
+                        const { x, y, z } = detail;
+                      });
+                      await window.BarkBridge.callNative('sensors', {
+                        action: 'startGyroscope',
+                        interval: 0.05
+                      });
+                      """, demo: "startGyro"),
+            interface("audioLevel", .javascript, .device, "麦克风音量", "audioLevel",
+                      summary: "订阅实时麦克风音量，只返回 0–1 的音量值。",
+                      version: "Bridge 1.0", hostSupport: "TestFlight 1.5.2 (138) 起有记录",
+                      support: .available, parameters: [
+                          parameter("action", .enumeration(["start", "stop", "setSensitivity"]), required: true, description: "要执行的子操作"),
+                          parameter("fps", .integer, default: "30", description: "回调频率，1–30"),
+                          parameter("sensitivity", .number, default: "5", description: "灵敏度，0–20")
+                      ], returns: "onAudioLevelChange 事件，level 为 0–1；离开时用 action: stop。",
+                      usage: call("audioLevel", "{ action: 'start', fps: 30 }"), demo: "startAudio"),
+            interface("bluetooth", .javascript, .device, "蓝牙", "bluetooth",
+                      summary: "读取系统蓝牙状态。",
+                      version: "Bridge 1.0", hostSupport: "Drel Store 未开放",
+                      support: .unavailable(reason: "宿主未开放"), parameters: [
+                          parameter("action", .enumeration(["getState", "startScan", "stopScan"]), required: true, description: "要执行的子操作")
+                      ], returns: "data.available · data.state",
+                      usage: call("bluetooth", "{ action: 'getState' }"), demo: "bluetoothState"),
+            interface("getLocation", .javascript, .device, "定位", "getLocation",
+                      summary: "获取当前位置。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("accuracy", .enumeration(["best", "high", "medium", "low"]), default: "high", description: "定位精度")
+                      ], returns: "data.latitude · data.longitude · data.accuracy",
+                      usage: call("getLocation", "{ accuracy: 'high' }")),
+            interface("vibrate", .javascript, .interaction, "短振动", "vibrate",
+                      summary: "\(trusted)。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [],
+                      returns: "调用结果", usage: call("vibrate"), demo: "vibrate"),
+            interface("haptic", .javascript, .interaction, "触感反馈", "haptic",
+                      summary: "\(trusted)。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [],
+                      returns: "调用结果", usage: call("haptic"), demo: "haptic"),
+            interface("share", .javascript, .interaction, "系统分享", "share",
+                      summary: "拉起 iOS 系统分享面板，由用户选择去向。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("text", .string, description: "分享文本"),
+                          parameter("url", .string, description: "分享 URL"),
+                          parameter("image", .string, description: "Base64 图片")
+                      ], returns: "系统分享面板及调用结果",
+                      usage: call("share", "{ text: '这是分享示例' }")),
+            interface("fullscreen", .javascript, .interaction, "当前页面全屏", "fullscreen",
+                      summary: "切换当前页面的宿主导航栏和状态栏。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("enabled", .boolean, required: true, description: "进入或退出全屏")
+                      ], returns: "data.fullscreen",
+                      usage: call("fullscreen", "{ enabled: true }")),
+            interface("clipboard", .javascript, .interaction, "剪贴板", "clipboard",
+                      summary: "读写系统剪贴板。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("action", .enumeration(["read", "write"]), required: true, description: "读取或写入"),
+                          parameter("text", .string, description: "写入时必填")
+                      ], returns: "读取时返回 data.text",
+                      usage: call("clipboard", "{ action: 'read' }")),
+            interface("addToHomeScreen", .javascript, .interaction, "添加到应用页", "addToHomeScreen",
+                      summary: "把已注册应用添加到 Drel 应用页。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("reason", .string, required: true, description: "展示给用户的理由")
+                      ], returns: "宿主展示添加流程及结果",
+                      usage: call("addToHomeScreen", "{ reason: '以后更快打开这个应用' }")),
+            interface("pickImage", .javascript, .media, "选择图片 / 拍照", "pickImage",
+                      summary: "从相册选图或拍照，在本机压缩。",
+                      version: "Media Pick v1", hostSupport: "开发分支 1.5.8 候选",
+                      support: .unavailable(reason: "构建未开放"), parameters: [
+                          parameter("source", .enumeration(["library", "camera"]), default: "library", description: "来源"),
+                          parameter("maxCount", .integer, default: "1", description: "相册 1–9"),
+                          parameter("maxDimension", .enumeration(["0", "1280", "1920", "2560"]), default: "1920", description: "最长边像素"),
+                          parameter("format", .enumeration(["jpeg", "png", "heic", "webp"]), default: "jpeg", description: "输出格式")
+                      ], returns: "data.files[]：临时 URL、尺寸、大小和过期时间",
+                      usage: call("pickImage", "{ source: 'library', maxCount: 1, maxDimension: 1920, format: 'jpeg' }")),
+            interface("open-web-preview", .javascript, .media, "网页预览", "DrelWebPreview.open()",
+                      summary: "在原生半屏或全屏预览中打开网页。",
+                      version: "独立 JS 模块 v1", hostSupport: "隔离 QA 已验证",
+                      support: .unavailable(reason: "隔离验证"), parameters: [
+                          parameter("url", .string, required: true, description: "一次性预览地址"),
+                          parameter("presentation", .enumeration(["sheet", "fullscreen"]), default: "sheet", description: "展示方式"),
+                          parameter("title", .string, description: "标题（可选）")
+                      ], returns: "能力查询返回协议及宿主构建；打开后返回 ready / closed / close()。",
+                      usage: """
+                      import { DrelWebPreview } from './drel-web-preview.v1.js';
+                      const caps = await DrelWebPreview.getCapabilities();
+                      button.setAttribute(DrelWebPreview.triggerAttribute, '');
+                      button.addEventListener('click', async () => {
+                        if (!caps.available) return openIframe();
+                        const { url } = await requestFreshGrant();
+                        await DrelWebPreview.open({ url, presentation: 'sheet' });
+                      });
+                      """),
+            interface("runtime", .javascript, .runtime, "运行环境", "DrelRuntime",
+                      summary: "读取 App 版本、构建号、Bridge 版本和离线状态。",
+                      version: "运行时字段", hostSupport: "最早版本待核实",
+                      support: .unknown, parameters: [],
+                      returns: "appVersion · buildNumber · bridgeVersion · isOfflinePackage",
+                      usage: "const { appVersion, buildNumber, bridgeVersion, isOfflinePackage } = window.DrelRuntime ?? {};"),
+            interface("getCapabilities", .javascript, .runtime, "能力查询", "getCapabilities",
+                      summary: "查询宿主开放范围及当前网页的声明和授权状态。",
+                      version: "响应 Schema v1", hostSupport: "App Store 1.5.4 (143)",
+                      support: .available, parameters: [],
+                      returns: "data.schemaVersion · data.actions[动作名]",
+                      usage: """
+                      const result = await window.BarkBridge?.callNative('getCapabilities', {});
+                      const actions = result?.success ? result.data.actions : {};
+                      """),
+            interface("push", .http, .notifications, "发送推送", "POST /push",
+                      summary: "从业务服务发送通知。",
+                      version: "Push v2 · Bark 兼容", hostSupport: "Bark 兼容范围 Drel 1.4.x",
+                      support: .unknown, parameters: [
+                          parameter("device_key", .string, required: true, description: "接收设备的推送密钥"),
+                          parameter("title", .string, required: true, description: "标题"),
+                          parameter("body", .string, required: true, description: "正文")
+                      ], returns: "HTTP 状态与服务响应",
+                      usage: """
+                      POST /push
+                      Content-Type: application/json
+
+                      { "device_key": "<DEVICE_KEY>",
+                        "title": "开发通知",
+                        "body": "点击查看示例应用" }
+                      """),
+            interface("bark-push", .http, .notifications, "使用 Bark 地址发送", "GET /:deviceKey/:title/:body",
+                      summary: "面向只需发送普通推送的调用。",
+                      version: "Bark 兼容协议", hostSupport: "Drel 1.4.x 兼容范围",
+                      support: .unknown, parameters: [
+                          parameter("deviceKey", .string, required: true, description: "接收设备的推送密钥"),
+                          parameter("title", .string, required: true, description: "URL 编码后的标题"),
+                          parameter("body", .string, required: true, description: "URL 编码后的正文")
+                      ], returns: "HTTP 状态与服务响应",
+                      usage: "GET https://api.drel.app/<DEVICE_KEY>/<ENCODED_TITLE>/<ENCODED_BODY>"),
+            interface("approval-status", .http, .notifications, "查询审批状态", "GET /api/v1/approvals/{requestId}",
+                      summary: "查询由 Drel 网关管理的原生审批状态。",
+                      version: "Approval v1", hostSupport: "服务端接口",
+                      support: .unknown, parameters: [
+                          parameter("requestId", .string, required: true, description: "审批请求标识"),
+                          parameter("Authorization", .string, required: true, description: "Bearer 设备密钥")
+                      ], returns: "审批记录与当前状态",
+                      usage: """
+                      GET https://api.drel.app/api/v1/approvals/approval-42
+                      Authorization: Bearer <DEVICE_KEY>
+                      """),
+            interface("approval-response", .http, .notifications, "提交审批响应", "POST /api/v1/approvals/{requestId}/respond",
+                      summary: "提交用户选中的审批操作。",
+                      version: "Approval v1", hostSupport: "服务端接口",
+                      support: .unknown, parameters: [
+                          parameter("requestId", .string, required: true, description: "审批请求标识"),
+                          parameter("actionId", .string, required: true, description: "用户选中的操作"),
+                          parameter("expectedRevision", .integer, required: true, description: "防止旧页面覆盖新状态"),
+                          parameter("values", .string, default: "{}", description: "操作附带的值")
+                      ], returns: "更新后的审批状态，或 HTTP 错误",
+                      usage: """
+                      POST /api/v1/approvals/approval-42/respond
+                      Authorization: Bearer <DEVICE_KEY>
+                      Content-Type: application/json
+
+                      { "actionId": "approve", "expectedRevision": 1, "values": {} }
+                      """),
+            interface("route", .host, .host, "点通知进入应用", "appId · route · display",
+                      summary: "给推送附上路由参数，Drel 检查可信应用和路径后打开对应页。",
+                      version: "Push v2 路由", hostSupport: "精确最低构建待核实",
+                      support: .unknown, parameters: [
+                          parameter("appId", .string, required: true, description: "已注册的应用标识"),
+                          parameter("route", .string, required: true, description: "应用内路径"),
+                          parameter("params", .string, default: "{}", description: "传给页面的参数"),
+                          parameter("display", .enumeration(["sheet", "full"]), default: "full", description: "展示方式")
+                      ], returns: "应用打开，或返回未注册、路由不匹配等结果",
+                      usage: """
+                      {
+                        "appId": "com.example.demo",
+                        "route": "/reports/42",
+                        "display": "full"
+                      }
+                      """),
+            interface("app-link", .host, .host, "从外部链接打开应用", "drel://app",
+                      summary: "从其他 App 或网页打开已注册并受信任的 Drel 应用。",
+                      version: "外部拉起协议 v1", hostSupport: "Drel 1.4.0 (75)",
+                      support: .unknown, parameters: [
+                          parameter("app_id", .string, required: true, description: "已注册的应用标识"),
+                          parameter("route", .string, description: "应用内路径（可选）")
+                      ], returns: "宿主解析链接并打开应用或显示失败原因",
+                      usage: "drel://app?app_id=com.example.demo&route=%2Freports%2F42"),
+            interface("offline", .host, .host, "离线包启动", "cache.resourceManifestSHA256",
+                      summary: "宿主验证签名和资源摘要。通过校验的本地包才能提供强离线启动。",
+                      version: "离线包 v1", hostSupport: "精确最低构建待核实",
+                      support: .unknown, parameters: [
+                          parameter("strategy", .string, default: "manifest", description: "缓存策略"),
+                          parameter("persistent", .boolean, default: "true", description: "是否持久保留"),
+                          parameter("version", .string, required: true, description: "包版本"),
+                          parameter("resourceManifestURL", .string, required: true, description: "资源清单地址"),
+                          parameter("resourceManifestSHA256", .string, required: true, description: "资源清单摘要")
+                      ], returns: "已验证的本地入口，或离线包缺失、校验失败等状态",
+                      usage: """
+                      {
+                        "strategy": "manifest",
+                        "persistent": true,
+                        "version": "42",
+                        "resourceManifestURL": "https://example.com/package.json",
+                        "resourceManifestSHA256": "<SHA-256>"
+                      }
+                      """),
+        ]
+    }
+
+    private static func interface(
+        _ id: String, _ kind: SDKLabInterfaceKind, _ category: SDKLabCategory,
+        _ name: String, _ symbol: String,
+        summary: String, version: String, hostSupport: String, support: SDKLabSupport,
+        parameters: [SDKLabInterface.Parameter], returns: String, usage: String, demo: String? = nil
+    ) -> SDKLabInterface {
+        SDKLabInterface(
+            id: id, kind: kind, category: category, name: name, symbol: symbol, summary: summary,
+            version: version, hostSupport: hostSupport, support: support,
+            parameters: parameters, returns: returns, usage: usage, demo: demo
+        )
+    }
+
+    private static func parameter(
+        _ name: String, _ type: SDKLabParameterType,
+        required: Bool = false, default defaultValue: String? = nil, description: String
+    ) -> SDKLabInterface.Parameter {
+        SDKLabInterface.Parameter(
+            name: name, type: type.rawValue, required: required,
+            defaultValue: defaultValue, description: description, options: type.options
+        )
     }
 
     /// Parses `getCapabilities` output (`data.actions[action] = {...}`).
@@ -149,6 +417,29 @@ enum SDKLabCatalog {
             }
         }
         return parsed
+    }
+}
+
+enum SDKLabParameterType {
+    case string
+    case boolean
+    case integer
+    case number
+    case enumeration([String])
+
+    var rawValue: String {
+        switch self {
+        case .string: return "string"
+        case .boolean: return "boolean"
+        case .integer: return "integer"
+        case .number: return "number"
+        case .enumeration: return "enum"
+        }
+    }
+
+    var options: [String]? {
+        if case .enumeration(let values) = self { return values }
+        return nil
     }
 }
 
@@ -182,5 +473,35 @@ enum SDKLabRemoteSkills {
                 install: dictionary["install"] as? String
             )
         }
+    }
+}
+
+/// Example web apps shipped with the lab. One interface can list several.
+struct SDKLabExampleApp: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let summary: String
+    let url: URL
+    let interfaces: [String]
+}
+
+enum SDKLabExampleApps {
+    static let all: [SDKLabExampleApp] = [
+        SDKLabExampleApp(
+            id: "gyro-charge", name: "陀螺充能",
+            summary: "轻转手机，在 20 秒内把能量充到 100。",
+            url: URL(string: "https://drel.app/sdk/examples/gyro-charge/v1/")!,
+            interfaces: ["sensors"]
+        ),
+        SDKLabExampleApp(
+            id: "motion-compass", name: "旋转指针",
+            summary: "把 Z 轴角速度映射到指针，观察转动方向和快慢。",
+            url: URL(string: "https://drel.app/sdk/demos/motion-compass/v1/")!,
+            interfaces: ["sensors"]
+        ),
+    ]
+
+    static func apps(for interfaceID: String) -> [SDKLabExampleApp] {
+        all.filter { $0.interfaces.contains(interfaceID) }
     }
 }
