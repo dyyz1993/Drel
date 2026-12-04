@@ -127,6 +127,19 @@ python3 tools/verify-release-notes.py || bad "CHANGELOG 与发布材料不一致
 python3 tools/verify-repo-hygiene.py || bad "仓库卫生校验失败"
 ok "规范门禁通过"
 
+say "框架版本钉子（参与编译的框架检出必须等于 framework-revision.txt）"
+# Pods 编译的是上一次 pod install 记进 Podfile.lock 的那个路径。同级检出停在旧提交时，
+# podspec 可能与钉住的版本逐字节相同：锁文件不变、编译也成功，但缺少钉住提交里的代码。
+FRAMEWORK_POD_PATH="$(sed -n '/^EXTERNAL SOURCES:/,/^SPEC CHECKSUMS:/p' Podfile.lock \
+  | awk '/WebBridgeKit:/{seen=1} seen && /:path:/{gsub(/"/, "", $2); print $2; exit}')"
+[[ -n "$FRAMEWORK_POD_PATH" ]] || bad "Podfile.lock 里找不到 WebBridgeKit 的路径"
+[[ "$FRAMEWORK_POD_PATH" = /* ]] || FRAMEWORK_POD_PATH="$ROOT/$FRAMEWORK_POD_PATH"
+PINNED_FRAMEWORK="$(tr -d '[:space:]' < framework-revision.txt)"
+ACTUAL_FRAMEWORK="$(git -C "$FRAMEWORK_POD_PATH" rev-parse HEAD 2>/dev/null || true)"
+[[ "$ACTUAL_FRAMEWORK" == "$PINNED_FRAMEWORK" ]] \
+  || bad "参与编译的框架检出 $FRAMEWORK_POD_PATH 在 ${ACTUAL_FRAMEWORK:-未知提交}，framework-revision.txt 钉的是 $PINNED_FRAMEWORK。先把它切到钉住的提交再归档。"
+ok "框架检出与钉子一致：$PINNED_FRAMEWORK"
+
 say "归档 Drel $MARKETING_VERSION ($BUILD)"
 ARCHIVE_SIGN_ARGS=()
 if [[ "$ARCHIVE_SIGNING" == "project" ]]; then

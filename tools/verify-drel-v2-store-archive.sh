@@ -58,6 +58,11 @@ if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]]; then
         strings -a "$APP_PATH/Drel" | grep -F -- "$marker" >/dev/null \
             || fail "media pick allowlist marker missing: $marker (DREL_158_MEDIA_PICK is not enabled)"
     done
+    # The allowlist markers live in the app and cannot tell a stale framework
+    # checkout: its 1.4.6 podspec is byte-identical while the handlers are
+    # missing. This literal only exists in WebBridgeKit 1.4.6 and later.
+    strings -a "$APP_PATH/Drel" | grep -F -- 'onPickVideoProgress' >/dev/null \
+        || fail "WebBridgeKit media handlers are not linked: the framework checkout predates 1.4.6 (no pickVideo handler)"
 fi
 DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$APP_PATH" \
     || fail "shipped binary needs a purpose string that the Store build strips"
