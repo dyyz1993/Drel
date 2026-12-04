@@ -35,6 +35,7 @@ class SettingsViewModel {
         case webDebugPanel
         case exportDiagnostics
         case about
+        case sdkLab
     }
 
     enum CellKind {
@@ -333,6 +334,14 @@ class SettingsViewModel {
 
         sections.append(
             SettingsSection(header: L10n.tr("settings.section.about"), items: [
+                SettingsItem(
+                    icon: nil,
+                    lucideIcon: .terminal,
+                    title: L10n.tr("settings.sdk.lab"),
+                    action: .sdkLab,
+                    iconBackgroundColor: gb,
+                    iconTintColor: gt
+                ),
                 SettingsItem(
                     icon: nil,
                     lucideIcon: .info,

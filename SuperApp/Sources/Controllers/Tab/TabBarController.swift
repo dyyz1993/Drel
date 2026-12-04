@@ -654,6 +654,10 @@ class TabBarController: UITabBarController {
             let vc = UIHostingController(rootView: AboutView())
             vc.title = L10n.tr("about.title")
             nav.pushViewController(vc, animated: true)
+        case .sdkLab:
+            let vc = UIHostingController(rootView: SDKLabView())
+            vc.title = L10n.tr("settings.sdk.lab")
+            nav.pushViewController(vc, animated: true)
         }
     }
 }

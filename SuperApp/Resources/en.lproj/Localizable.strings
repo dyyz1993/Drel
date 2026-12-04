@@ -234,6 +234,7 @@
 "settings.diagnostics.ok" = "OK";
 "settings.diagnostics.cancel" = "Cancel";
 "settings.about" = "About";
+"settings.sdk.lab" = "SDK Lab";
 "settings.clear_cache.title" = "Clear Cache";
 "settings.clear_cache.message" = "Are you sure you want to clear all cached resources?";
 "settings.clear_cache.confirm" = "Clear";
