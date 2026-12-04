@@ -13,10 +13,18 @@ asserts that:
 3. that changelog section has a release directory with the required documents;
 4. the release notes do not claim a feature the build does not contain
    (checked against the declared action allowlist);
-5. the working tree is clean enough to attribute the build to a commit.
+5. a capability the shipped configuration allows is declared rather than
+   hidden, including actions that are added behind `#if` flags;
+6. the working tree is clean enough to attribute the build to a commit.
+
+The capability surface comes from the configuration the build is archived
+from. A version that already has a ``v<marketing>+<build>`` tag is judged
+against that tag's ``project.yml`` and ``AppDelegate.swift``; a build that is
+not tagged yet is judged against the working tree.
 
 Usage:
     python3 tools/verify-release-identity.py [--marketing 1.5.0] [--build 103]
+        [--config Drel15Release]
 """
 
 from __future__ import annotations
@@ -32,9 +40,20 @@ PROJECT_YML = ROOT / "project.yml"
 CHANGELOG = ROOT / "CHANGELOG.md"
 RELEASE_ROOT = ROOT / "docs" / "release"
 APP_DELEGATE = ROOT / "SuperApp" / "Sources" / "AppDelegate.swift"
+APP_DELEGATE_RELATIVE = "SuperApp/Sources/AppDelegate.swift"
 
 # Configurations that actually reach a store or a TestFlight group.
 STORE_CONFIGS = ("Release", "Drel14Release", "Drel15Release", "Drel152Release", "Drel153Release")
+
+# The publisher overrides MARKETING_VERSION / CURRENT_PROJECT_VERSION on the
+# command line, so project.yml alone does not say which configuration a
+# version was archived from. These are the ones that used their own
+# configuration; every other 1.5.x release archived `Drel15Release`.
+DEFAULT_CONFIG_FOR_VERSION = {
+    "1.4.1": "Drel14Release",
+    "1.5.2": "Drel152Release",
+    "1.5.3": "Drel153Release",
+}
 
 # The actions the Drel 1.5 Store host policy allows. This is the fallback
 # list, used only when the AppDelegate allowlist cannot be parsed. The
@@ -81,6 +100,32 @@ FORBIDDEN_CLAIMS = [
     ("javascript-to-native bridge", "原生 bridge", "原生桥"),
     ("contacts", "通讯录"),
 ]
+
+# A forbidden claim becomes a required declaration once the shipped
+# allowlist offers the matching action. The gate reads the allowlist from
+# the build configuration, so opening a capability in a new release train
+# needs no per-version exception here.
+CLAIM_ACTIONS = {
+    "camera scanning": {"pickImage"},
+    "photo library": {"pickImage", "pickVideo"},
+    "microphone": {"audioLevel"},
+}
+
+# Actions that read user media at the user's request through a system
+# picker or the camera. They need their own review-notes row explaining how
+# the user controls them.
+USER_INITIATED_DATA_ACTIONS = {"pickImage", "pickVideo"}
+
+CONTROL_MARKERS = (
+    "grant",
+    "permission",
+    "revoke",
+    "consent",
+    "授权",
+    "许可",
+    "撤销",
+    "同意",
+)
 
 BLOCK_RE = re.compile(
     r"^\s{2,}(?P<config>[A-Za-z0-9]+):\s*$"
@@ -154,19 +199,156 @@ def run_git(args: list[str]) -> str:
         return ""
 
 
-def store_allowlist() -> tuple[set[str], str]:
+def parse_config_conditions(text: str) -> dict[str, set[str]]:
+    """Return {config_name: {flag, ...}} for every SWIFT_ACTIVE_COMPILATION_CONDITIONS.
+
+    Walks the same ``configs:`` blocks as ``parse_project_configs``. A target
+    may declare the conditions at its base level; configurations that omit
+    them inherit that value.
+    """
+    base: set[str] = set()
+    base_conditions = re.search(
+        r'^\s{8}SWIFT_ACTIVE_COMPILATION_CONDITIONS:\s*(.+)$', text, re.M
+    )
+    if base_conditions:
+        base = set(base_conditions.group(1).split())
+
+    conditions: dict[str, set[str]] = {}
+    current: set[str] | None = None
+    in_configs = False
+    config_indent = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not in_configs:
+            if re.match(r"^configs:\s*$", stripped):
+                in_configs = True
+                config_indent = len(line) - len(line.lstrip()) + 2
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent < config_indent:
+            in_configs = False
+            current = None
+            continue
+        if indent == config_indent:
+            config_match = re.match(r"^([A-Za-z0-9]+):\s*$", stripped)
+            if config_match:
+                current = conditions.setdefault(config_match.group(1), set(base))
+            else:
+                current = None
+            continue
+        if current is None:
+            continue
+        value = re.match(r"^SWIFT_ACTIVE_COMPILATION_CONDITIONS:\s*(.+)$", stripped)
+        if value:
+            current.clear()
+            current.update(value.group(1).split())
+    return conditions
+
+
+def evaluate_condition(expression: str, enabled: set[str]) -> bool:
+    """Evaluate a Swift ``#if`` expression made of flags, ``!``, ``&&`` and ``||``.
+
+    Parenthesised sub-expressions are not supported; the AppDelegate only
+    uses flat ``A && !B`` / ``A || B`` conditions.
+    """
+
+    def atom(token: str) -> bool:
+        token = token.strip()
+        if token.startswith("!"):
+            return not atom(token[1:])
+        return token in enabled
+
+    return any(
+        all(atom(token) for token in group.split("&&"))
+        for group in expression.split("||")
+    )
+
+
+CONDITIONAL_ACTION_RE = re.compile(
+    r'nativeActionAllowlist\?\.(?:insert\("(?P<one>[A-Za-z][A-Za-z0-9]*)"\)'
+    r"|formUnion\(\[(?P<many>[^\]]*)\]\))"
+)
+DIRECTIVE_RE = re.compile(r"#(if|elseif|else|endif)\b(.*)")
+
+
+def conditional_allowlist_actions(text: str, enabled: set[str]) -> set[str]:
+    """Return the actions added to the allowlist by lines compiled in for ``enabled``.
+
+    Walks the ``#if`` / ``#elseif`` / ``#else`` / ``#endif`` directives and
+    keeps only the ``insert("…")`` / ``formUnion([…])`` lines that the
+    shipped configuration's compilation conditions actually compile.
+    """
+    actions: set[str] = set()
+    # Each level is (a branch was already taken, this branch is active).
+    stack: list[tuple[bool, bool]] = []
+    for line in text.splitlines():
+        code = line.split("//", 1)[0]
+        directive = DIRECTIVE_RE.search(code)
+        if directive:
+            kind, expression = directive.group(1), directive.group(2).strip()
+            if kind == "if":
+                value = evaluate_condition(expression, enabled)
+                stack.append((value, value))
+            elif kind == "elseif" and stack:
+                taken, _ = stack[-1]
+                value = False if taken else evaluate_condition(expression, enabled)
+                stack[-1] = (taken or value, value)
+            elif kind == "else" and stack:
+                taken, _ = stack[-1]
+                stack[-1] = (True, not taken)
+            elif kind == "endif" and stack:
+                stack.pop()
+            continue
+        if stack and all(active for _, active in stack):
+            for match in CONDITIONAL_ACTION_RE.finditer(code):
+                if match.group("one"):
+                    actions.add(match.group("one"))
+                for action in re.findall(r'"([A-Za-z][A-Za-z0-9]*)"', match.group("many") or ""):
+                    actions.add(action)
+    return actions
+
+
+def released_tree_sources(marketing: str | None, build: str | None) -> dict[str, str]:
+    """Return project.yml and AppDelegate.swift as of the tag `v<marketing>+<build>`.
+
+    A version that has already shipped is judged against the tree it shipped
+    from, so a flag added to the same configuration later does not rewrite
+    its verdict. Only the files the tag actually has are returned; the
+    caller falls back to the working tree for the rest. A build that is not
+    tagged yet (the usual case while publishing) returns an empty dict.
+    """
+    if not marketing or not build:
+        return {}
+    tag = f"v{marketing}+{build}"
+    if not run_git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"]):
+        return {}
+    sources: dict[str, str] = {}
+    for key, path in (("project", "project.yml"), ("delegate", APP_DELEGATE_RELATIVE)):
+        content = run_git(["show", f"{tag}:{path}"])
+        if content:
+            sources[key] = content
+    return sources
+
+
+def store_allowlist(conditions: set[str], text: str | None = None) -> tuple[set[str], str]:
     """Read the Drel 1.5 native action allowlist from the AppDelegate.
 
     The Store build's real capability surface is the
-    `DREL_V2_MANAGED_ACTIONS_ONLY` branch of `AppDelegate.swift`. The
-    release copy has to describe exactly this set: claiming more is a
-    false claim, and claiming less hides a capability from review.
+    `DREL_V2_MANAGED_ACTIONS_ONLY` branch of `AppDelegate.swift`: the
+    literal array plus the actions that `insert` / `formUnion` add behind
+    `#if` flags the shipped configuration enables. The release copy has to
+    describe exactly this set: claiming more is a false claim, and claiming
+    less hides a capability from review.
+
+    `text` is the file content to read; it defaults to the working tree and
+    may be the content at a release tag.
 
     Returns the action set and a human-readable source description.
     """
-    if not APP_DELEGATE.is_file():
+    if text is None:
+        text = APP_DELEGATE.read_text(encoding="utf-8") if APP_DELEGATE.is_file() else None
+    if text is None:
         return set(STORE_ACTION_ALLOWLIST), "fallback (AppDelegate.swift missing)"
-    text = APP_DELEGATE.read_text(encoding="utf-8")
     match = re.search(
         r"#elseif DREL_V2_MANAGED_ACTIONS_ONLY.*?"
         r"nativeActionAllowlist\s*=\s*\[(.*?)\]",
@@ -178,14 +360,15 @@ def store_allowlist() -> tuple[set[str], str]:
     actions = set(re.findall(r'"([A-Za-z][A-Za-z0-9]*)"', match.group(1)))
     if not actions:
         return set(STORE_ACTION_ALLOWLIST), "fallback (allowlist empty)"
+    actions |= conditional_allowlist_actions(text, conditions)
     return actions, "SuperApp/Sources/AppDelegate.swift"
 
 
-def mentioned_actions(text: str) -> set[str]:
+def mentioned_actions(text: str, allowlist: set[str]) -> set[str]:
     """Return the action names a release document actually discusses."""
     return {
         action
-        for action in STORE_ACTION_ALLOWLIST | {"audioLevel", "getCapabilities"}
+        for action in STORE_ACTION_ALLOWLIST | {"audioLevel", "getCapabilities"} | allowlist
         if action in text
     }
 
@@ -272,6 +455,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--marketing")
     parser.add_argument("--build")
+    parser.add_argument(
+        "--config",
+        help="configuration the build is archived from (default: the one "
+        "recorded for --marketing, else Drel15Release)",
+    )
     args = parser.parse_args()
 
     failures: list[str] = []
@@ -280,17 +468,50 @@ def main() -> int:
         print("project.yml is missing.", file=sys.stderr)
         return 1
 
-    configs = parse_project_configs(PROJECT_YML.read_text(encoding="utf-8"))
+    released = released_tree_sources(args.marketing, args.build)
+    project_text = released.get("project") or PROJECT_YML.read_text(encoding="utf-8")
+    configs = parse_project_configs(project_text)
+    conditions = parse_config_conditions(project_text)
+
+    # The capability surface is judged against the configuration that is
+    # actually archived: flags such as DREL_158_MEDIA_PICK decide which
+    # actions the AppDelegate adds to the allowlist.
+    shipped_config = args.config or DEFAULT_CONFIG_FOR_VERSION.get(args.marketing or "", "Drel15Release")
+    if not args.config and shipped_config not in conditions:
+        # The recorded configuration did not exist yet when this tree was
+        # cut (a release tag predates it): judge the one that does.
+        shipped_config = next(
+            (name for name in ("Drel15Release", "Release") if name in conditions),
+            shipped_config,
+        )
+    shipped_conditions: set[str] = set()
+    if shipped_config in conditions:
+        shipped_conditions = conditions[shipped_config]
+    else:
+        failures.append(
+            f"[config] {shipped_config} has no SWIFT_ACTIVE_COMPILATION_CONDITIONS "
+            f"in project.yml; pass --config to name the archived configuration."
+        )
+    allowlist, allowlist_source = store_allowlist(shipped_conditions, released.get("delegate"))
 
     print("Store-facing configurations:")
     for name in STORE_CONFIGS:
         config = configs.get(name)
         if not config:
-            failures.append(f"[config] {name} configuration is missing from project.yml")
+            if released:
+                print(f"  {name:<16} (not in project.yml at this tag)")
+            else:
+                failures.append(f"[config] {name} configuration is missing from project.yml")
             continue
         marketing = config.get("marketing", "?")
         build = config.get("build", "?")
         print(f"  {name:<16} {marketing} ({build})")
+
+    flags = " ".join(sorted(shipped_conditions)) or "(none)"
+    if released:
+        print(f"Judged against tag v{args.marketing}+{args.build} for project.yml and AppDelegate.swift")
+    print(f"\nShipped configuration: {shipped_config} [{flags}]")
+    print(f"Store action allowlist ({allowlist_source}): {', '.join(sorted(allowlist))}")
 
     # A build number must be unique across configurations.
     build_numbers = {
@@ -337,9 +558,11 @@ def main() -> int:
                                          notes, re.M | re.S):
                     flattened = " ".join(bullet.split())
                     for entry in FORBIDDEN_CLAIMS:
-                        if args.marketing in {"1.5.2", "1.5.3"} and entry[0] == "microphone":
-                            continue
                         label, *wording = entry
+                        if CLAIM_ACTIONS.get(label, set()) & allowlist:
+                            # The shipped build offers this capability, so the
+                            # public copy may — and below must — describe it.
+                            continue
                         for term in wording:
                             if not claims_capability(flattened, term):
                                 continue
@@ -350,6 +573,32 @@ def main() -> int:
                             )
                             break
 
+                # A capability the build offers has to be declared, not only
+                # permitted: hiding it from the copy is the same 2.3.1
+                # problem as over-claiming it.
+                media_actions = {"pickImage", "pickVideo"} & allowlist
+                if media_actions:
+                    lowered_notes = notes.lower()
+                    for language, declared in (
+                        (
+                            "zh-Hans",
+                            any(term in notes for term in ("相册", "相机", "拍照")),
+                        ),
+                        (
+                            "en-US",
+                            any(
+                                term in lowered_notes
+                                for term in ("photo", "camera", "picture")
+                            ),
+                        ),
+                    ):
+                        if not declared:
+                            failures.append(
+                                f"[claims] RELEASE-NOTES.md ({language}) does not mention "
+                                f"photo or camera picking, which the Store build allows "
+                                f"({', '.join(sorted(media_actions))})."
+                            )
+
             # The review notes must describe every action the Store build
             # actually allows. Under-declaring a capability is the same
             # Guideline 2.3.1 accuracy problem as over-claiming one: a
@@ -357,15 +606,12 @@ def main() -> int:
             review_path = release_dir / "app-review-notes.md"
             if review_path.is_file():
                 review = review_path.read_text(encoding="utf-8")
-                allowlist, source = store_allowlist()
-                if args.marketing in {"1.5.2", "1.5.3"}:
-                    allowlist.add("audioLevel")
-                missing = sorted(allowlist - mentioned_actions(review))
+                missing = sorted(allowlist - mentioned_actions(review, allowlist))
                 if missing:
                     failures.append(
                         f"[review] app-review-notes.md does not describe "
                         f"{', '.join(missing)}, which the Store build allows "
-                        f"(source: {source}). Declare every allowed action so "
+                        f"(source: {allowlist_source}). Declare every allowed action so "
                         f"review sees the real capability surface."
                     )
                 lowered = review.lower()
@@ -374,23 +620,26 @@ def main() -> int:
                     if index < 0:
                         continue
                     window = lowered[max(0, index - 200) :]
-                    if not any(
-                        marker in window
-                        for marker in (
-                            "grant",
-                            "permission",
-                            "revoke",
-                            "consent",
-                            "授权",
-                            "许可",
-                            "撤销",
-                            "同意",
-                        )
-                    ):
+                    if not any(marker in window for marker in CONTROL_MARKERS):
                         failures.append(
                             f"[review] app-review-notes.md mentions {action} "
                             f"without explaining that it needs a persistent, "
                             f"user-revocable grant."
+                        )
+                # Media picking reads the user's photos at the user's
+                # request. The review notes must say how the user stays in
+                # control: the system picker, the iOS camera prompt and the
+                # revocable grant.
+                for action in sorted(USER_INITIATED_DATA_ACTIONS & allowlist):
+                    index = lowered.find(action.lower())
+                    if index < 0:
+                        continue
+                    window = lowered[index:]
+                    if not any(marker in window[:400] for marker in CONTROL_MARKERS):
+                        failures.append(
+                            f"[review] app-review-notes.md mentions {action} "
+                            f"without explaining how the user controls it "
+                            f"(system picker, iOS permission prompt, revocable grant)."
                         )
 
     # The build must be attributable to a commit.
