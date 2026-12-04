@@ -49,7 +49,10 @@ rg -A 7 '^        Drel152Release:$' project.yml | rg -q 'CURRENT_PROJECT_VERSION
 rg -q '#if DREL_151_MICROPHONE \|\| DREL_152_MICROPHONE' SuperApp/Sources/AppDelegate.swift || fail "microphone allowlist gate missing"
 rg -q 'nativeActionAllowlist\?\.insert\("audioLevel"\)' SuperApp/Sources/AppDelegate.swift || fail "microphone action missing"
 rg -q '#if DREL_158_MEDIA_PICK' SuperApp/Sources/AppDelegate.swift || fail "media pick allowlist gate missing"
-rg -q 'nativeActionAllowlist\?\.insert\("pickImage"\)' SuperApp/Sources/AppDelegate.swift || fail "media pick action missing"
+rg -q 'nativeActionAllowlist\?\.formUnion\(\["pickImage", "pickVideo"\]\)' SuperApp/Sources/AppDelegate.swift || fail "media pick actions missing"
+rg -q 'drel\.action\.pickImage\.allowlisted' SuperApp/Sources/AppDelegate.swift || fail "image pick probe missing"
+rg -q 'drel\.action\.pickVideo\.allowlisted' SuperApp/Sources/AppDelegate.swift || fail "video pick probe missing"
+rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_158_MEDIA_PICK' || fail "media pick policy flag missing"
 rg -q 'allowedActions.contains\(action\)' "$FRAMEWORK/Sources/Core/WebJavaScriptBridge.swift" || fail "SDK does not enforce the host action allowlist"
 rg -q 'testHostActionAllowlistRejectsUnlistedNativeActionBeforeHandler' "$FRAMEWORK/Tests/CoreTests/WebJavaScriptBridgeTests.swift" || fail "host allowlist regression test missing"
 rg -q 'testDeclaredShareRunsAfterGestureWithoutReusableConsentGrant' "$FRAMEWORK/Tests/CoreTests/WebJavaScriptBridgeTests.swift" || fail "no-persistent-grant regression test missing"
@@ -58,4 +61,4 @@ rg -q 'testV2ShareUsesSystemSheetWithoutExtraPermissionPrompt' SuperAppUITests/P
 rg -q 'testV2FullscreenUsesGestureWithoutPermissionPromptAndKeepsNativeExit' SuperAppUITests/PWAPermissionTests.swift || fail "fullscreen UI regression test missing"
 rg -q '^#if !DREL_CONTAINER_ONLY && !DREL_V2_MANAGED_ACTIONS_ONLY' SuperApp/Sources/Managers/TestDataSeeder.swift || fail "development fixture seeder is not excluded from Drel 1.5"
 
-echo "PASS: Drel 1.5.6 ($EXPECTED_BUILD) keeps signed actions; 1.5.1 (135), 1.5.2 (138), and 1.5.3 (142) preserve their gated action surfaces; 1.4.1 remains 1.4.1 (89)."
+echo "PASS: Drel 1.5.6 ($EXPECTED_BUILD) keeps signed actions; 1.5.1 (135), 1.5.2 (138), and 1.5.3 (142) preserve their gated action surfaces; 1.4.1 remains 1.4.1 (89); the 1.5.8 train enables native media picking."
