@@ -17,6 +17,7 @@ enum DrelAppOpenFailure: Error, Equatable {
 
 enum DrelAppOpenFallback {
     enum FallbackDecision: Equatable {
+        case openTrustedApp(DrelTrustedAppClaim)
         case openInBrowser(URL, appName: String)
         case cannotOpen(reason: DrelAppOpenFailure)
     }
@@ -25,17 +26,25 @@ enum DrelAppOpenFallback {
         appID: String?,
         route: String?,
         untrustedManifests: [HTMLAppManifest],
-        payload: PushPayload?
+        payload: PushPayload?,
+        registry: HTMLAppTrustRegistry = HTMLAppRuntimeCenter.shared.trustRegistry
     ) -> FallbackDecision {
         let requestedAppID = appID ?? payload?.appid
-        let manifest = untrustedManifests.first { $0.appID == requestedAppID }
+        let registeredManifest = requestedAppID.flatMap { registry.manifest(for: $0) }
+        let manifest = registeredManifest ?? untrustedManifests.first { $0.appID == requestedAppID }
         let appName = payload?.title ?? manifest?.name ?? requestedAppID ?? "应用"
 
         if let url = trustedHTTPSURL(from: payload?.url) {
+            if let claim = DrelTrustedAppLinkOpener.trustedAppClaiming(url: url, registry: registry) {
+                return .openTrustedApp(claim)
+            }
             return .openInBrowser(url, appName: appName)
         }
         if let manifest, let url = trustedHTTPSURL(from: manifest.startURL)
             ?? manifest.allowedOrigins.lazy.compactMap({ trustedHTTPSURL(from: $0) }).first {
+            if let claim = DrelTrustedAppLinkOpener.trustedAppClaiming(url: url, registry: registry) {
+                return .openTrustedApp(claim)
+            }
             return .openInBrowser(url, appName: appName)
         }
         if let url = deriveStartURL(fromAppID: requestedAppID) {
@@ -44,16 +53,38 @@ enum DrelAppOpenFallback {
         return .cannotOpen(reason: .untrustedRoute(appID: requestedAppID ?? ""))
     }
 
-    static func decide(failure: DrelAppOpenFailure, payload: PushPayload?) -> FallbackDecision {
+    static func decide(
+        failure: DrelAppOpenFailure,
+        payload: PushPayload?,
+        registry: HTMLAppTrustRegistry = HTMLAppRuntimeCenter.shared.trustRegistry
+    ) -> FallbackDecision {
         switch failure {
         case .invalidLink:
             return .cannotOpen(reason: failure)
         case .catalogRejected(let appID, let manifests):
-            return decide(appID: appID, route: payload?.route, untrustedManifests: manifests, payload: payload)
+            return decide(
+                appID: appID,
+                route: payload?.route,
+                untrustedManifests: manifests,
+                payload: payload,
+                registry: registry
+            )
         case .untrustedRoute(let appID):
-            return decide(appID: appID, route: payload?.route, untrustedManifests: [], payload: payload)
+            return decide(
+                appID: appID,
+                route: payload?.route,
+                untrustedManifests: [],
+                payload: payload,
+                registry: registry
+            )
         case .resolution(let appID, _):
-            return decide(appID: appID, route: payload?.route, untrustedManifests: [], payload: payload)
+            return decide(
+                appID: appID,
+                route: payload?.route,
+                untrustedManifests: [],
+                payload: payload,
+                registry: registry
+            )
         }
     }
 
@@ -171,6 +202,15 @@ enum DrelAppOpenFallback {
         _ decision: FallbackDecision,
         from viewController: UIViewController?
     ) {
+        if case .openTrustedApp(let claim) = decision {
+            DrelTrustedAppLinkOpener.open(
+                claim,
+                from: viewController ?? topViewController(),
+                source: .direct,
+                sourceID: "appOpenFallback"
+            )
+            return
+        }
         guard case .openInBrowser(let url, let appName) = decision else {
             if case .cannotOpen(let reason) = decision {
                 presentCannotOpen(reason, from: viewController)
@@ -206,6 +246,14 @@ enum DrelAppOpenFallback {
         case .resolution(_, let message):
             return L10n.tr("app.open.fallback.resolution", message)
         }
+    }
+
+    private static func topViewController() -> UIViewController {
+        var presenter = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .first
+        while let presented = presenter?.presentedViewController { presenter = presented }
+        return presenter ?? UIViewController()
     }
 }
 
