@@ -64,6 +64,19 @@ verify this behavior on the signed phone build before release. The ordinary-page
 route opens inside Drel's normal browser without trusted-app bridge privileges.
 Safari install mode keeps the install instructions visible.
 
+## Universal links
+
+`https://drel.app/launch…` is also a Universal Link. The site publishes
+`.well-known/apple-app-site-association`, and the app declares
+`applinks:drel.app`. A link with `app_id` and optional `route`/`param_*` fields
+opens the trusted app in the immersive container; a link with an HTTPS `url`
+opens that page in Drel's normal browser. The `/launch/<app_id>` path form is
+accepted as a compact equivalent of `?app_id=<app_id>`.
+
+The associated-domains capability must also be enabled for the App ID in the
+Apple Developer portal. Until that is done, the local entitlement and AASA are
+present, but iOS will not hand the HTTPS link to the app.
+
 Add each domain through **Workers & Pages → project → Custom domains**. Do not
 create a manual Pages CNAME before associating the custom domain in Pages.
 
