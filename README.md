@@ -104,3 +104,5 @@ python3 tools/serve-drel-site.py --port 8788     # 本地预览（含 _headers �
 ```
 
 可体验的演示站点说明见 [docs/site/README.md](docs/site/README.md)。
+
+官网 Skill 索引是静态文件 `docs/site/skills.json`，由 `node tools/build-drel-skills-index.mjs` 从 `docs/site/skills/index.json` 生成（站点构建会自动执行）；App 端按 `?v=<sdkVersion>` 自行过滤，`latest` 取全部。
