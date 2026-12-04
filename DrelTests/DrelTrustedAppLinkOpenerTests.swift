@@ -96,4 +96,50 @@ final class DrelTrustedAppLinkOpenerTests: XCTestCase {
         XCTAssertEqual(claim.manifest.appID, appID)
         XCTAssertEqual(claim.route, "/reports/42")
     }
+
+    func testFallbackKeepsRouteAndStringParametersForRegisteredApp() {
+        let payload = PushPayload(userInfo: [
+            "appId": appID,
+            "route": "/reports/42",
+            "params": ["tab": "summary", "verbose": 1, "ignored": ["nested"]],
+            "title": "Example"
+        ])
+        let decision = DrelAppOpenFallback.decide(
+            appID: appID,
+            route: "/reports/42",
+            untrustedManifests: [],
+            payload: payload,
+            registry: makeRegistry()
+        )
+        guard case .openTrustedApp(let claim) = decision else {
+            return XCTFail("expected a trusted app fallback")
+        }
+        XCTAssertEqual(claim.manifest.appID, appID)
+        XCTAssertEqual(claim.route, "/reports/42", "the pushed route must not be replaced by the start URL")
+        XCTAssertEqual(claim.parameters["tab"], "summary")
+        XCTAssertEqual(claim.parameters["verbose"], "1")
+        XCTAssertNil(claim.parameters["ignored"], "non-string parameters are not forwarded")
+    }
+
+    func testFallbackFallsBackToTheStartURLWhenRouteIsOutsideTheAllowlist() {
+        let payload = PushPayload(userInfo: [
+            "appId": appID,
+            "route": "/not-allowed",
+            "params": ["tab": "summary"],
+            "title": "Example"
+        ])
+        let decision = DrelAppOpenFallback.decide(
+            appID: appID,
+            route: "/not-allowed",
+            untrustedManifests: [],
+            payload: payload,
+            registry: makeRegistry()
+        )
+        guard case .openTrustedApp(let claim) = decision else {
+            return XCTFail("expected the registered app's start URL fallback")
+        }
+        XCTAssertEqual(claim.manifest.appID, appID)
+        XCTAssertEqual(claim.route, "/index.html", "a disallowed route must not reach the app")
+        XCTAssertEqual(claim.parameters, [:])
+    }
 }
