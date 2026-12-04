@@ -275,12 +275,7 @@ public enum DrelOAuthLaunchIntegration {
         if oauthContext == nil {
             do { _ = try context(for: target, gatewayIdentity: gatewayIdentity) }
             catch { NSLog("[OAuthLaunch] context failed app=%@ gateway=%@ error=%@", target.manifest.appID, gatewayIdentity, String(describing: error)) }
-            syncGatewayManifests()
-            oauthContext = try? context(for: target, gatewayIdentity: gatewayIdentity)
-            if oauthContext == nil {
-                do { _ = try context(for: target, gatewayIdentity: gatewayIdentity) }
-                catch { NSLog("[OAuthLaunch] context failed after sync app=%@ error=%@", target.manifest.appID, String(describing: error)) }
-            }
+            scheduleGatewayManifestSync()
         }
         NSLog("[OAuthLaunch] prepareLaunch app=%@ gateway=%@ context=%@", target.manifest.appID, gatewayIdentity, oauthContext == nil ? "nil" : "ok")
         let vconsole = DrelVConsole.shouldEnable(parameters: target.context.parameters)
@@ -311,20 +306,18 @@ public enum DrelOAuthLaunchIntegration {
         return oauthContext
     }
 
-    private static func syncGatewayManifests() {
-        let registry = HTMLAppGatewayRegistry(officialGateway: DrelGatewayConfiguration.official)
-        let gateway = registry.activeGateway() ?? DrelGatewayConfiguration.official
-        let integration = DrelOAuthGatewayAuthorizationIntegration(
-            gatewayRegistry: registry,
-            trustRegistry: HTMLAppRuntimeCenter.shared.trustRegistry
-        )
-        let semaphore = DispatchSemaphore(value: 0)
-        integration.validate(gateway) { result in
-            if case .success(let report) = result {
-                try? integration.activate(report)
+    private static func scheduleGatewayManifestSync() {
+        Task.detached { [registry = HTMLAppGatewayRegistry(officialGateway: DrelGatewayConfiguration.official)] in
+            let gateway = registry.activeGateway() ?? DrelGatewayConfiguration.official
+            let integration = DrelOAuthGatewayAuthorizationIntegration(
+                gatewayRegistry: registry,
+                trustRegistry: HTMLAppRuntimeCenter.shared.trustRegistry
+            )
+            integration.validate(gateway) { result in
+                if case .success(let report) = result {
+                    try? integration.activate(report)
+                }
             }
-            semaphore.signal()
         }
-        _ = semaphore.wait(timeout: .now() + 15)
     }
 }
