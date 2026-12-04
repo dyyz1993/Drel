@@ -60,7 +60,7 @@ final class DrelTrustedAppLinkOpenerTests: XCTestCase {
         let payload = PushPayload(userInfo: [
             "appId": appID,
             "url": "https://example.com/reports/42?tab=summary",
-            "title": "Example",
+            "title": "Example"
         ])
         let decision = DrelAppOpenFallback.decide(
             appID: appID,
@@ -75,5 +75,25 @@ final class DrelTrustedAppLinkOpenerTests: XCTestCase {
         XCTAssertEqual(claim.manifest.appID, appID)
         XCTAssertEqual(claim.route, "/reports/42")
         XCTAssertEqual(claim.parameters["tab"], "summary")
+    }
+
+    func testFallbackClaimsRegisteredAppWhenPayloadHasNoURL() throws {
+        let payload = PushPayload(userInfo: [
+            "appId": appID,
+            "route": "/reports/42",
+            "title": "Example"
+        ])
+        let decision = DrelAppOpenFallback.decide(
+            appID: appID,
+            route: "/reports/42",
+            untrustedManifests: [],
+            payload: payload,
+            registry: makeRegistry()
+        )
+        guard case .openTrustedApp(let claim) = decision else {
+            return XCTFail("expected a trusted app fallback")
+        }
+        XCTAssertEqual(claim.manifest.appID, appID)
+        XCTAssertEqual(claim.route, "/reports/42")
     }
 }
