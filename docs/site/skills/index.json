@@ -19,7 +19,7 @@
       "sdkVersion": "1.4.6",
       "category": "sdk",
       "summary": "网页预览 SDK（drel-web-preview.v1.js，协议 1）：能力协商后把一次性 URL 打开为半屏/全屏原生 WebView，关闭回到原位置；不支持时回退 iframe。",
-      "docUrl": "https://github.com/dyyz1993/Drel/blob/codex/drel-preview-integrated/docs/sdk/drel-web-preview.v1.md",
+      "docUrl": "https://github.com/dyyz1993/Drel/blob/main/docs/sdk/drel-web-preview.v1.md",
       "downloadUrl": null,
       "install": "从 Drel 仓库 docs/sdk/drel-web-preview.v1.js 复制固定版本（校验 SHA-256）"
     },
@@ -30,7 +30,7 @@
       "sdkVersion": "1.4.6",
       "category": "sdk",
       "summary": "原生选图/拍照 + 端侧压缩（pickImage，协议 1）：参数可选、进度事件、取消，结果为 wbk-blob:// 临时文件 URL。",
-      "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/codex/media-pick/docs/api/media-pick-v1.md",
+      "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/1.4.6/docs/api/media-pick-v1.md",
       "downloadUrl": null,
       "install": "无需安装：宿主内置 BarkBridge，用 getCapabilities().actions.pickImage 发现能力"
     }
