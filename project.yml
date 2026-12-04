@@ -43,7 +43,7 @@ targets:
         PRODUCT_NAME: Drel
         INFOPLIST_KEY_CFBundleDisplayName: Drel
         INFOPLIST_KEY_CFBundleName: Drel
-        INFOPLIST_KEY_NSCameraUsageDescription: 用于扫描你部署的 Drel 自托管推送配置码。
+        INFOPLIST_KEY_NSCameraUsageDescription: 用于扫描你部署的 Drel 自托管推送配置码，以及在网页应用中拍照上传图片。
         CURRENT_PROJECT_VERSION: "65"
         MARKETING_VERSION: "1.0.1"
         FRAMEWORK_SEARCH_PATHS:
