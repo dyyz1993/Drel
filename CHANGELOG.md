@@ -16,6 +16,110 @@ Each release line carries three pieces of evidence:
 - **Evidence** — a link to the verification record under
   `docs/testing/results/` or `docs/release/`.
 
+## [1.5.8] — 2026-12-04
+
+### Added
+
+- The SDK Lab ("SDK 体验室"): an app-level console for the SDK, opened from
+  a card on the home screen and from My Apps. It lists every JS SDK and host
+  interface with its inline TypeScript schema, the version that introduced it
+  and whether this build supports it; a call runs from a schema-generated
+  form, and each request, response and event appears as its own redacted,
+  size-limited log entry (16 KB per payload by default, 4-64 KB adjustable)
+  with separate copy buttons. Sensor examples open in the native half-screen
+  host. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- SDK feedback and the Skill index. The Lab posts its sanitized log to
+  `POST https://api.drel.app/api/v1/sdk-feedback` with the paired official
+  device key as a Bearer credential (at most 64 KB and 200 entries, 5 reports
+  per device per hour). The Worker stores a SHA-256 of the key, redacts again
+  and cuts every payload to 16 KB before writing to D1. The Lab also pulls
+  the versioned Skill index from
+  `https://drel.app/skills?v=<sdkVersion>|latest`, which the website serves
+  as the static `skills.json` behind a rewrite. — Scope: `Server` —
+  Verified: `server-test` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- Web Preview SDK v1 (`docs/sdk/drel-web-preview.v1.js`). After one tap, a
+  trusted web app can open a short-lived preview URL in a native half-screen
+  sheet or a full-screen WebView, with a native close button, a back control
+  and title-bar dragging between sheet and fullscreen, and reports `closed`,
+  `failed` or `indeterminate` honestly. The preview uses its own ephemeral
+  website data store and gets no Drel bridge; the grant URL is passed through
+  unchanged and never logged. The pilot is bound to the gateway-verified VOT
+  app identity; pages fall back to their own iframe when the host reports the
+  capability unavailable. — Scope: `Bridge` — Verified: `physical-device` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- Native media picking for trusted web apps: `pickImage` (the system photo
+  picker for 1-9 images or the camera for one, with on-device downscaling and
+  compression; location metadata stripped by default) and `pickVideo` (the
+  system video picker for one video, exported on device to 1080p or 720p).
+  The app must declare the `photoLibrary` / `camera` capability and hold the
+  user's grant; the camera source also needs the iOS camera permission, whose
+  purpose string now names both uses. Results are short-lived `wbk-blob://`
+  URLs; Drel uploads nothing. Both actions are compiled in through
+  `DREL_158_MEDIA_PICK`. — Scope: `Bridge` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- Universal Links: `https://drel.app/launch` and `https://drel.app/launch/*`
+  open Drel, on cold start and while running, and are converted to the
+  existing `drel://app` / `drel://open` contract, so the trusted-app and OAuth
+  boundaries are unchanged. The website now publishes
+  `apple-app-site-association` for `drel.app`. — Scope: `App` — Verified:
+  `manual` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+
+### Fixed
+
+- A link whose exact origin is declared by a registered app now opens that
+  app instead of a plain browser tab, with its route and query kept and the
+  manifest route allowlist enforced. Push URLs, message links, the browser
+  fallback and cold-start restores share one resolver, and a registered
+  app's push keeps its route when the launch falls back. — Scope: `App` —
+  Verified: `simulator` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- Opening an app no longer risks a watchdog kill: when an app's manifest
+  changes and the authorization snapshot is missing, the gateway
+  authorization sync runs on a detached task instead of waiting up to 15
+  seconds on the main actor. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- One revoked grant produces one consent prompt: every browser entry point
+  (default browser, deep links, explicit instances) shares one broker per
+  context, scope and pairing, so concurrent renewals no longer stack prompts
+  and later renewals rotate the same grant silently. — Scope: `App` —
+  Verified: `physical-device` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- Web pages that already pad their own bottom bar for the Home Indicator are
+  no longer lifted a second time in immersive mode, so an in-page composer
+  sits at the real safe-area edge. Ships with WebBridgeKit 1.4.6. — Scope:
+  `App` — Verified: `physical-device` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- Self-hosted gateways that serve offline packages from `file://` now have
+  their CORS and preflight requirements documented. — Scope: `Gateway` —
+  Verified: `manual` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- The release gate derives the Store capability surface from the archived
+  configuration's compilation conditions instead of a per-version list, and
+  judges a tagged release against the tree it shipped from, so a capability
+  opened behind a flag has to be declared in the release notes and the review
+  notes. — Scope: `App` — Verified: `manual` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+
+### Known issues
+
+- Nothing in 1.5.8 has been exercised on the shipped archive. The
+  physical-device evidence comes from the isolated QA package
+  `com.webbridgekit.previewqa` on an iPhone 13; the rest comes from simulator
+  runs and CI.
+- Not verified on a physical device: `pickImage` through the camera, a
+  Universal Link launch through Apple's CDN (the association file went live
+  on 2026-12-04; Apple fetches it on its own schedule), a walkthrough of the
+  SDK Lab screens, and a feedback round trip with a paired device.
+- CI runs `DrelUITests` only. `DrelTests` passes when run locally but is not
+  part of CI, and the four `DrelUniversalLinkTests` cases have not been
+  executed at all.
+- The Skill index URL answers every client with JSON. The decided "HTML page
+  unless `Accept: application/json`" variant needs a landing page that does
+  not exist yet.
+
 ## [1.5.7] — 2026-12-01
 
 ### Added
