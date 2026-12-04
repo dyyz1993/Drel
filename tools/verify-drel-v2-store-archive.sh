@@ -51,6 +51,14 @@ for key in NSFaceIDUsageDescription NSMotionUsageDescription NSPhotoLibraryUsage
 done
 strings -a "$APP_PATH/Drel" | grep -F -- 'drel.action.audioLevel.allowlisted' >/dev/null \
     || fail "audioLevel allowlist marker missing: DREL_151_MICROPHONE is not enabled"
+# From 1.5.8 the release surface includes native media picking, so both
+# allowlist entries must be compiled into the shipped binary.
+if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]]; then
+    for marker in 'drel.action.pickImage.allowlisted' 'drel.action.pickVideo.allowlisted'; do
+        strings -a "$APP_PATH/Drel" | grep -F -- "$marker" >/dev/null \
+            || fail "media pick allowlist marker missing: $marker (DREL_158_MEDIA_PICK is not enabled)"
+    done
+fi
 DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$APP_PATH" \
     || fail "shipped binary needs a purpose string that the Store build strips"
 [[ -z "$(value NSAppTransportSecurity:NSAllowsArbitraryLoads)" ]] || fail "arbitrary HTTP loading leaked"

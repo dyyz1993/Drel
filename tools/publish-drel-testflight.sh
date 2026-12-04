@@ -5,7 +5,8 @@
 # Set WBK_MARKETING_VERSION for non-1.5 releases; the default preserves the
 # historical 1.5 flow.
 # 与 AGENTS.md 的规则对齐：
-#   * 归档用 Drel15Store scheme，MARKETING_VERSION=1.5.1，CURRENT_PROJECT_VERSION=<build>
+#   * 归档 scheme 由 WBK_MARKETING_VERSION 选择（见下方 case；1.5.4 起统一 Drel15Store），
+#     MARKETING_VERSION / CURRENT_PROJECT_VERSION 在归档命令行覆盖
 #   * 本地「WebBridgeKit App Store」描述文件曾缺 Communication Notifications，
 #     因此归档走自动开发签名（同 build 99/100/101/102 验证过的链路），
 #     导出时再换 App Store 分发签名。
@@ -36,6 +37,7 @@ case "$MARKETING_VERSION" in
   1.5.5) RELEASE_SCHEME=Drel15Store ;;
   1.5.6) RELEASE_SCHEME=Drel15Store ;;
   1.5.7) RELEASE_SCHEME=Drel15Store ;;
+  1.5.8) RELEASE_SCHEME=Drel15Store ;;
   *) echo "Unsupported release version: $MARKETING_VERSION" >&2; exit 1 ;;
 esac
 export DREL_V2_EXPECTED_VERSION="$MARKETING_VERSION"
