@@ -66,8 +66,7 @@ Verified: `simulator` (dyyz1993/Drel#52, CI run 47287488180).
   on 2026-12-04 answered the body form with `401 Missing device key`. The
   client now sends the Bearer header and no `device_key` in the body.
   `SDKLabFeedbackRequestTests` (4 cases) covers the request, the 64 KB trim
-  and the failure copy; parse check and SwiftLint pass, the cases themselves
-  have not been executed yet (see Known issues).
+  and the failure copy; all 4 passed in the full local `DrelTests` run.
 
 Open: a feedback round trip with a paired device, and a walkthrough of the
 Lab screens on a device.
@@ -108,9 +107,9 @@ Verified: `server-test`.
   green.
 - Universal Links (dyyz1993/Drel#58, CI run 47297470054): `manual`. The site
   verifier validates the association file, app ID, launch paths and MIME
-  rule, and the file is live. The four `DrelUniversalLinkTests` cases have
-  not been executed: CI runs `DrelUITests` only, and the author could not run
-  them locally under load.
+  rule, and the file is live. The four `DrelUniversalLinkTests` cases were
+  executed in the full local `DrelTests` run below and passed; CI runs
+  `DrelUITests` only.
 - Open: opening a `https://drel.app/launch…` link on a device. It depends on
   the Associated Domains capability of the App ID (enabled 2026-12-04) and on
   Apple's CDN fetching the association file.
@@ -145,9 +144,10 @@ All three run on a clean tree, at the commit that adds this file.
 ## Known issues
 
 - Nothing in 1.5.8 has been exercised on the shipped archive yet.
-- CI runs `DrelUITests` only. `DrelTests` is run locally; it is not part of
-  CI. The new `SDKLabFeedbackRequestTests` and the four
-  `DrelUniversalLinkTests` cases have not been executed.
+- CI runs `DrelUITests` only. The full `DrelTests` bundle was run once
+  locally on the merged tree `87e62e7` (`xcodebuild test`, scheme `Drel`,
+  "Drel iPhone CI" simulator): 149 cases, 1 skipped, 0 failures. That is not
+  a CI gate, so a later unit regression would go unnoticed.
 - The default framework path (`../WebBridgeKit-Framework`) had been left on
   an older branch whose podspec is byte-identical to 1.4.6 but which lacks
   the media pick handlers. A build from that checkout would have shipped
