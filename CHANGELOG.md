@@ -113,9 +113,11 @@ Each release line carries three pieces of evidence:
   Universal Link launch through Apple's CDN (the association file went live
   on 2026-12-04; Apple fetches it on its own schedule), a walkthrough of the
   SDK Lab screens, and a feedback round trip with a paired device.
-- CI runs `DrelUITests` only. `DrelTests` passes when run locally but is not
-  part of CI, and the four `DrelUniversalLinkTests` cases have not been
-  executed at all.
+- CI runs `DrelUITests` only. `DrelTests` passed on the merged main tree
+  (`87e62e7`, 149 cases, 1 skipped, 0 failures, iPhone simulator, 2026-12-04),
+  including the four `DrelUniversalLinkTests` cases and the four
+  `SDKLabFeedbackRequestTests` cases, but it is not part of CI, so a later
+  unit regression would go unnoticed.
 - The Skill index URL answers every client with JSON. The decided "HTML page
   unless `Accept: application/json`" variant needs a landing page that does
   not exist yet.
