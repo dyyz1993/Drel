@@ -146,8 +146,9 @@ targets:
             #
             # This used to be a pattern list, and every page added later
             # slipped through it. The rule is now the inverse: no pattern
-            # list to maintain, every HTML file goes.
-            find . -name "*.html" -delete 2>/dev/null || true
+            # list to maintain, every HTML file goes. sdk-lab.html is the
+            # one exception: it is the SDK Lab's device demo page.
+            find . -name "*.html" ! -name "sdk-lab.html" -delete 2>/dev/null || true
             find . -name "*test*.js" -not -name "WebBridge.js" -delete 2>/dev/null || true
             find . -name "*debug*.js" -delete 2>/dev/null || true
             find . -name "*test*.css" -delete 2>/dev/null || true

@@ -10,6 +10,7 @@ struct SDKLabView: View {
     @State private var shareItem: SDKLabShareItem?
     @State private var feedbackMessage = ""
     @State private var path: [SDKLabRoute] = []
+    var onClose: (() -> Void)?
 
     private enum SDKLabRoute {
         case directory
@@ -39,7 +40,17 @@ struct SDKLabView: View {
                         Button {
                             path.removeLast()
                         } label: {
-                            Label("返回", systemImage: "chevron.left")
+                            HStack(spacing: ThemeTokens.Spacing.xs) {
+                                Image(systemName: "chevron.left")
+                                Text("返回")
+                            }
+                        }
+                    } else if let onClose {
+                        Button(action: onClose) {
+                            HStack(spacing: ThemeTokens.Spacing.xs) {
+                                Image(systemName: "chevron.left")
+                                Text("首页")
+                            }
                         }
                     }
                 }
@@ -58,12 +69,6 @@ struct SDKLabView: View {
         .onAppear { viewModel.refreshCapabilities() }
         .sheet(item: $shareItem) { item in
             ActivityShareSheet(items: [item.url])
-        }
-        .sheet(item: Binding(
-            get: { viewModel.selected },
-            set: { if $0 == nil { viewModel.selected = nil } }
-        )) { interface in
-            SDKLabExampleSheet(interface: interface)
         }
     }
 }
@@ -654,14 +659,6 @@ private struct SDKLabExamplesView: View {
             return tab.selectedViewController.map { topViewController(from: $0) } ?? tab
         }
         return viewController
-    }
-}
-
-private struct SDKLabExampleSheet: View {
-    let interface: SDKLabInterface
-
-    var body: some View {
-        Text("示例应用会在这里以半屏打开。")
     }
 }
 
