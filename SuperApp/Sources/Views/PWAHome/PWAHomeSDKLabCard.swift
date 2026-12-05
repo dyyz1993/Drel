@@ -39,9 +39,9 @@ struct PWAHomeSDKLabCard: View {
 
     private var badge: some View {
         Image(uiImage: badgeImage)
+            .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .renderingMode(.template)
             .foregroundColor(.white)
             .frame(width: ThemeTokens.Icons.Sizes.lg, height: ThemeTokens.Icons.Sizes.lg)
             .frame(width: 44, height: 44)
