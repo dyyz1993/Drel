@@ -9,20 +9,7 @@ struct PWAHomeSDKLabCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: ThemeTokens.Spacing.md) {
-                Group {
-                    if let flask = UIImage(lucideId: "flask-conical") {
-                        Image(uiImage: flask)
-                            .resizable()
-                            .scaledToFit()
-                    } else {
-                        Image(uiImage: LucideIcon.terminal.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
-                    }
-                }
-                    .renderingMode(.template)
-                    .foregroundColor(.white)
-                    .frame(width: ThemeTokens.Icons.Sizes.lg, height: ThemeTokens.Icons.Sizes.lg)
-                    .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                badge
                 VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
                     Text("SDK 体验室")
                         .font(Font.app(ThemeTokens.Typography.rowTitle))
@@ -48,5 +35,23 @@ struct PWAHomeSDKLabCard: View {
         }
         .buttonStyle(PressScaleButtonStyle())
         .accessibilityIdentifier("pwaHome.sdkLab")
+    }
+
+    private var badge: some View {
+        Image(uiImage: badgeImage)
+            .resizable()
+            .scaledToFit()
+            .renderingMode(.template)
+            .foregroundColor(.white)
+            .frame(width: ThemeTokens.Icons.Sizes.lg, height: ThemeTokens.Icons.Sizes.lg)
+            .frame(width: 44, height: 44)
+            .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+    }
+
+    private var badgeImage: UIImage {
+        if let flask = UIImage(lucideId: "flask-conical") {
+            return flask
+        }
+        return LucideIcon.terminal.templateImage(pointSize: ThemeTokens.Icons.Sizes.lg) ?? UIImage()
     }
 }
