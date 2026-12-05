@@ -463,6 +463,10 @@ private struct SDKLabSchemaForm: View {
     let interface: SDKLabInterface
     @Binding var text: String
 
+    /// A boolean is picked, never typed: "0"/"1" in a text field read as a
+    /// number and the handler rejects anything but a real boolean.
+    private static let booleanChoices = ["false", "true"]
+
     var body: some View {
         VStack(alignment: .leading, spacing: ThemeTokens.Spacing.sm) {
             ForEach(interface.parameters, id: \.name) { parameter in
@@ -470,14 +474,19 @@ private struct SDKLabSchemaForm: View {
                     Text("\(parameter.name)\(parameter.required ? " · 必填" : "")")
                         .font(.caption)
                         .foregroundColor(Color.appTextSecondary)
-                    if let options = parameter.options {
-                        Picker("", selection: Binding(
+                    let choices = parameter.options ?? (parameter.type == "boolean" ? Self.booleanChoices : nil)
+                    if let options = choices {
+                        let picker = Picker("", selection: Binding(
                             get: { value(for: parameter) ?? options.first ?? "" },
                             set: { setValue($0, for: parameter) }
                         )) {
                             ForEach(options, id: \.self) { Text($0).tag($0) }
                         }
-                        .pickerStyle(.menu)
+                        if parameter.type == "boolean" {
+                            picker.pickerStyle(.segmented)
+                        } else {
+                            picker.pickerStyle(.menu)
+                        }
                     } else {
                         TextField(parameter.type, text: Binding(
                             get: { value(for: parameter) ?? "" },
@@ -496,15 +505,21 @@ private struct SDKLabSchemaForm: View {
         guard let data = text.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return parameter.defaultValue }
         guard let raw = object[parameter.name] else { return parameter.defaultValue }
+        if parameter.type == "boolean" {
+            // A JSON boolean bridges to NSNumber (0/1); only the boolean
+            // reading is a valid choice for the segmented control.
+            if let bool = raw as? Bool { return bool ? "true" : "false" }
+            if let number = raw as? NSNumber { return number == 1 ? "true" : "false" }
+            return parameter.defaultValue
+        }
         if let number = raw as? NSNumber { return number.stringValue }
-        if let bool = raw as? Bool { return bool ? "true" : "false" }
         return raw as? String ?? parameter.defaultValue
     }
 
     private func setValue(_ newValue: String, for parameter: SDKLabInterface.Parameter) {
         var object = (text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
         if parameter.type == "boolean" {
-            object[parameter.name] = newValue == "true"
+            object[parameter.name] = newValue == "true" || newValue == "1"
         } else if parameter.type == "integer" || parameter.type == "number", let number = Double(newValue) {
             object[parameter.name] = (parameter.type == "integer" ? Int(number) : number) as Any
         } else {
