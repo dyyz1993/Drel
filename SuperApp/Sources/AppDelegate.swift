@@ -77,7 +77,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         // unknown cold-start state.
         HTMLAppOfflineFallbackRuntime.signatureVerifier = DrelHTMLAppLaunchSupport.signatureVerifier
         HTMLAppOfflineFallbackRuntime.isOfflineProvider = { DrelHTMLAppLaunchSupport.isConfirmedOffline }
-
 #if DEBUG
         DrelOfflineE2EFixture.bootstrapIfNeeded()
 #endif
@@ -88,6 +87,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             keychainService: "com.webbridgekit.superapp.push-crypto"
         )
         SelfHostedPushCrypto.configure(appGroup: "group.com.webbridgekit.superapp")
+        DrelCaptureEditorPresenter.installAsCaptureEditor()
 #endif
         #if DREL_CONTAINER_ONLY && !DREL_V2_MANAGED_ACTIONS_ONLY
         WebBridgeHostCapabilityPolicy.containerOnlyOverride = true

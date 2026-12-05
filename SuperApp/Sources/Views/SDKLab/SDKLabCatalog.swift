@@ -97,10 +97,22 @@ struct SDKLabInterface: Identifiable, Equatable {
     var sampleParametersJSON: String {
         var object: [String: Any] = [:]
         for parameter in parameters where parameter.required || parameter.defaultValue != nil {
-            object[parameter.name] = parameter.defaultValue ?? parameter.options?.first ?? ""
+            object[parameter.name] = Self.typedValue(parameter.defaultValue ?? parameter.options?.first ?? "", type: parameter.type)
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Schema-declared values keep their JSON type: a boolean leaves as `true`
+    /// (not `"true"`) and a number as `0.1`, so a call made with the form's
+    /// initial values satisfies a handler's parameter validation.
+    static func typedValue(_ raw: String, type: String) -> Any {
+        switch type {
+        case "boolean": return raw == "true" || raw == "1"
+        case "integer": return Int(raw) ?? raw
+        case "number": return Double(raw) ?? raw
+        default: return raw
+        }
     }
 
     /// Usage text copied to the clipboard, stamped with the running versions.

@@ -86,4 +86,47 @@ final class SDKLabNavigationTests: XCTestCase {
         let status = app.staticTexts["sdkLab.deviceStatus"]
         XCTAssertNotEqual(status.label, "Drel 已返回", "declining the panel must not run the call")
     }
+
+    func testCaptureScreenshotRunsThroughConsentAndTheAnnotationEditor() {
+        let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+
+        // Narrow the directory to the capture entry so the row sits where the
+        // list can tap it.
+        let search = app.textFields["sdkLab.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("capture")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "captureScreenshot")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
+        XCTAssertTrue(call.waitForExistence(timeout: 20), "the online demo page must load and arm its call button")
+        call.tap()
+
+        // Screenshots are a grant-based capability: the branded consent panel
+        // comes first, and nothing is captured until the user allows it.
+        let allow = app.buttons["pwa.permission.scope.once"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "captureScreenshot must show the consent panel")
+        allow.tap()
+
+        // Allowing runs the snapshot and hands it to the host annotation editor.
+        let editor = app.otherElements["annotation.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10), "the annotation editor must open on the captured image")
+        XCTAssertTrue(app.buttons["annotation.send"].exists)
+
+        // Send without marking: the fast path the user asked for.
+        app.buttons["annotation.send"].tap()
+
+        let status = app.staticTexts["sdkLab.deviceStatus"]
+        let returned = NSPredicate(format: "label == %@", "Drel 已返回")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: returned, object: status)], timeout: 20), .completed,
+                       "sending from the editor must deliver the encoded image back to the page, status was: \(status.label)")
+        let response = app.staticTexts["sdkLab.response"].firstMatch
+        let text = response.exists ? response.label : ""
+        XCTAssertTrue(text.contains("wbk-blob://"), "the page must receive a blob URL, got: \(text.prefix(160))")
+        XCTAssertTrue(text.contains("image/webp"), "the default format is WebP, got: \(text.prefix(160))")
+    }
 }

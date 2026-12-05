@@ -224,6 +224,28 @@ final class SDKLabVerdictTests: XCTestCase {
         }
     }
 
+    func testSampleParametersKeepTheirSchemaTypes() throws {
+        // A call made with the form's initial values must already satisfy the
+        // handler's validation: booleans as booleans, numbers as numbers.
+        for interface in SDKLabCatalog.interfaces() {
+            let data = try XCTUnwrap(interface.sampleParametersJSON.data(using: .utf8), interface.id)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any], interface.id)
+            for parameter in interface.parameters where object[parameter.name] != nil {
+                let value = object[parameter.name]!
+                switch parameter.type {
+                case "boolean":
+                    XCTAssertTrue(value is Bool, "\(interface.id).\(parameter.name) must be a boolean, got \(type(of: value))")
+                case "integer":
+                    XCTAssertTrue(value is Int, "\(interface.id).\(parameter.name) must be an integer, got \(type(of: value))")
+                case "number":
+                    XCTAssertTrue(value is NSNumber && !(value is Bool) && CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID(),
+                                  "\(interface.id).\(parameter.name) must be a number, got \(type(of: value))")
+                default: break
+                }
+            }
+        }
+    }
+
     func testSchemaTextMatchesTheParameterTable() throws {
         let gyro = try XCTUnwrap(SDKLabCatalog.interfaces().first { $0.id == "sensors" })
         let text = SDKLabSchema.text(for: gyro)

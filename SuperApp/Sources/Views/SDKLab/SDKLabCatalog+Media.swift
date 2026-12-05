@@ -15,7 +15,36 @@ extension SDKLabCatalog {
         #endif
     }()
 
+    /// `captureScreenshot` ships in builds that opt in with
+    /// `DREL_159_SCREEN_CAPTURE` (1.5.9 and later).
+    private static let captureSupport: SDKLabSupport = {
+        #if DREL_159_SCREEN_CAPTURE
+        return .available
+        #else
+        return .unavailable(reason: "构建未开放")
+        #endif
+    }()
+
     static let mediaInterfaces: [SDKLabInterface] = [
+        interface(.init(id: "captureScreenshot", kind: .javascript, category: .media, name: "截图标注", symbol: "captureScreenshot",
+                        summary: "截取当前网页，可先标注再交回页面；默认 WebP 无损。",
+                        version: "Capture v1", hostSupport: "Drel 1.5.9 起",
+                        support: captureSupport, parameters: [
+                            parameter("edit", .boolean, default: "true", description: "截图后进入标注界面"),
+                            parameter("format", .enumeration(["webp", "jpeg", "png"]), default: "webp", description: "输出格式"),
+                            parameter("quality", .number, default: "1", description: "0–1；webp/png 为 1 时无损"),
+                            parameter("maxDimension", .enumeration(["0", "1280", "1920", "2560"]), default: "0", description: "最长边像素，0 = 原始尺寸")
+                        ], returns: "data：临时 URL（wbk-blob://）、尺寸、大小、格式与是否无损；取消时 status: cancelled",
+                        usage: call("captureScreenshot", "{ edit: true, format: 'webp', quality: 1 }"),
+                        demo: "capture",
+                        outputParameters: [
+                            .init(name: "url", type: "string", required: true, defaultValue: nil, description: "图片的临时 URL", options: nil),
+                            .init(name: "mime", type: "string", required: true, defaultValue: nil, description: "MIME 类型", options: nil),
+                            .init(name: "size", type: "integer", required: true, defaultValue: nil, description: "字节数", options: nil),
+                            .init(name: "width", type: "integer", required: true, defaultValue: nil, description: "像素宽", options: nil),
+                            .init(name: "height", type: "integer", required: true, defaultValue: nil, description: "像素高", options: nil),
+                            .init(name: "lossless", type: "boolean", required: true, defaultValue: nil, description: "是否无损", options: nil)
+                        ])),
         interface(.init(id: "pickImage", kind: .javascript, category: .media, name: "选择图片 / 拍照", symbol: "pickImage",
                         summary: "从相册选图或拍照，在本机压缩。",
                         version: "Media Pick v1", hostSupport: "Drel 1.5.8 起",
