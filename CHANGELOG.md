@@ -16,6 +16,55 @@ Each release line carries three pieces of evidence:
 - **Evidence** — a link to the verification record under
   `docs/testing/results/` or `docs/release/`.
 
+## [1.5.9] — 2026-12-05
+
+### Added
+
+- Screenshot capture with annotation: `captureScreenshot` takes a snapshot of
+  the current web page in the WebKit process and hands it back as a
+  short-lived `wbk-blob://` URL (never base64, nothing goes through the JS
+  heap). With `edit: true` (the default) the user lands in a host annotation
+  editor first — pinch to zoom, rectangle marks, text, undo — and can send
+  with or without marking. Parameters: `edit`, `format` (`webp` default, or
+  `jpeg` / `png`), `quality` (1.0 = lossless with webp), `maxDimension`
+  (0 = original). WebP is encoded on device with libwebp (+347 KB arm64
+  Release) because iOS cannot write WebP with ImageIO; on real UI screenshots
+  the lossless WebP is about a quarter of the PNG size. The action is a
+  grant-based capability (`fileExport`): the branded consent panel comes
+  first, it is revocable, and it sits behind the user-gesture gate. Drel
+  uploads nothing — the page fetches the blob and uses its own channel, so a
+  chat can look at what the user marked. — Scope: `Bridge` — Verified:
+  `simulator` —
+  Evidence: [docs/release/1.5.9/verification-174.md](docs/release/1.5.9/verification-174.md)
+- The SDK Lab lists `captureScreenshot` with its parameter form and a device
+  demo, so the whole flow can be tried from the app. — Scope: `App` —
+  Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-174.md](docs/release/1.5.9/verification-174.md)
+
+### Fixed
+
+- The SDK Lab's call button could stay at "准备中…" after the online page
+  had loaded: selecting an interface arms the page immediately, and when that
+  ran before the page was ready the script was a no-op with nothing to
+  replay it. The host now keeps the last call and replays it on the page's
+  `ready` message (and after a retry). — Scope: `App` — Verified:
+  `simulator` —
+  Evidence: [docs/release/1.5.9/verification-174.md](docs/release/1.5.9/verification-174.md)
+- The SDK Lab's form submitted every initial value as a string
+  (`"edit":"true"`, `"quality":"1"`), which failed `captureScreenshot`'s
+  validation with `INVALID_PARAMS`; looser handlers such as `sensors` had
+  masked it. Initial values now keep the schema's JSON types. — Scope:
+  `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-174.md](docs/release/1.5.9/verification-174.md)
+
+### Known issues
+
+- The annotation editor has rectangle and text marks, zoom and undo; no
+  arrow tool, crop, or moving a placed text mark.
+- The consent panel for the lab's `local.*` grants and the editor on a
+  physical device are not verified on hardware; everything here is
+  simulator evidence.
+
 ## [1.5.8] — 2026-12-04
 
 ### Added
