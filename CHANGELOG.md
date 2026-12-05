@@ -104,8 +104,7 @@ Each release line carries three pieces of evidence:
   opened behind a flag has to be declared in the release notes and the review
   notes. — Scope: `App` — Verified: `manual` —
   Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
-
-### Fixed
+ixed
 
 - The SDK Lab's device demo in build 172. In the Store configuration the
   bundled demo page was deleted by the release strip step, the page loaded
