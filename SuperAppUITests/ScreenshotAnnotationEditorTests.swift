@@ -1,0 +1,81 @@
+import XCTest
+
+final class ScreenshotAnnotationEditorTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--show-annotation-editor"]
+        app.launchEnvironment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
+        app.launch()
+    }
+
+    /// The editor is presented full screen; its toolbar is what proves it is
+    /// on screen and it is what every case drives.
+    private func waitForEditor() {
+        XCTAssertTrue(app.buttons["annotation.send"].waitForExistence(timeout: 15), "the editor must be presented by the launch argument")
+    }
+
+    /// The debug entry point shows the editor's result on screen, because a
+    /// notification posted in the app process never reaches the test process.
+    private func waitForResult(prefix: String) -> String {
+        let label = app.staticTexts["annotation.debugResult"]
+        XCTAssertTrue(label.waitForExistence(timeout: 10), "the editor must report its result on screen")
+        XCTAssertTrue(label.label.hasPrefix(prefix), "expected a result starting with \(prefix), got \(label.label)")
+        return label.label
+    }
+
+    /// The scroll view is the canvas; look it up by identifier regardless of
+    /// which element type UI automation files it under.
+    private var canvas: XCUIElement { app.descendants(matching: .any)["annotation.canvas"].firstMatch }
+
+    func testToolbarShowsEveryControl() {
+        waitForEditor()
+        for identifier in ["annotation.cancel", "annotation.undo", "annotation.clear",
+                           "annotation.tool.rect", "annotation.tool.text", "annotation.send"] {
+            XCTAssertTrue(app.buttons[identifier].exists, "missing \(identifier)")
+        }
+        XCTAssertFalse(app.buttons["annotation.undo"].isEnabled, "undo starts disabled with no marks")
+    }
+
+    func testDraggingWithTheRectToolAddsAMarkThatUndoRemoves() {
+        waitForEditor()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5), "the canvas must be on screen")
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.55))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(app.buttons["annotation.undo"].isEnabled, "undo becomes enabled after a mark")
+        app.buttons["annotation.undo"].tap()
+        XCTAssertFalse(app.buttons["annotation.undo"].isEnabled, "undo removes the mark and disables itself")
+    }
+
+    func testSendWithoutMarksReturnsAnImageOfTheScreenshotSize() {
+        waitForEditor()
+        app.buttons["annotation.send"].tap()
+        let result = waitForResult(prefix: "sent ")
+        XCTAssertTrue(result.contains("x"), "the result carries the image size: \(result)")
+        XCTAssertFalse(app.buttons["annotation.send"].exists, "the editor dismisses after send")
+    }
+
+    func testCancelReturnsNil() {
+        waitForEditor()
+        app.buttons["annotation.cancel"].tap()
+        XCTAssertEqual(waitForResult(prefix: "cancelled"), "cancelled")
+        XCTAssertFalse(app.buttons["annotation.send"].exists)
+    }
+
+    func testTextToolCommitsTypedText() {
+        waitForEditor()
+        app.buttons["annotation.tool.text"].tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        let field = app.textFields["annotation.textField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("这里不对")
+        app.alerts.buttons["确定"].tap()
+        XCTAssertTrue(app.buttons["annotation.undo"].isEnabled, "a committed text mark can be undone")
+    }
+}

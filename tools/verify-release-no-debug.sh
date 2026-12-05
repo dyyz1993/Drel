@@ -38,6 +38,8 @@ MARKERS=(
   "协议跳转工具"
   "ComponentCatalogViewController"
   "--show-component-catalog"
+  "--show-annotation-editor"
+  "ScreenshotAnnotationDebugLaunch"
   "webbridgekit://command/<token>"
 )
 

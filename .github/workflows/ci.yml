@@ -166,6 +166,7 @@ jobs:
               -resultBundlePath "build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult" \
               -only-testing:DrelUITests/DrelSmokeTests \
               -only-testing:DrelUITests/SDKLabNavigationTests \
+              -only-testing:DrelUITests/ScreenshotAnnotationEditorTests \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
               CODE_SIGNING_ALLOWED=NO \
