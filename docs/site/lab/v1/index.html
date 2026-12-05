@@ -81,6 +81,7 @@
 
   document.getElementById('call').addEventListener('click', function () {
     if (!pending) return;
+    if (pending.kind === 'read') { readRuntime(); return; }
     var action = pending.action;
     var params;
     try { params = parseParams(pending.paramsJson); }
@@ -100,6 +101,14 @@
     });
   }
 
+  // `runtime` is a page global (window.DrelRuntime), not a bridge action, so
+  // its button reads the object and reports it the same way a call reports.
+  function readRuntime() {
+    var started = Date.now();
+    tap('request', 'runtime', {});
+    tap('response', 'runtime', window.DrelRuntime || {}, { durationMs: Date.now() - started });
+  }
+
   window.drelLab = {
     // For read-only calls such as getCapabilities; gesture-gated actions
     // answer "gesture required" here, exactly as they would for a page.
@@ -109,9 +118,9 @@
       run(action, params);
     },
     prepare: function (action, paramsJson, label) {
-      pending = { action: action, paramsJson: paramsJson };
+      pending = { action: action, paramsJson: paramsJson, kind: action === 'runtime' ? 'read' : 'call' };
       var button = document.getElementById('call');
-      button.textContent = '调用 ' + (label || action);
+      button.textContent = (pending.kind === 'read' ? '读取 ' : '调用 ') + (label || action);
       button.disabled = false;
     },
     setEnabled: function (enabled) {
