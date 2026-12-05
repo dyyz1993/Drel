@@ -156,14 +156,11 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
                 ThemeTokens.Color.error.setStroke()
                 path.stroke()
             case .text(let text, let point):
-                // Mark text is sized in image points and scales with the
-                // image (and is flattened at that size on export), so it
-                // must not follow the user's Dynamic Type setting.
                 let attributes: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 16 * scale, weight: .semibold), // swiftlint:disable:this prefer_dynamic_type
+                    .font: ScreenshotAnnotationMarkFont.font(scale: scale),
                     .foregroundColor: ThemeTokens.Color.error
                 ]
-                let size = (text as NSString).size(withAttributes: attributes)
+                let size = ScreenshotAnnotationMarkFont.size(of: text, scale: scale)
                 let box = CGRect(x: toScreen(point).x - 3 * scale, y: toScreen(point).y - 2 * scale,
                                  width: size.width + 6 * scale, height: size.height + 4 * scale)
                 ThemeTokens.Color.errorSoft.setFill()

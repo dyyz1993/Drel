@@ -135,8 +135,9 @@ enum ScreenshotAnnotationDebugLaunch {
             NotificationCenter.default.post(name: .init("ScreenshotAnnotationDebugResult"), object: name)
             NSLog("ScreenshotAnnotationDebug result=%@", name)
         }
+        // Only an identifier: making the container itself an accessibility
+        // element would hide every button inside it from UI automation.
         editor.view.accessibilityIdentifier = "annotation.editor"
-        editor.view.isAccessibilityElement = true
         root.present(editor, animated: false)
     }
 }
