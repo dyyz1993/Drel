@@ -53,6 +53,14 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- `captureScreenshot` answered 403 "Action is not enabled by the host policy"
+  on every call in builds 174 and 175 (build 176). The action was allowlisted
+  in the wrong place: the insert ran before the managed-actions branch
+  reassigned the allowlist, so it was overwritten at runtime. The string was
+  in the binary and every gate was green; a real device caught it. The insert
+  now sits after the assignment, and the action-policy gate asserts the
+  order. — Scope: `App` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-176.md](docs/release/1.5.9/verification-176.md)
 - The SDK Lab's call button could stay at "准备中…" after the online page
   had loaded: selecting an interface arms the page immediately, and when that
   ran before the page was ready the script was a no-op with nothing to
@@ -69,6 +77,8 @@ Each release line carries three pieces of evidence:
 
 ### Known issues
 
+- Builds 174 and 175 could not call `captureScreenshot` at all (see Fixed);
+  build 176 is the first build in which the action works.
 - The annotation editor has rectangle, mosaic and text marks, zoom and undo
   (build 175; 174 shipped without the mosaic tool); no arrow tool, crop, or
   moving a placed text mark.

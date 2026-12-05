@@ -54,9 +54,17 @@ rg -q 'drel\.action\.pickImage\.allowlisted' SuperApp/Sources/AppDelegate.swift 
 rg -q 'drel\.action\.pickVideo\.allowlisted' SuperApp/Sources/AppDelegate.swift || fail "video pick probe missing"
 rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_158_MEDIA_PICK' || fail "media pick policy flag missing"
 CAPTURE_HOST="SuperApp/Sources/Views/ScreenshotAnnotation/ScreenshotAnnotationPresenter.swift"
-rg -q -F '#if DREL_159_SCREEN_CAPTURE' "$CAPTURE_HOST" || fail "screenshot capture allowlist gate missing"
-rg -q -F 'nativeActionAllowlist?.insert("captureScreenshot")' "$CAPTURE_HOST" || fail "screenshot capture action missing"
+rg -q -F '#if DREL_159_SCREEN_CAPTURE' SuperApp/Sources/AppDelegate.swift || fail "screenshot capture allowlist gate missing"
+rg -q -F 'nativeActionAllowlist?.insert("captureScreenshot")' SuperApp/Sources/AppDelegate.swift || fail "screenshot capture action missing"
 rg -q -F 'WebCaptureHandler.annotationEditor = ' "$CAPTURE_HOST" || fail "screenshot annotation editor hook missing"
+# The managed-actions branch ASSIGNS the allowlist list; any insert that runs
+# before that assignment is overwritten at runtime (1.5.9 build 174 shipped
+# exactly that: the string was in the binary and every gate was green, yet the
+# action answered 403 "not enabled by the host policy"). Order is the contract.
+ASSIGN_LINE=$(grep -n -F 'WebBridgeHostCapabilityPolicy.nativeActionAllowlist = [' SuperApp/Sources/AppDelegate.swift | head -1 | cut -d: -f1)
+INSERT_LINE=$(grep -n -F 'nativeActionAllowlist?.insert("captureScreenshot")' SuperApp/Sources/AppDelegate.swift | head -1 | cut -d: -f1)
+[[ -n "$ASSIGN_LINE" && -n "$INSERT_LINE" && "$INSERT_LINE" -gt "$ASSIGN_LINE" ]] \
+    || fail "captureScreenshot must be allowlisted AFTER the list assignment (assign at $ASSIGN_LINE, insert at $INSERT_LINE)"
 rg -q -F 'DrelCaptureEditorPresenter.installAsCaptureEditor()' SuperApp/Sources/AppDelegate.swift || fail "screenshot editor is never installed"
 rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_159_SCREEN_CAPTURE' || fail "screenshot capture policy flag missing"
 rg -q 'allowedActions.contains\(action\)' "$FRAMEWORK/Sources/Core/WebJavaScriptBridge.swift" || fail "SDK does not enforce the host action allowlist"

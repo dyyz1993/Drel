@@ -101,17 +101,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         ]
         #if DREL_151_MICROPHONE || DREL_152_MICROPHONE
         WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.insert("audioLevel")
-        // Release-verification probe: the archive gate greps this literal to
-        // prove the audioLevel allowlist entry was compiled in. Inert unless
-        // the launch argument is passed.
-        if ProcessInfo.processInfo.arguments.contains("--wbk-audio-allowlist-probe") {
-            NSLog("drel.action.audioLevel.allowlisted")
-        }
+        // Release-verification probe (grepped by the archive gate); inert without the launch argument.
+        if ProcessInfo.processInfo.arguments.contains("--wbk-audio-allowlist-probe") { NSLog("drel.action.audioLevel.allowlisted") }
         #endif
-        // Native photo / video picking with on-device compression (Drel#44, Drel#45). Off in every release train before 1.5.8; a build opts in by setting the flag.
         #if DREL_158_MEDIA_PICK
         WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.formUnion(["pickImage", "pickVideo"])
         if ProcessInfo.processInfo.arguments.contains("--wbk-media-allowlist-probe") { NSLog("drel.action.pickImage.allowlisted"); NSLog("drel.action.pickVideo.allowlisted") }
+        #endif
+        #if DREL_159_SCREEN_CAPTURE
+        WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.insert("captureScreenshot")
         #endif
         WebBrowserManager.shared.webGrantsPresenter = nil
         #else

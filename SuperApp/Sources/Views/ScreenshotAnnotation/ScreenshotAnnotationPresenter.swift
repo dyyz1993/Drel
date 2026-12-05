@@ -30,11 +30,9 @@ enum DrelCaptureEditorPresenter {
     /// configuration (the SDK Lab exercises it in Debug too). Whether a page
     /// may call `captureScreenshot` at all is decided by the release allowlist.
     static func installAsCaptureEditor() {
-        #if DREL_159_SCREEN_CAPTURE
-        // Release trains that opt in expose the action; the editor itself is
-        // host UI and is installed in every configuration.
-        WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.insert("captureScreenshot")
-        #endif
+        // Only the editor here. The action itself is allowlisted in
+        // AppDelegate, *after* the managed-actions branch assigns the list —
+        // an insert here ran before that assignment and was overwritten.
         WebCaptureHandler.annotationEditor = { image, finish in
             guard let presenter = topViewController() else { finish(nil); return }
             let editor = ScreenshotAnnotationViewController(image: image, onFinish: finish)
