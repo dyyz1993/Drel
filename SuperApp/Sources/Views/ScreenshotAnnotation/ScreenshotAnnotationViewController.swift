@@ -110,7 +110,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
 enum ScreenshotAnnotationDebugLaunch {
     static let argument = "--show-annotation-editor"
 
-    static func presentIfRequested(on root: UIViewController?) {
+    static func presentIfRequested() {
         guard ProcessInfo.processInfo.arguments.contains(argument) else { return }
         // The scene's window is not attached yet during didFinishLaunching;
         // present once the app is active, like the other UI-test entry points.
