@@ -1,5 +1,3 @@
-import CoreImage
-import CoreImage.CIFilterBuiltins
 import UIKit
 
 /// Real pixelation of a region of the screenshot: the pixels under the mark
@@ -47,34 +45,45 @@ enum ScreenshotAnnotationMosaic {
                                width: max(1, (rect.maxX * pixelRatio).rounded(.up) - (rect.minX * pixelRatio).rounded(.down)),
                                height: max(1, (rect.maxY * pixelRatio).rounded(.up) - (rect.minY * pixelRatio).rounded(.down)))
         let block = max(1, blockSide(forImageSize: image.size) * pixelRatio)
-        // Crop with one block of margin on every side so the blur at the
-        // mark's edges averages real neighbouring pixels rather than the
-        // clamped edge pixel; the margin is cropped away again at the end.
+        // Crop with one block of margin on every side so the downscale at the
+        // mark's edges averages real neighbouring pixels rather than a clamped
+        // edge pixel; the margin is cropped away again at the end.
         let margin = block
         let grown = pixelRect.insetBy(dx: -margin, dy: -margin).intersection(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         guard let cropped = cgImage.cropping(to: grown) else { return nil }
         // Pixelation alone is not a redaction: `CIPixellate` keeps each
         // block's *centre* pixel, so a 6 px block over 2 px text still shows
-        // the text as crisp black-and-white blocks. Average the block first
-        // (a box blur of one block side) and only then enlarge it, so what
-        // survives is one flat tone per block and nothing of the original.
-        let ci = CIImage(cgImage: cropped)
-        let blur = CIFilter.boxBlur()
-        blur.inputImage = ci.clampedToExtent()
-        blur.radius = Float(block)
-        guard let softened = blur.outputImage else { return cropped }
-        let pixellate = CIFilter.pixellate()
-        pixellate.inputImage = softened.cropped(to: ci.extent)
-        pixellate.scale = Float(block)
-        // Blocks line up with the mark's own origin, not the margin, so the
-        // pattern does not shift with where on the screen the user dragged.
+        // the text as crisp black-and-white blocks. Downsample instead — a
+        // lanczos shrink of 1/block averages every pixel in the block — and
+        // scale back up with nearest-neighbour, which gives hard blocks of
+        // that averaged tone and nothing of the original.
         let originX = pixelRect.minX - grown.minX, originY = pixelRect.minY - grown.minY
-        pixellate.center = CGPoint(x: originX.truncatingRemainder(dividingBy: block) + block / 2,
-                                   y: originY.truncatingRemainder(dividingBy: block) + block / 2)
-        guard let output = pixellate.outputImage else { return cropped }
-        let inner = CGRect(x: originX, y: originY, width: pixelRect.width, height: pixelRect.height)
-        let context = CIContext(options: [.useSoftwareRenderer: false])
-        guard let result = context.createCGImage(output, from: inner) else { return cropped }
-        return result
+        // Align the small grid with the mark's origin so the block pattern
+        // does not shift with where the drag started: shift by the remainder.
+        let grid = CGRect(x: originX, y: originY, width: pixelRect.width, height: pixelRect.height)
+            .integral.insetBy(dx: -(originX.truncatingRemainder(dividingBy: block)),
+                              dy: -(originY.truncatingRemainder(dividingBy: block)))
+        // Downsample: draw the grid into a bitmap one block per pixel. The
+        // graphics context's high-quality interpolation averages every source
+        // pixel that falls in a block, so no source pixel survives as itself.
+        let smallSide = CGSize(width: max(1, (grid.width / block).rounded()),
+                               height: max(1, (grid.height / block).rounded()))
+        guard let smallContext = CGContext(data: nil, width: Int(smallSide.width), height: Int(smallSide.height),
+                                           bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gridTile = cropped.cropping(to: grid) else { return cropped }
+        smallContext.interpolationQuality = .high
+        smallContext.draw(gridTile, in: CGRect(origin: .zero, size: smallSide))
+        guard let averaged = smallContext.makeImage() else { return cropped }
+        // Upscale with nearest-neighbour: hard blocks of the averaged tone.
+        guard let bigContext = CGContext(data: nil, width: Int(grid.width), height: Int(grid.height),
+                                         bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return cropped }
+        bigContext.interpolationQuality = .none
+        bigContext.draw(averaged, in: CGRect(origin: .zero, size: grid.size))
+        guard let tiled = bigContext.makeImage() else { return cropped }
+        // Crop the aligned grid back to the mark's own pixel rect.
+        let inner = CGRect(x: originX - grid.minX, y: originY - grid.minY, width: pixelRect.width, height: pixelRect.height)
+        return tiled.cropping(to: inner) ?? tiled
     }
 }

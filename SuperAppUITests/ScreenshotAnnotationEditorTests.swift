@@ -51,6 +51,27 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         XCTAssertFalse(app.buttons["annotation.undo"].isEnabled, "undo removes the mark and disables itself")
     }
 
+    func testDraggingWithTheMosaicToolAddsAMarkThatUndoRemoves() {
+        waitForEditor()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5), "the canvas must be on screen")
+        app.buttons["annotation.tool.mosaic"].tap()
+        XCTAssertTrue(app.buttons["annotation.tool.mosaic"].isSelected, "the mosaic tool becomes the selected tool")
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.6))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(app.buttons["annotation.undo"].isEnabled, "undo becomes enabled after a mosaic mark")
+        app.buttons["annotation.undo"].tap()
+        XCTAssertFalse(app.buttons["annotation.undo"].isEnabled, "undo removes the mosaic mark and disables itself")
+        // Draw again and send: the mosaic must flatten into the export, and
+        // the editor must still dismiss.
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(app.buttons["annotation.undo"].isEnabled)
+        app.buttons["annotation.send"].tap()
+        let result = waitForResult(prefix: "sent ")
+        XCTAssertTrue(result.contains("x"), "the result carries the image size: \(result)")
+        XCTAssertFalse(app.buttons["annotation.send"].exists, "the editor dismisses after sending a mosaic")
+    }
+
     func testSendWithoutMarksReturnsAnImageOfTheScreenshotSize() {
         waitForEditor()
         app.buttons["annotation.send"].tap()
