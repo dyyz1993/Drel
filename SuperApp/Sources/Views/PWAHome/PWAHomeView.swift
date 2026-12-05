@@ -398,59 +398,27 @@ struct PWAHomeView: View {
                     .accessibilityIdentifier("pwaHome.manageApps")
             }
 
-            VStack(spacing: ThemeTokens.Spacing.md) {
-                if let onOpenSDKLab {
-                    sdkLabEntry(action: onOpenSDKLab)
-                }
-                if viewModel.apps.isEmpty {
-                    PWAHomeAppsEmptyStateView(
-                        appState: viewModel.appState,
-                        gatewayFailure: viewModel.lastGatewayFailure,
-                        onManageApps: onManageApps,
-                        onRetryApps: onRetryApps,
-                        onOpenAppDiagnostics: onOpenAppDiagnostics,
-                        onAddAppFromPush: onAddAppFromPush,
-                        onEnterAppAddress: onEnterAppAddress
-                    )
-                } else {
-                    installedApps
-                }
+            if viewModel.apps.isEmpty {
+                PWAHomeAppsEmptyStateView(
+                    appState: viewModel.appState,
+                    gatewayFailure: viewModel.lastGatewayFailure,
+                    onManageApps: onManageApps,
+                    onRetryApps: onRetryApps,
+                    onOpenAppDiagnostics: onOpenAppDiagnostics,
+                    onAddAppFromPush: onAddAppFromPush,
+                    onEnterAppAddress: onEnterAppAddress
+                )
+            } else {
+                installedApps
             }
-        }
-    }
 
-    /// The SDK lab is a built-in app: same shelf position and tile shape as
-    /// the user's installed apps.
-    private func sdkLabEntry(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: ThemeTokens.Spacing.md) {
-                Image(uiImage: LucideIcon.terminal.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
-                    .renderingMode(.template)
-                    .foregroundColor(Color.appPrimary)
-                    .frame(width: 44, height: 44)
-                    .background(Color(ThemeTokens.Color.primarySoft), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
-                VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
-                    Text("SDK 体验室")
-                        .font(Font.app(ThemeTokens.Typography.rowTitle))
-                        .foregroundColor(Color.appText)
-                    Text("查接口与版本，直接试设备能力")
-                        .font(Font.app(ThemeTokens.Typography.metadata))
-                        .foregroundColor(Color.appTextSecondary)
-                }
-                Spacer(minLength: ThemeTokens.Spacing.sm)
-                Image(uiImage: LucideIcon.chevronRight.templateImage(pointSize: ThemeTokens.Icons.Sizes.chevron) ?? UIImage())
-                    .renderingMode(.template)
-                    .foregroundColor(Color.appTextTertiary)
+            // The lab is a built-in, so it stays on the apps shelf — under
+            // the user's own apps, as the entrance to everything the SDK can
+            // do on this device.
+            if let onOpenSDKLab {
+                PWAHomeSDKLabCard(action: onOpenSDKLab)
             }
-            .padding(ThemeTokens.Spacing.md)
-            .background(Color.appCardBackground, in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.card))
-            .overlay(
-                RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.card)
-                    .stroke(Color.appSeparator, lineWidth: 1)
-            )
         }
-        .buttonStyle(PressScaleButtonStyle())
-        .accessibilityIdentifier("pwaHome.sdkLab")
     }
 
     private var installedApps: some View {
