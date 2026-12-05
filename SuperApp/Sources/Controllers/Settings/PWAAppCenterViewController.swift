@@ -18,7 +18,7 @@ final class PWAAppCenterViewController: UIViewController {
     let offlinePackageLocator = HTMLAppOfflinePackageLocator()
     private let offlinePackageInstaller = HTMLAppOfflinePackageInstaller()
     private let presentationMetadataStore = HTMLAppPresentationMetadataStore()
-    private let receivedAppStore = HTMLAppPushActivationStore()
+    let receivedAppStore = HTMLAppPushActivationStore()
     private var preservedPermissionFixture: HTMLAppManifest?
     #if DEBUG
     private var preservedVOTFixtures: [HTMLAppManifest] = []
@@ -78,7 +78,7 @@ final class PWAAppCenterViewController: UIViewController {
         #endif
     }
 
-    @objc private func refreshAppsAfterPushActivation() {
+    @objc func refreshAppsAfterPushActivation() {
         refreshVisibleApps()
         updateHomeApps()
     }
@@ -595,11 +595,7 @@ final class PWAAppCenterViewController: UIViewController {
             self?.showGatewayManagement()
         })
         #endif
-        if receivedAppStore.contains(manifest.appID) {
-            alert.addAction(UIAlertAction(title: "从首页移除", style: .destructive) { [weak self] _ in
-                self?.confirmHomeScreenRemoval(for: manifest)
-            })
-        }
+        addHomeScreenRemovalAction(to: alert, for: manifest)
         alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
         // 仅 iPad（regular 宽度）需要 popover 锚点；iPhone 上无条件配置会把
         // actionSheet 变成居中窄浮卡（宽度异常、遮挡宫格）——用户实测报告。
@@ -609,33 +605,6 @@ final class PWAAppCenterViewController: UIViewController {
             popover.sourceRect = view.bounds
         }
         present(alert, animated: true)
-    }
-
-    /// Every app that was ever activated used to stay on the home grid for
-    /// good: the store had `deactivate` but nothing called it. This is the
-    /// way back for a tile a page added by mistake.
-    private func confirmHomeScreenRemoval(for manifest: HTMLAppManifest) {
-        let alert = UIAlertController(
-            title: "从首页移除“\(manifest.name)”？",
-            message: "之后可在应用中心重新添加到首页。",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "移除", style: .destructive) { [weak self] _ in
-            self?.removeFromHomeScreen(manifest)
-        })
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        present(alert, animated: true)
-    }
-
-    private func removeFromHomeScreen(_ manifest: HTMLAppManifest) {
-        receivedAppStore.deactivate(manifest.appID)
-        NotificationCenter.default.post(name: .htmlAppHomeScreenDidChange, object: manifest.appID)
-        refreshAppsAfterPushActivation()
-        HUDService.shared.showSuccess(withStatus: "已从首页移除")
-    }
-
-    private func showPhoneHomeScreenGuide(for manifest: HTMLAppManifest) {
-        PhoneHomeScreenGuidePresenter.present(from: self, manifest: manifest)
     }
 
     private func launch(_ manifest: HTMLAppManifest) {
