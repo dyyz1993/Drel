@@ -272,11 +272,14 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertGreaterThan(Double(changed) / Double(total), 0.9, "the mosaic must replace nearly every source pixel in its region")
     }
 
-    func testMosaicOnABlackAndWhiteSplitKeepsNeitherTone() throws {
-        // Two large flat areas meeting inside the mark. Averaging folds the
-        // boundary into grey; a bare pixelation would keep black blocks on
-        // one side and white blocks on the other wherever the block centre
-        // falls. Either way the export must contain neither pure tone.
+    func testMosaicFoldsABlackAndWhiteBoundaryIntoGrey() throws {
+        // Two large flat areas meeting at x = 40 under the mark. A mosaic
+        // does not repaint a flat area (black far from the edge stays black),
+        // but it makes the *boundary* unreadable: the block that straddles the
+        // edge averages to grey, and the two tones on either side of it are no
+        // longer the source's pure black and white side by side. A bare
+        // pixelation keeps black blocks and white blocks right up to the
+        // edge, so it fails this.
         let size = CGSize(width: 80, height: 80)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -289,10 +292,23 @@ final class ScreenshotAnnotationTests: XCTestCase {
         var document = ScreenshotAnnotationDocument()
         document.append(.mosaic(CGRect(x: 10, y: 10, width: 60, height: 60)))
         let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
-        let survivors = purePixelLocations(rendered, in: CGRect(x: 10, y: 10, width: 60, height: 60))
-        XCTAssertTrue(survivors.isEmpty, "the black/white boundary under a mosaic must become grey; pure pixels left: \(survivors.count)")
-        XCTAssertEqual(distinctColors(rendered, in: CGRect(x: 72, y: 72, width: 6, height: 6)), 1, "outside the mark the source is untouched")
+
+        // The block grid is aligned to the mark's origin (x = 10), block 6:
+        // 36…42 is the block that straddles the edge at 40.
+        let straddling = pixel(rendered, x: 38, y: 40)
+        XCTAssertGreaterThan(straddling[0], 8, "the block over the boundary is no longer source black")
+        XCTAssertLessThan(straddling[0], 247, "the block over the boundary is no longer source white")
+        // The two blocks either side of the edge carry the averaged tone of
+        // their side, not a hairline of the original: read across the edge.
+        let across = (36...47).map { pixel(rendered, x: $0, y: 40)[0] }
+        XCTAssertFalse(across.contains(0) && across.contains(255),
+                       "pure source black and white must not sit next to each other across the edge, got \(across)")
+        // Far from the edge a flat area keeps its tone: a mosaic is not a repaint.
+        XCTAssertEqual(pixel(rendered, x: 14, y: 14), [0, 0, 0])
+        XCTAssertEqual(pixel(rendered, x: 66, y: 66), [255, 255, 255])
+        // Outside the mark the source is untouched.
         XCTAssertEqual(pixel(rendered, x: 75, y: 75), [255, 255, 255])
+        XCTAssertEqual(pixel(rendered, x: 4, y: 4), [0, 0, 0])
     }
 
     func testMosaicCoversEveryPixelTheMarkTouchesEvenOffThePixelGrid() throws {
