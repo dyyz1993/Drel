@@ -36,12 +36,15 @@ final class ScreenshotAnnotationToolbar: UIView {
         sendButton.layer.cornerRadius = ThemeTokens.CornerRadius.md
         sendButton.backgroundColor = ThemeTokens.Color.primary
         sendButton.accessibilityIdentifier = "annotation.send"
+        // The bar sits at the bottom: its content stacks above the home
+        // indicator, and the bar's own height is derived from that. The
+        // controller pins the bar to the bottom edge, so the safe area is
+        // applied exactly once, here.
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ThemeTokens.Spacing.screenHorizontal),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ThemeTokens.Spacing.screenHorizontal),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: ThemeTokens.Spacing.sm),
-            stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: -ThemeTokens.Spacing.sm).withPriority(.defaultLow),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -ThemeTokens.Spacing.xs),
+            stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -ThemeTokens.Spacing.sm),
             stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         ])
         cancelButton.addTarget(self, action: #selector(cancel), for: .touchUpInside)
@@ -118,11 +121,4 @@ private func spacer() -> UIView {
     let view = UIView()
     view.setContentHuggingPriority(.defaultLow, for: .horizontal)
     return view
-}
-
-private extension NSLayoutConstraint {
-    func withPriority(_ priority: UILayoutPriority) -> NSLayoutConstraint {
-        self.priority = priority
-        return self
-    }
 }

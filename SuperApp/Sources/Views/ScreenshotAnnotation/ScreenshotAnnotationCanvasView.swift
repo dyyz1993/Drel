@@ -19,7 +19,12 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         case text
     }
 
-    var tool: Tool = .rect
+    var tool: Tool = .rect {
+        // With the rect tool a one-finger drag draws, so the scroll view's
+        // pan is off (the text tool does not drag, so panning is fine there).
+        // Pinch-to-zoom is a separate recognizer and stays available.
+        didSet { scrollView.panGestureRecognizer.isEnabled = tool != .rect }
+    }
     /// The user tapped a spot with the text tool; the canvas expects
     /// `commitText(_:)` or `cancelText()` next.
     var onTextRequested: ((CGPoint) -> Void)?
@@ -34,14 +39,19 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     private var fittedScale: CGFloat = 1
 
+
     init(image: UIImage) {
         imageView.image = image
         imageView.contentMode = .scaleToFill
+        // Touches land on the image view (it fills the content), so the
+        // drawing recognizers are attached there and win over the scroll.
+        imageView.isUserInteractionEnabled = true
         super.init(frame: .zero)
         backgroundColor = ThemeTokens.Color.backgroundSecondary
         scrollView.delegate = self
+        // One accessibility entry point for automation: the scroll view. The
+        // canvas around it stays a plain container so its children show up.
         scrollView.accessibilityIdentifier = "annotation.canvas"
-        scrollView.isAccessibilityElement = false
         scrollView.minimumZoomScale = 1
         scrollView.maximumZoomScale = 5
         scrollView.showsVerticalScrollIndicator = false
@@ -49,14 +59,18 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         scrollView.bouncesZoom = true
         addSubview(scrollView)
         scrollView.addSubview(imageView)
+        // The scroll view's own pan pans only with two fingers; a one-finger
+        // drag belongs to the rect tool below. Pinch-to-zoom is the scroll
+        // view's separate recognizer and stays available either way.
+        scrollView.panGestureRecognizer.isEnabled = false
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.maximumNumberOfTouches = 1
-        // One finger draws only with the rect tool; with two fingers the
-        // scroll view pans/zooms as usual.
         pan.delegate = self
-        addGestureRecognizer(pan)
+        // Attached to the scroll view so the touch actually lands on it; the
+        // delegate makes it win over the scroll view's own pan.
+        imageView.addGestureRecognizer(pan)
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
-        addGestureRecognizer(tap)
+        imageView.addGestureRecognizer(tap)
     }
 
     @available(*, unavailable)
@@ -218,15 +232,24 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 }
 
 extension ScreenshotAnnotationCanvasView: UIGestureRecognizerDelegate {
-    /// A one-finger pan draws only with the rect tool and only when it starts
-    /// on the image; two fingers always go to the scroll view.
+    /// The drawing pan wins over the scroll view's pan, so a one-finger drag
+    /// with the rect tool draws instead of scrolling.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
+    }
+
+
+
+    /// Two fingers always go to the scroll view; a one-finger pan draws only
+    /// with the rect tool.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard gestureRecognizer is UIPanGestureRecognizer else { return true }
-        return tool == .rect
+        let answer = gestureRecognizer is UIPanGestureRecognizer ? tool == .rect : tool == .text
+        return answer
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        true
+        otherGestureRecognizer is UIPinchGestureRecognizer
     }
 }
