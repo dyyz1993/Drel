@@ -55,6 +55,7 @@ extension SDKLabCatalog {
                             parameter("format", .enumeration(["jpeg", "png", "heic", "webp"]), default: "jpeg", description: "输出格式")
                         ], returns: "data.files[]：临时 URL、尺寸、大小和过期时间",
                         usage: call("pickImage", "{ source: 'library', maxCount: 1, maxDimension: 1920, format: 'jpeg' }"),
+        demo: "pickImage",
                         outputParameters: [
                             .init(name: "files", type: "array", required: true, defaultValue: nil, description: "图片文件列表", options: nil),
                             .init(name: "taskId", type: "string", required: true, defaultValue: nil, description: "本次任务标识", options: nil)
@@ -69,6 +70,7 @@ extension SDKLabCatalog {
                             parameter("format", .enumeration(["mp4"]), default: "mp4", description: "输出格式")
                         ], returns: "data.files[]：临时 URL、时长、宽高、帧率和过期时间",
                         usage: call("pickVideo", "{ preset: '1080p', maxFPS: 30 }"),
+        demo: "pickVideo",
                         outputParameters: [
                             .init(name: "files", type: "array", required: true, defaultValue: nil, description: "视频文件列表", options: nil),
                             .init(name: "taskId", type: "string", required: true, defaultValue: nil, description: "本次任务标识", options: nil)
