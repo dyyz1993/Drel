@@ -64,12 +64,12 @@ extension SDKLabCatalog {
                         summary: "从相册选 1 条视频，在本机导出压缩为 MP4。",
                         version: "Media Pick v1", hostSupport: "Drel 1.5.8 起",
                         support: mediaPickSupport, parameters: [
-                            parameter("preset", .enumeration(["highest", "1080p", "720p"]), default: "1080p", description: "导出预设"),
+                            parameter("preset", .enumeration(["highest", "p1080", "p720"]), default: "p1080", description: "导出预设"),
                             parameter("maxFPS", .integer, description: "帧率上限"),
                             parameter("trimDuration", .integer, description: "保留时长（秒）"),
                             parameter("format", .enumeration(["mp4"]), default: "mp4", description: "输出格式")
                         ], returns: "data.files[]：临时 URL、时长、宽高、帧率和过期时间",
-                        usage: call("pickVideo", "{ preset: '1080p', maxFPS: 30 }"),
+                        usage: call("pickVideo", "{ preset: 'p1080', maxFPS: 30 }"),
         demo: "pickVideo",
                         outputParameters: [
                             .init(name: "files", type: "array", required: true, defaultValue: nil, description: "视频文件列表", options: nil),
