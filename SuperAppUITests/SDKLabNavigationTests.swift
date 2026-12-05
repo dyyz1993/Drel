@@ -39,7 +39,7 @@ final class SDKLabNavigationTests: XCTestCase {
         // so reaching an armed call button proves the online page loaded and
         // was allowed by the navigation policy.
         let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 20), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
         // The sheet a selection used to present appears one beat after the push.
         XCTAssertFalse(
             app.sheets.firstMatch.waitForExistence(timeout: 1),
@@ -76,7 +76,7 @@ final class SDKLabNavigationTests: XCTestCase {
         row.tap()
 
         let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 20), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
         call.tap()
 
         let panel = app.buttons["pwa.permission.cancel"]
@@ -103,7 +103,7 @@ final class SDKLabNavigationTests: XCTestCase {
         row.tap()
 
         let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 20), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
         call.tap()
 
         // Screenshots are a grant-based capability: the branded consent panel
@@ -113,20 +113,26 @@ final class SDKLabNavigationTests: XCTestCase {
         allow.tap()
 
         // Allowing runs the snapshot and hands it to the host annotation editor.
-        let editor = app.otherElements["annotation.editor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 10), "the annotation editor must open on the captured image")
-        XCTAssertTrue(app.buttons["annotation.send"].exists)
+        // The container is not itself an accessibility element (that would hide
+        // its buttons), so wait for the editor's own controls.
+        let send = app.buttons["annotation.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "the annotation editor must open on the captured image")
+        XCTAssertTrue(app.buttons["annotation.tool.rect"].exists)
+        XCTAssertTrue(app.buttons["annotation.tool.text"].exists)
 
         // Send without marking: the fast path the user asked for.
-        app.buttons["annotation.send"].tap()
+        send.tap()
 
         let status = app.staticTexts["sdkLab.deviceStatus"]
         let returned = NSPredicate(format: "label == %@", "Drel 已返回")
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: returned, object: status)], timeout: 20), .completed,
                        "sending from the editor must deliver the encoded image back to the page, status was: \(status.label)")
+        // The response label is truncated by the accessibility tree, so assert
+        // on the parts that describe the capture rather than the blob URL.
         let response = app.staticTexts["sdkLab.response"].firstMatch
         let text = response.exists ? response.label : ""
-        XCTAssertTrue(text.contains("wbk-blob://"), "the page must receive a blob URL, got: \(text.prefix(160))")
-        XCTAssertTrue(text.contains("image/webp"), "the default format is WebP, got: \(text.prefix(160))")
+        XCTAssertTrue(text.contains("\"format\":\"webp\""), "the default format is WebP, got: \(text.prefix(200))")
+        XCTAssertTrue(text.contains("\"lossless\":true"), "quality 1 with WebP must be lossless, got: \(text.prefix(200))")
+        XCTAssertTrue(text.contains("\"height\":"), "the page must receive the image dimensions, got: \(text.prefix(200))")
     }
 }

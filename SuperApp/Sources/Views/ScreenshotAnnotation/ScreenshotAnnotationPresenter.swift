@@ -24,7 +24,6 @@ enum DrelCaptureEditorPresenter {
         }
         return viewController
     }
-}
 
     /// Installs the editor as the host's `captureScreenshot` annotation step.
     /// This is host UI, not a capability, so it is installed in every

@@ -109,8 +109,8 @@ struct SDKLabInterface: Identifiable, Equatable {
     static func typedValue(_ raw: String, type: String) -> Any {
         switch type {
         case "boolean": return raw == "true" || raw == "1"
-        case "integer": return Int(raw) ?? raw
-        case "number": return Double(raw) ?? raw
+        case "integer": return Int(raw) ?? 0
+        case "number": return Double(raw) ?? 0
         default: return raw
         }
     }
@@ -355,7 +355,7 @@ enum SDKLabCatalog {
                       support: .unknown, parameters: [
                           parameter("requestId", .string, required: true, description: "审批请求标识"),
                           parameter("actionId", .string, required: true, description: "用户选中的操作"),
-                          parameter("expectedRevision", .integer, required: true, description: "防止旧页面覆盖新状态"),
+                          parameter("expectedRevision", .integer, required: true, default: "1", description: "防止旧页面覆盖新状态"),
                           parameter("values", .string, default: "{}", description: "操作附带的值")
                       ], returns: "更新后的审批状态，或 HTTP 错误",
                       usage: """

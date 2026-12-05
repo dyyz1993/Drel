@@ -76,6 +76,12 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     private var gestureInterceptor: WebGestureInterceptor?
     private var loadTimer: Timer?
     private var finishedLoading = false
+    /// The call the page should be armed with. Kept here because `prepare`
+    /// can run before the page has loaded: `window.drelLab` does not exist
+    /// yet, so the script is a no-op and the call has to be replayed on
+    /// `ready`.
+    private var pendingCall: (action: String, parametersJSON: String, label: String)?
+    private var pendingEnabled: Bool?
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -134,13 +140,28 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     }
 
     /// Arms the page button with the next call; the user still has to tap it.
+    /// Safe to call at any time: before the page is ready the call is kept
+    /// and replayed when the page reports `ready`.
     func prepare(action: String, parametersJSON: String, label: String) {
+        pendingCall = (action, parametersJSON, label)
         let script = "window.drelLab && window.drelLab.prepare(\(Self.jsString(action)), \(Self.jsString(parametersJSON)), \(Self.jsString(label)))"
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
     func setEnabled(_ enabled: Bool) {
+        pendingEnabled = enabled
         webView.evaluateJavaScript("window.drelLab && window.drelLab.setEnabled(\(enabled))", completionHandler: nil)
+    }
+
+    /// Re-arms the page after a (re)load with whatever the view model asked
+    /// for last, so a `prepare` that raced the page load is not lost.
+    private func replayPendingCall() {
+        guard let call = pendingCall else { return }
+        let script = "window.drelLab && window.drelLab.prepare(\(Self.jsString(call.action)), \(Self.jsString(call.parametersJSON)), \(Self.jsString(call.label)))"
+        webView.evaluateJavaScript(script, completionHandler: nil)
+        if let enabled = pendingEnabled {
+            webView.evaluateJavaScript("window.drelLab && window.drelLab.setEnabled(\(enabled))", completionHandler: nil)
+        }
     }
 
     private static func labError(_ message: String) -> SDKLabTapEvent {
@@ -171,6 +192,7 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             isReady = true
             loadState = .ready
             pageVersion = body["pageVersion"] as? String
+            replayPendingCall()
         }
         onEvent?(event)
     }
