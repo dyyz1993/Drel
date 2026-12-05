@@ -218,7 +218,8 @@ final class SDKLabVerdictTests: XCTestCase {
         let withoutButton = interfaces.filter { $0.demo == nil && $0.howItIsTriggered == nil }
         XCTAssertEqual(withoutButton.map(\.id), [], "these entries have neither a demo button nor an explanation")
         let explained = interfaces.filter { $0.demo == nil && $0.howItIsTriggered != nil }.map(\.id).sorted()
-        XCTAssertEqual(explained, ["offline", "push", "route"], "exactly the server/host-initiated interfaces go without a button")
+        XCTAssertEqual(explained, ["app-link", "approval-response", "approval-status", "bark-push", "offline", "open-web-preview", "push", "route"],
+                       "exactly the server/host-initiated or multi-step interfaces go without a button")
     }
 
     func testEveryInterfaceContractIncludesInputOutputAndError() throws {
