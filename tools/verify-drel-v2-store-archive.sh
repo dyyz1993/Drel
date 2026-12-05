@@ -71,10 +71,17 @@ fi
 # From build 174 the release surface includes screenshot capture with the
 # host annotation editor, and the WebP encoder must actually be linked.
 if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]] && [[ "$EXPECTED_BUILD" -ge 174 ]]; then
-    strings -a "$APP_PATH/Drel" | grep -F -- 'captureScreenshot' >/dev/null \
+    # `strings` is written to a file first: with `set -o pipefail` a `grep -q`
+    # that exits early turns the writer's SIGPIPE (141) into a false failure.
+    STRINGS_TMP="$(mktemp)"
+    strings -a "$APP_PATH/Drel" > "$STRINGS_TMP"
+    grep -F -- 'captureScreenshot' "$STRINGS_TMP" >/dev/null \
         || fail "captureScreenshot is not compiled in: DREL_159_SCREEN_CAPTURE is not enabled"
-    strings -a "$APP_PATH/Drel" | grep -q -E 'WebPEncode|VP8_ENC_ERROR' \
+    # libwebp's lossless encoder asserts travel with the linked code; the
+    # exported symbol names themselves are stripped in the archive.
+    grep -q -E 'VP8L(AddVector|BackwardRefs)|VP8_ENC_' "$STRINGS_TMP" \
         || fail "libwebp encoder is not linked: captureScreenshot cannot produce WebP"
+    rm -f "$STRINGS_TMP"
 fi
 DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$APP_PATH" \
     || fail "shipped binary needs a purpose string that the Store build strips"
