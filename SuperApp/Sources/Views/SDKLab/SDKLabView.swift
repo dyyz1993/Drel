@@ -10,6 +10,7 @@ struct SDKLabView: View {
     @State private var shareItem: SDKLabShareItem?
     @State private var feedbackMessage = ""
     @State private var path: [SDKLabRoute] = []
+    var onClose: (() -> Void)?
 
     private enum SDKLabRoute {
         case directory
@@ -39,7 +40,17 @@ struct SDKLabView: View {
                         Button {
                             path.removeLast()
                         } label: {
-                            Label("返回", systemImage: "chevron.left")
+                            HStack(spacing: ThemeTokens.Spacing.xs) {
+                                Image(systemName: "chevron.left")
+                                Text("返回")
+                            }
+                        }
+                    } else if let onClose {
+                        Button(action: onClose) {
+                            HStack(spacing: ThemeTokens.Spacing.xs) {
+                                Image(systemName: "chevron.left")
+                                Text("首页")
+                            }
                         }
                     }
                 }
@@ -58,12 +69,6 @@ struct SDKLabView: View {
         .onAppear { viewModel.refreshCapabilities() }
         .sheet(item: $shareItem) { item in
             ActivityShareSheet(items: [item.url])
-        }
-        .sheet(item: Binding(
-            get: { viewModel.selected },
-            set: { if $0 == nil { viewModel.selected = nil } }
-        )) { interface in
-            SDKLabExampleSheet(interface: interface)
         }
     }
 }
@@ -284,6 +289,11 @@ private struct SDKLabInterfaceView: View {
             SDKLabCallButton(host: viewModel.host)
                 .frame(height: 44)
                 .accessibilityIdentifier("sdkLab.call")
+                .overlay {
+                    if viewModel.host.loadState != .ready {
+                        SDKLabLoadStateView(state: viewModel.host.loadState, retry: viewModel.host.load)
+                    }
+                }
             HStack(spacing: ThemeTokens.Spacing.xs) {
                 if viewModel.deviceBusy { ProgressView() }
                 Text(viewModel.deviceStatus)
@@ -361,7 +371,7 @@ private struct SDKLabInterfaceView: View {
                     Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
                     HStack(spacing: ThemeTokens.Spacing.sm) {
                         Button {
-                            openExampleApp(app)
+                            SDKLabExampleAppOpener.open(app)
                         } label: {
                             Label("原生半屏打开", systemImage: "rectangle.bottomhalf.inset.filled")
                                 .font(.caption)
@@ -376,40 +386,6 @@ private struct SDKLabInterfaceView: View {
                 .padding(.vertical, ThemeTokens.Spacing.xs)
             }
         }
-    }
-
-    private func openExampleApp(_ app: SDKLabExampleApp) {
-        guard let url = app.previewURL(),
-              let presenter = Self.topViewController() else { return }
-        let params = WebBrowserParams(
-            displayMode: .modal,
-            modalSize: .half,
-            customTitle: app.name,
-            useManifestLoader: false
-        )
-        WebBrowserManager.shared.openBrowser(url: url, params: params, from: presenter)
-    }
-
-    private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }
-        guard let scene = scenes.first,
-              let root = scene.keyWindow?.rootViewController else { return nil }
-        return Self.topViewController(from: root)
-    }
-
-    private static func topViewController(from viewController: UIViewController) -> UIViewController {
-        if let presented = viewController.presentedViewController {
-            return topViewController(from: presented)
-        }
-        if let navigation = viewController as? UINavigationController {
-            return navigation.visibleViewController.map { topViewController(from: $0) } ?? navigation
-        }
-        if let tab = viewController as? UITabBarController {
-            return tab.selectedViewController.map { topViewController(from: $0) } ?? tab
-        }
-        return viewController
     }
 
     private func payload(title: String, text: String, identifier: String) -> some View {
@@ -605,7 +581,7 @@ private struct SDKLabExamplesView: View {
                     Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle))
                     Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
                     Button {
-                        openExampleApp(app)
+                        SDKLabExampleAppOpener.open(app)
                     } label: {
                         Label("原生半屏打开", systemImage: "rectangle.bottomhalf.inset.filled")
                             .font(.caption)
@@ -620,48 +596,6 @@ private struct SDKLabExamplesView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("示例应用")
-    }
-
-    private func openExampleApp(_ app: SDKLabExampleApp) {
-        guard let url = app.previewURL(),
-              let presenter = topViewController() else { return }
-        let params = WebBrowserParams(
-            displayMode: .modal,
-            modalSize: .half,
-            customTitle: app.name,
-            useManifestLoader: false
-        )
-        WebBrowserManager.shared.openBrowser(url: url, params: params, from: presenter)
-    }
-
-    private func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }
-        guard let scene = scenes.first,
-              let root = scene.keyWindow?.rootViewController else { return nil }
-        return topViewController(from: root)
-    }
-
-    private func topViewController(from viewController: UIViewController) -> UIViewController {
-        if let presented = viewController.presentedViewController {
-            return topViewController(from: presented)
-        }
-        if let navigation = viewController as? UINavigationController {
-            return navigation.visibleViewController.map { topViewController(from: $0) } ?? navigation
-        }
-        if let tab = viewController as? UITabBarController {
-            return tab.selectedViewController.map { topViewController(from: $0) } ?? tab
-        }
-        return viewController
-    }
-}
-
-private struct SDKLabExampleSheet: View {
-    let interface: SDKLabInterface
-
-    var body: some View {
-        Text("示例应用会在这里以半屏打开。")
     }
 }
 

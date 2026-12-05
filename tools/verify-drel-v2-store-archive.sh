@@ -63,6 +63,10 @@ if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]]; then
     # missing. This literal only exists in WebBridgeKit 1.4.6 and later.
     strings -a "$APP_PATH/Drel" | grep -F -- 'onPickVideoProgress' >/dev/null \
         || fail "WebBridgeKit media handlers are not linked: the framework checkout predates 1.4.6 (no pickVideo handler)"
+    # The SDK Lab loads its pages from the website; nothing of it ships in
+    # the bundle, so the lab address must be compiled in.
+    strings -a "$APP_PATH/Drel" | grep -F -- '/lab/v1/' >/dev/null \
+        || fail "SDK Lab page address missing: the lab would have nothing to load"
 fi
 DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$APP_PATH" \
     || fail "shipped binary needs a purpose string that the Store build strips"

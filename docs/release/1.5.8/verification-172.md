@@ -114,6 +114,33 @@ Verified: `server-test`.
   the Associated Domains capability of the App ID (enabled 2026-12-04) and on
   Apple's CDN fetching the association file.
 
+## 4b. SDK Lab device demo in the Store configuration — Scope `Bridge` (build 173)
+
+Walked on a simulator with the `Drel15Release` configuration (the Store
+compilation conditions), which is how the build-172 breakage was found:
+
+- Build 172: selecting an interface presented the placeholder sheet
+  ("示例应用会在这里以半屏打开。") over the detail; two navigation bars stacked;
+  `sdk-lab.html` was removed by the "Strip Test Resources" step, so the
+  "设备体验" card was empty; and the page had no origin, so every protected
+  call answered "无法识别页面来源".
+- Build 173: the lab page is `https://drel.app/lab/v1/` and the two examples
+  are `/lab/examples/{gyro-charge,motion-compass}/v1/`. The host allows only
+  those addresses, shows a loading state with retry while the page loads, and
+  sets `WebJavaScriptBridge.isHostOwnedDocument` (WebBridgeKit 1.4.7) so the
+  declaration gate is satisfied for that page.
+- `SDKLabNavigationTests` (2 cases, simulator): opening an interface shows
+  its detail under one navigation bar with no sheet; tapping "调用 短振动" on
+  the online page returns "Drel 已返回" and shows no consent alert; tapping the
+  `sensors` call shows the consent panel and declining it does not run the
+  call. `SDKLabLogTests` 12 / 12 including the lab URL policy.
+- Known-bad sample: with the placeholder sheet restored the UI case fails.
+- Website: `tools/verify-drel-site.py` now parses every lab page's inline
+  script (a page shipped with an uncommented line on 2026-12-05 and never
+  reported `ready`); the broken page fails the gate, the fixed page passes.
+- Not verified on a physical device: the consent panel for `local.*` grants
+  and the two example apps reading a real gyroscope.
+
 ## Release gates
 
 All three run on a clean tree, at the commit that adds this file.

@@ -17,16 +17,65 @@ struct SDKLabTapEvent: Equatable {
 /// Hosts the lab page in a WKWebView wired to the real WebJavaScriptBridge,
 /// so calls go through the same allowlist, gesture and permission gates a
 /// page hits. The web view itself renders only the "调用" button.
+///
+/// The page is not bundled: it lives on the website under `/lab/v1/` so it
+/// can be updated without an App release. That also gives the document a
+/// real first-party origin, which a `file://` page never has.
 @MainActor
 final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let tapHandlerName = "DrelSDKLabet"
 
+    /// Where the lab pages live. `/lab/v1/` names the page/host protocol this
+    /// build speaks; a change to their message shapes ships as `/lab/v2/`.
+    enum LabSite {
+        static let host = "drel.app"
+        /// The website serves this directory as the page; requesting the
+        /// directory itself avoids depending on an `index.html` redirect.
+        static let pagePath = "/lab/v1/"
+        static let examplePathPrefix = "/lab/examples/"
+        static let pageURL = URL(string: "https://\(host)\(pagePath)")!
+
+        /// Only the lab's own pages may drive this web view. The lab is the
+        /// one place allowed to call protected actions without a registered
+        /// manifest, so its address has to stay this narrow.
+        static func isLabURL(_ url: URL?) -> Bool {
+            guard let url, url.scheme?.lowercased() == "https", url.host?.lowercased() == host,
+                  url.user == nil, url.password == nil, url.port == nil else { return false }
+            // `URL.path` drops a trailing slash ("/lab/v1/"), so normalize both
+            // sides before comparing; otherwise the lab cancels its own page.
+            let path = normalizedPath(url.path)
+            return path == normalizedPath(pagePath) || path == "/lab/v1/index.html" || path.hasPrefix(examplePathPrefix)
+        }
+
+        static func isExampleURL(_ url: URL) -> Bool {
+            guard isLabURL(url) else { return false }
+            return normalizedPath(url.path).hasPrefix(examplePathPrefix)
+        }
+
+        private static func normalizedPath(_ path: String) -> String {
+            path.hasSuffix("/") && path != "/" ? String(path.dropLast()) : path
+        }
+    }
+
+    static let loadTimeout: TimeInterval = 12
+
     let webView: WKWebView
     @Published private(set) var isReady = false
+    @Published private(set) var loadState: LoadState = .loading
+    @Published private(set) var pageVersion: String?
     var onEvent: ((SDKLabTapEvent) -> Void)?
+
+    enum LoadState: Equatable {
+        case loading
+        case ready
+        case offline
+        case failed(String)
+    }
 
     private let bridge: WebJavaScriptBridge
     private var gestureInterceptor: WebGestureInterceptor?
+    private var loadTimer: Timer?
+    private var finishedLoading = false
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -38,6 +87,12 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         webView.scrollView.isScrollEnabled = false
         bridge = WebBridgePool.shared.acquireBridge()
         super.init()
+        // The lab page is the host's own page: it has no gateway-registered
+        // signed manifest, so the host vouches for the current document
+        // instead of a manifest declaration. Evaluated on every call against
+        // the live URL; the gesture gate, the host action allowlist and every
+        // grant-based consent panel stay in force.
+        bridge.isHostOwnedDocument = { LabSite.isLabURL($0) }
         configuration.userContentController.add(bridge, name: "barkBridge")
         configuration.userContentController.add(self, name: Self.tapHandlerName)
         bridge.setWebView(webView)
@@ -46,15 +101,36 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             gestureInterceptor = WebGestureInterceptor(webView: webView, gestureHandler: gestureHandler)
         }
         webView.navigationDelegate = self
-        if let page = Bundle.main.url(forResource: "sdk-lab", withExtension: "html") {
-            webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
-        }
+        load()
     }
 
     deinit {
+        loadTimer?.invalidate()
         // WKUserContentController retains handlers strongly.
         webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.tapHandlerName)
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "barkBridge")
+    }
+
+    /// Loads (or reloads) the lab page, bypassing the cache so an update on
+    /// the website shows up on the next visit.
+    func load() {
+        var request = URLRequest(url: LabSite.pageURL)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        loadTimer?.invalidate()
+        finishedLoading = false
+        isReady = false
+        pageVersion = nil
+        loadState = .loading
+        loadTimer = Timer.scheduledTimer(withTimeInterval: Self.loadTimeout, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.finishedLoading else { return }
+                self.finishedLoading = true
+                self.loadState = .offline
+                self.webView.stopLoading()
+                self.onEvent?(Self.labError("体验室页面未能加载，请检查网络后重试"))
+            }
+        }
+        webView.load(request)
     }
 
     /// Arms the page button with the next call; the user still has to tap it.
@@ -65,6 +141,12 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
 
     func setEnabled(_ enabled: Bool) {
         webView.evaluateJavaScript("window.drelLab && window.drelLab.setEnabled(\(enabled))", completionHandler: nil)
+    }
+
+    private static func labError(_ message: String) -> SDKLabTapEvent {
+        let payload = (try? JSONSerialization.data(withJSONObject: ["error": message])).map { String(decoding: $0, as: UTF8.self) }
+            ?? "{\"error\":\"lab failed\"}"
+        return SDKLabTapEvent(kind: .error, action: "lab", payload: payload, durationMs: nil, pageTruncated: false, originalChars: 0)
     }
 
     func userContentController(
@@ -83,13 +165,39 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             pageTruncated: body["pageTruncated"] as? Bool ?? false,
             originalChars: body["originalChars"] as? Int ?? 0
         )
-        if kind == .ready { isReady = true }
+        if kind == .ready {
+            loadTimer?.invalidate()
+            finishedLoading = true
+            isReady = true
+            loadState = .ready
+            pageVersion = body["pageVersion"] as? String
+        }
         onEvent?(event)
     }
 
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        decisionHandler(LabSite.isLabURL(navigationAction.request.url) ? .allow : .cancel)
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        onEvent?(SDKLabTapEvent(kind: .error, action: "lab", payload: "{\"error\":\"\(error.localizedDescription)\"}",
-                                durationMs: nil, pageTruncated: false, originalChars: 0))
+        navigationFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+
+    private func navigationFailed(_ error: Error) {
+        guard (error as NSError).code != NSURLErrorCancelled else { return }
+        loadTimer?.invalidate()
+        finishedLoading = true
+        isReady = false
+        loadState = .failed(error.localizedDescription)
+        onEvent?(Self.labError(error.localizedDescription))
     }
 
     private static func jsString(_ value: String) -> String {
