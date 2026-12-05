@@ -12,12 +12,17 @@ enum ScreenshotAnnotation: Equatable {
     case rect(CGRect)
     /// Text the user typed, anchored at a point in the image.
     case text(String, CGPoint)
+    /// A region the user pixelated to hide what was under it. The pixels are
+    /// not stored; the region is re-pixelated from the source on every draw
+    /// and on export, so the document stays a list of shapes.
+    case mosaic(CGRect)
 
-    /// Normalized rect for `case rect`, or the anchor point's bounding box
-    /// for text.
+    /// Normalized rect for `case rect` / `case mosaic`, or the anchor point's
+    /// bounding box for text.
     var bounds: CGRect {
         switch self {
         case .rect(let rect): return rect.standardized
+        case .mosaic(let rect): return rect.standardized
         case .text(_, let point): return CGRect(x: point.x, y: point.y, width: 0, height: 0)
         }
     }
@@ -108,13 +113,19 @@ enum ScreenshotAnnotationRenderer {
             context.cgContext.saveGState()
             context.cgContext.scaleBy(x: pixelRatio, y: pixelRatio)
             image.draw(in: CGRect(origin: .zero, size: image.size))
-            for mark in document.marks { draw(mark, in: context.cgContext) }
+            for mark in document.marks { draw(mark, in: context.cgContext, source: image) }
             context.cgContext.restoreGState()
         }
     }
 
-    private static func draw(_ mark: ScreenshotAnnotation, in context: CGContext) {
+    private static func draw(_ mark: ScreenshotAnnotation, in context: CGContext, source image: UIImage) {
         switch mark {
+        case .mosaic(let rect):
+            // The export context is in image points; the pixelated tile
+            // covers the mark's rect in that space (its pixel count is the
+            // rect's pixel size, and `UIImage.draw(in:)` scales it back).
+            guard let tile = ScreenshotAnnotationMosaic.render(image: image, imageRect: rect) else { return }
+            UIImage(cgImage: tile).draw(in: ScreenshotAnnotationMosaic.coveredRect(for: rect.standardized, image: image))
         case .rect(let rect):
             let path = UIBezierPath(roundedRect: rect, cornerRadius: 2)
             path.lineWidth = 3

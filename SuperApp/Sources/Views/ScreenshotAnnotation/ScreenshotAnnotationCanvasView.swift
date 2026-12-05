@@ -13,17 +13,23 @@ import WebBridgeKit
 /// whatever the zoom level was at the time.
 final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     enum Tool: Equatable {
-        /// One finger draws a rectangle; pinch zooms.
+        /// One finger drags out a rectangle mark; pinch zooms.
         case rect
         /// A tap places a text mark.
         case text
+        /// One finger drags out a region to pixelate; pinch zooms.
+        case mosaic
+
+        /// Whether a one-finger drag draws (and so takes over the scroll
+        /// view's pan) rather than panning the canvas.
+        var drags: Bool { self == .rect || self == .mosaic }
     }
 
     var tool: Tool = .rect {
-        // With the rect tool a one-finger drag draws, so the scroll view's
-        // pan is off (the text tool does not drag, so panning is fine there).
-        // Pinch-to-zoom is a separate recognizer and stays available.
-        didSet { scrollView.panGestureRecognizer.isEnabled = tool != .rect }
+        // With a dragging tool (rect / mosaic) a one-finger drag draws, so the
+        // scroll view's pan is off (the text tool does not drag, so panning is
+        // fine there). Pinch-to-zoom is a separate recognizer and stays available.
+        didSet { scrollView.panGestureRecognizer.isEnabled = !tool.drags }
     }
     /// The user tapped a spot with the text tool; the canvas expects
     /// `commitText(_:)` or `cancelText()` next.
@@ -161,8 +167,20 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         func toScreen(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x * scale + origin.x, y: point.y * scale + origin.y)
         }
+        // Mosaic marks read the source pixels, so they are drawn first and
+        // the vector marks on top of them.
+        for mark in document.marks {
+            guard case .mosaic(let imageRect) = mark else { continue }
+            guard let image, let tile = ScreenshotAnnotationMosaic.render(image: image, imageRect: imageRect) else { continue }
+            let covered = ScreenshotAnnotationMosaic.coveredRect(for: imageRect, image: image)
+            let frame = CGRect(origin: toScreen(covered.origin),
+                               size: CGSize(width: covered.width * scale, height: covered.height * scale))
+            UIImage(cgImage: tile).draw(in: frame)
+        }
         for mark in document.marks {
             switch mark {
+            case .mosaic:
+                continue
             case .rect(let imageRect):
                 let frame = CGRect(origin: toScreen(imageRect.origin),
                                    size: CGSize(width: imageRect.width * scale, height: imageRect.height * scale))
@@ -187,6 +205,11 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         if let drafting {
             let frame = CGRect(origin: toScreen(drafting.origin),
                                size: CGSize(width: drafting.width * scale, height: drafting.height * scale))
+            // While dragging with the mosaic tool the region is already
+            // pixelated, so the user sees the redaction before lifting the finger.
+            if tool == .mosaic, let image, let tile = ScreenshotAnnotationMosaic.render(image: image, imageRect: drafting) {
+                UIImage(cgImage: tile).draw(in: frame)
+            }
             let path = UIBezierPath(roundedRect: frame.standardized, cornerRadius: 2)
             path.lineWidth = 3
             ThemeTokens.Color.error.setStroke()
@@ -208,7 +231,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         let point = recognizer.location(in: self)
         switch recognizer.state {
         case .began:
-            guard tool == .rect, imageView.frame.contains(point) else { return }
+            guard tool.drags, imageView.frame.contains(point) else { return }
             drafting = CGRect(origin: toImage(point), size: .zero)
         case .changed:
             guard let start = drafting?.origin else { return }
@@ -219,7 +242,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
                 let screen = CGRect(origin: .zero, size: CGSize(width: rect.width * fittedScale * scrollView.zoomScale,
                                                                  height: rect.height * fittedScale * scrollView.zoomScale))
                 if screen.width >= 6, screen.height >= 6 {
-                    document.append(.rect(rect))
+                    document.append(tool == .mosaic ? .mosaic(rect) : .rect(rect))
                     onDocumentChanged?()
                 }
             }
@@ -244,7 +267,7 @@ extension ScreenshotAnnotationCanvasView: UIGestureRecognizerDelegate {
     /// Two fingers always go to the scroll view; a one-finger pan draws only
     /// with the rect tool.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        let answer = gestureRecognizer is UIPanGestureRecognizer ? tool == .rect : tool == .text
+        let answer = gestureRecognizer is UIPanGestureRecognizer ? tool.drags : tool == .text
         return answer
     }
 

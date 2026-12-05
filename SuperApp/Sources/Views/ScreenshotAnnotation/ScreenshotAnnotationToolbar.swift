@@ -16,6 +16,9 @@ final class ScreenshotAnnotationToolbar: UIView {
     private let clearButton = makeIconButton(LucideIcon.trash, "清空", identifier: "annotation.clear")
     private let rectButton = makeToolButton(title: "框选", icon: LucideIcon.scan, identifier: "annotation.tool.rect")
     private let textButton = makeToolButton(title: "文字", icon: LucideIcon.squarePencil, identifier: "annotation.tool.text")
+    /// Lucide has no pixelation icon; the system grid glyph reads as "blocks"
+    /// and needs no bundled asset.
+    private let mosaicButton = makeToolButton(title: "马赛克", systemImage: "square.grid.3x3", identifier: "annotation.tool.mosaic")
     private let sendButton = UIButton(type: .system)
 
     private var tool: ScreenshotAnnotationCanvasView.Tool = .rect
@@ -23,7 +26,7 @@ final class ScreenshotAnnotationToolbar: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = ThemeTokens.Color.cardBackground
-        let stack = UIStackView(arrangedSubviews: [cancelButton, undoButton, clearButton, spacer(), rectButton, textButton, sendButton])
+        let stack = UIStackView(arrangedSubviews: [cancelButton, undoButton, clearButton, spacer(), rectButton, mosaicButton, textButton, sendButton])
         stack.axis = .horizontal
         stack.alignment = .center
         stack.spacing = ThemeTokens.Spacing.sm
@@ -52,6 +55,7 @@ final class ScreenshotAnnotationToolbar: UIView {
         clearButton.addTarget(self, action: #selector(clear), for: .touchUpInside)
         rectButton.addTarget(self, action: #selector(selectRect), for: .touchUpInside)
         textButton.addTarget(self, action: #selector(selectText), for: .touchUpInside)
+        mosaicButton.addTarget(self, action: #selector(selectMosaic), for: .touchUpInside)
         sendButton.addTarget(self, action: #selector(send), for: .touchUpInside)
         updateSelection()
     }
@@ -72,7 +76,7 @@ final class ScreenshotAnnotationToolbar: UIView {
     }
 
     private func updateSelection() {
-        for (button, selected) in [(rectButton, tool == .rect), (textButton, tool == .text)] {
+        for (button, selected) in [(rectButton, tool == .rect), (mosaicButton, tool == .mosaic), (textButton, tool == .text)] {
             button.backgroundColor = selected ? ThemeTokens.Color.primarySoft : .clear
             button.tintColor = selected ? ThemeTokens.Color.primary : ThemeTokens.Color.textSecondary
             button.accessibilityTraits = selected ? [.button, .selected] : [.button]
@@ -85,6 +89,7 @@ final class ScreenshotAnnotationToolbar: UIView {
     @objc private func send() { onSend?() }
     @objc private func selectRect() { select(tool: .rect); onToolChange?(.rect) }
     @objc private func selectText() { select(tool: .text); onToolChange?(.text) }
+    @objc private func selectMosaic() { select(tool: .mosaic); onToolChange?(.mosaic) }
 }
 
 private func makeButton(title: String, identifier: String) -> UIButton {
@@ -105,13 +110,26 @@ private func makeIconButton(_ icon: LucideIcon, _ label: String, identifier: Str
 }
 
 private func makeToolButton(title: String, icon: LucideIcon, identifier: String) -> UIButton {
+    makeToolButton(title: title, image: icon.templateImage(pointSize: 18), identifier: identifier)
+}
+
+private func makeToolButton(title: String, systemImage: String, identifier: String) -> UIButton {
+    let image = UIImage(systemName: systemImage, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
+    return makeToolButton(title: title, image: image, identifier: identifier)
+}
+
+/// A tool button stacks its icon above a short title: three tools fit on one
+/// row beside undo/clear/send on a 393 pt screen, so every tool is one tap
+/// away and the user never has to scroll the bar.
+private func makeToolButton(title: String, image: UIImage?, identifier: String) -> UIButton {
     let button = UIButton(type: .system)
-    button.setImage(icon.templateImage(pointSize: 18), for: .normal)
+    button.setImage(image, for: .normal)
     button.setTitle(title, for: .normal)
     button.titleLabel?.font = ThemeTokens.Typography.metadata
     button.tintColor = ThemeTokens.Color.textSecondary
-    button.titleEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 0)
-    button.contentEdgeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+    button.titleEdgeInsets = UIEdgeInsets(top: 26, left: -24, bottom: 0, right: 0)
+    button.imageEdgeInsets = UIEdgeInsets(top: -6, left: 0, bottom: 0, right: -24)
+    button.contentEdgeInsets = UIEdgeInsets(top: 10, left: 6, bottom: 8, right: 6)
     button.layer.cornerRadius = ThemeTokens.CornerRadius.md
     button.accessibilityIdentifier = identifier
     return button
