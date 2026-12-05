@@ -70,6 +70,19 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- `pickImage` and `pickVideo` still closed Drel in build 178 (build 179).
+  Allowing the consent panel made the host ask iOS for the photo-library
+  capability, and the Store build carries no photo-library usage string on
+  purpose, so the system terminated the app (same TCC kill as 177, second
+  trigger). Media picking only ever uses the system picker, which runs out of
+  process and needs no photo permission; WebBridgeKit 1.5.3 stops asking
+  PhotoKit for that capability. — Scope: `Bridge` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-179.md](docs/release/1.5.9/verification-179.md)
+- 从首页移除 did nothing on a device in build 178 (build 179): the
+  confirmation alert was presented while the app sheet was still animating
+  out and UIKit dropped it, so the tile stayed. The alert now waits for the
+  dismissal transition. — Scope: `App` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-179.md](docs/release/1.5.9/verification-179.md)
 - `pickImage` and `pickVideo` closed Drel on the Store build after the user
   chose 允许一次 (build 178; found on an iPhone 13 running build 177, 3/3).
   The picker was created with a shared photo library, which makes iOS check
@@ -121,16 +134,20 @@ Each release line carries three pieces of evidence:
 
 ### Known issues
 
+- Builds 177 and 178: `pickImage` / `pickVideo` close the app after 允许一次
+  (see Fixed); 178's 从首页移除 is a no-op. Build 179 carries both fixes;
+  its device pass had not been run when these notes were written.
 - Builds 174 and 175 could not call `captureScreenshot` at all (see Fixed);
   build 176 is the first build in which the action works.
 - The annotation editor has rectangle, mosaic and text marks, zoom and undo
   (build 175; 174 shipped without the mosaic tool); no arrow tool, crop, or
   moving a placed text mark.
-- Verified on hardware in build 177: the consent panels for `clipboard`,
-  `getLocation`, `captureScreenshot`, `pickImage` and `pickVideo`, and the
-  annotation editor opening with 框选 / 马赛克 / 文字. Not verified on
-  hardware: the mosaic drag, pinch zoom and text placement in the editor,
-  and the 从首页移除 action of build 178.
+- Verified on hardware: the consent panels for `clipboard`, `getLocation`,
+  `captureScreenshot`, `pickImage` and `pickVideo` (177); `runtime`, `share`,
+  `addToHomeScreen` (now answering 当前应用未注册 on the lab page) and the
+  true/false pickers (178); the annotation editor opening with 框选 /
+  马赛克 / 文字 (177). Not verified on hardware: the mosaic drag, pinch zoom
+  and text placement in the editor.
 
 ## [1.5.8] — 2026-12-04
 

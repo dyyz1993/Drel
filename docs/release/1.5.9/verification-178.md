@@ -97,4 +97,21 @@ green on 177.
 - Drel PR #75: DrelHomeScreenScopeTests 12/12; known-bad 6/11 fail.
 - `verify-drel-v2-action-policy.sh`, `architecture-lint.sh`, swiftlint on the
   changed files: clean.
-- Device pass on 178: recorded below once the build is on the phone.
+- Device pass on 178 (iPhone 13, iOS 18.7.3, installed from TestFlight over
+  177, driven over USB):
+  - `runtime` ✓ `{"appVersion":"1.5.9","buildNumber":"178","bridgeVersion":"1.0",…}`
+  - `share` ✓ default tap opens the iOS share sheet (its title shows the
+    sibling app "Safe-area probe": the framework resolves the preview title
+    by origin — cosmetic, lab only); response `success:true`.
+  - `addToHomeScreen` ✓ `{"error":"当前应用未注册，不能添加到主页"}`; the
+    home grid did not change.
+  - `fullscreen` ✓ `enabled` is a false/true picker; `{fullscreen:true}`.
+  - `pickImage` ✗ still killed (SIGKILL) after 允许一次. Crash log
+    `Retired/Drel-2026-12-06-022929.ips` (build 178): same TCC termination;
+    thread on `com.apple.photos.accessCallbacks` in
+    `-[PLPrivacy _checkAuthStatusForPhotosAccessScope:…promptIfUnknown:]`.
+    The second trigger is the host's permission adapter, not the picker —
+    see `verification-179.md`.
+  - 从首页移除 ✗ closed the app sheet and nothing else happened: the
+    confirmation was presented during the sheet's dismissal and UIKit
+    dropped it — see `verification-179.md`.
