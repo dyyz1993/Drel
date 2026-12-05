@@ -40,6 +40,8 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         super.init(frame: .zero)
         backgroundColor = ThemeTokens.Color.backgroundSecondary
         scrollView.delegate = self
+        scrollView.accessibilityIdentifier = "annotation.canvas"
+        scrollView.isAccessibilityElement = false
         scrollView.minimumZoomScale = 1
         scrollView.maximumZoomScale = 5
         scrollView.showsVerticalScrollIndicator = false
