@@ -24,6 +24,8 @@ import argparse
 import json
 import posixpath
 import re
+import shutil
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -374,6 +376,49 @@ def check_action_demo_contract(site: Site, failures: list[str]) -> int:
     return len(declared)
 
 
+def check_lab_pages(site: Site, failures: list[str]) -> int:
+    """The SDK Lab pages run inline scripts that drive native actions.
+
+    A page whose script does not parse never reports `ready`, so the app
+    waits for it and times out (2026-12-05: an uncommented line shipped).
+    Parse every lab script before it can be deployed, and make sure each
+    page keeps the messages the host relies on.
+    """
+    lab = site.root / "lab"
+    if not lab.is_dir():
+        return 0
+    pages = sorted(lab.rglob("*.html"))
+    node = shutil.which("node")
+    if not pages:
+        failures.append("[lab] lab/ exists but has no pages")
+    for page in pages:
+        rel = page.relative_to(site.root).as_posix()
+        html = page.read_text(encoding="utf-8")
+        scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+        if page.name == "index.html" and page.parent.as_posix().endswith("v1") and "examples" not in rel:
+            for marker in ("window.drelLab", "DrelSDKLabet", "prepare:", "setEnabled:", "callNow:"):
+                if marker not in html:
+                    failures.append(f"[lab] {rel} no longer defines {marker}")
+        if not scripts:
+            continue
+        if node is None:
+            failures.append(f"[lab] {rel}: node is required to parse its script")
+            continue
+        result = subprocess.run(
+            [node, "--check", "/dev/stdin"],
+            input="\n".join(scripts),
+            text=True,
+            capture_output=True,
+        )
+        if result.returncode != 0:
+            first_error = next(
+                (line for line in result.stderr.splitlines() if "SyntaxError" in line),
+                result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "syntax error",
+            )
+            failures.append(f"[lab] {rel} inline script does not parse: {first_error.strip()}")
+    return len(pages)
+
+
 def check_universal_links(site: Site, failures: list[str]) -> int:
     """AASA must exist, parse, and match the app's associated domain."""
     aasa_path = site.root / ".well-known" / "apple-app-site-association"
@@ -446,6 +491,7 @@ def main() -> int:
     diagrams = check_diagrams(site, failures, notes)
     action_contract = check_action_demo_contract(site, failures)
     universal_links = check_universal_links(site, failures)
+    lab_pages = check_lab_pages(site, failures)
 
     print(f"Site root: {root}")
     print(f"Links checked:       {links}")
@@ -456,6 +502,7 @@ def main() -> int:
     print(f"Diagram references:  {diagrams:>4}")
     print(f"Action declarations: {action_contract:>4}")
     print(f"Universal-link rules:{universal_links:>4}")
+    print(f"SDK Lab pages:      {lab_pages:>4}")
 
     if failures:
         print()

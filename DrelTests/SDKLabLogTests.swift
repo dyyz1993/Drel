@@ -256,12 +256,11 @@ final class SDKLabVerdictTests: XCTestCase {
         XCTAssertTrue(SDKLabExampleApps.apps(for: "clipboard").isEmpty)
     }
 
-    func testExampleAppsGeneratePreviewFiles() throws {
+    func testExampleAppsLiveOnTheWebsiteUnderTheLab() {
         for app in SDKLabExampleApps.all {
-            let url = try XCTUnwrap(app.previewURL(), app.id)
-            let html = try String(contentsOf: url, encoding: .utf8)
-            XCTAssertTrue(html.contains("<!doctype html>"), app.id)
-            XCTAssertTrue(html.contains(app.name), app.id)
+            XCTAssertTrue(SDKLabBridgeHost.LabSite.isExampleURL(app.url), app.id)
+            XCTAssertEqual(app.url.host, "drel.app", app.id)
+            XCTAssertTrue(app.url.path.hasPrefix("/lab/examples/"), app.id)
         }
     }
 }
@@ -349,5 +348,42 @@ final class SDKLabFeedbackRequestTests: XCTestCase {
             SDKLabViewModel.feedbackFailure(status: 0, transportError: "offline", serverError: nil, retryAfter: nil),
             "反馈失败：offline"
         )
+    }
+}
+
+final class SDKLabSiteTests: XCTestCase {
+    private func url(_ string: String) -> URL? { URL(string: string) }
+
+    func testLabURLAcceptsThePageDirectoryWithAndWithoutTrailingSlash() {
+        // `URL.path` drops the trailing slash; the page is requested as
+        // "/lab/v1/" and the website may also answer "/lab/v1/index.html".
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(url("https://drel.app/lab/v1/")))
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(url("https://drel.app/lab/v1")))
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(url("https://drel.app/lab/v1/index.html")))
+    }
+
+    func testLabURLAcceptsExamplePagesUnderTheLabOnly() {
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(url("https://drel.app/lab/examples/gyro-charge/v1/")))
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(url("https://drel.app/lab/examples/motion-compass/v1/index.html")))
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isExampleURL(url("https://drel.app/lab/examples/gyro-charge/v1/")!))
+        XCTAssertFalse(SDKLabBridgeHost.LabSite.isExampleURL(url("https://drel.app/lab/v1/")!))
+    }
+
+    func testLabURLRejectsEverythingElse() {
+        for candidate in [
+            "http://drel.app/lab/v1/",
+            "https://drel.app.evil.example/lab/v1/",
+            "https://evil.example/lab/v1/",
+            "https://user@drel.app/lab/v1/",
+            "https://drel.app:8443/lab/v1/",
+            "https://drel.app/lab/v2/",
+            "https://drel.app/lab/v10/",
+            "https://drel.app/other/lab/v1/",
+            "https://drel.app/lab/../secret",
+            "https://drel.app/skills",
+        ] {
+            XCTAssertFalse(SDKLabBridgeHost.LabSite.isLabURL(url(candidate)), candidate)
+        }
+        XCTAssertFalse(SDKLabBridgeHost.LabSite.isLabURL(nil))
     }
 }

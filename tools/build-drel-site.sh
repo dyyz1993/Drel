@@ -18,6 +18,9 @@ bash "$ROOT/tools/build-drel-bridge-test-pages-site.sh" "$STAGE"
 # Landing pages and the /test/ index. Must run last so it also covers the
 # directories the demo builders create.
 bash "$ROOT/tools/build-drel-demo-pages.sh" "$STAGE"
+# The SDK Lab pages (/lab/v1 and its examples) are loaded by the app over
+# HTTPS, so they are part of the website release.
+bash "$ROOT/tools/build-drel-lab-site.sh" "$STAGE"
 # Sound demos share one adapter and remain scoped to their own path.
 mkdir -p "$STAGE/sound/voice-jump" "$STAGE/sound/voice-dandelion" "$STAGE/sound/voice-games"
 cp "$ROOT/test_resources/voice-jump/index.html" "$STAGE/sound/voice-jump/index.html"
