@@ -68,6 +68,14 @@ if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]]; then
     strings -a "$APP_PATH/Drel" | grep -F -- '/lab/v1/' >/dev/null \
         || fail "SDK Lab page address missing: the lab would have nothing to load"
 fi
+# From build 174 the release surface includes screenshot capture with the
+# host annotation editor, and the WebP encoder must actually be linked.
+if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]] && [[ "$EXPECTED_BUILD" -ge 174 ]]; then
+    strings -a "$APP_PATH/Drel" | grep -F -- 'captureScreenshot' >/dev/null \
+        || fail "captureScreenshot is not compiled in: DREL_159_SCREEN_CAPTURE is not enabled"
+    strings -a "$APP_PATH/Drel" | grep -q -E 'WebPEncode|VP8_ENC_ERROR' \
+        || fail "libwebp encoder is not linked: captureScreenshot cannot produce WebP"
+fi
 DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$APP_PATH" \
     || fail "shipped binary needs a purpose string that the Store build strips"
 [[ -z "$(value NSAppTransportSecurity:NSAllowsArbitraryLoads)" ]] || fail "arbitrary HTTP loading leaked"

@@ -97,10 +97,22 @@ struct SDKLabInterface: Identifiable, Equatable {
     var sampleParametersJSON: String {
         var object: [String: Any] = [:]
         for parameter in parameters where parameter.required || parameter.defaultValue != nil {
-            object[parameter.name] = parameter.defaultValue ?? parameter.options?.first ?? ""
+            object[parameter.name] = Self.typedValue(parameter.defaultValue ?? parameter.options?.first ?? "", type: parameter.type)
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Schema-declared values keep their JSON type: a boolean leaves as `true`
+    /// (not `"true"`) and a number as `0.1`, so a call made with the form's
+    /// initial values satisfies a handler's parameter validation.
+    static func typedValue(_ raw: String, type: String) -> Any {
+        switch type {
+        case "boolean": return raw == "true" || raw == "1"
+        case "integer": return Int(raw) ?? 0
+        case "number": return Double(raw) ?? 0
+        default: return raw
+        }
     }
 
     /// Usage text copied to the clipboard, stamped with the running versions.
@@ -343,7 +355,7 @@ enum SDKLabCatalog {
                       support: .unknown, parameters: [
                           parameter("requestId", .string, required: true, description: "审批请求标识"),
                           parameter("actionId", .string, required: true, description: "用户选中的操作"),
-                          parameter("expectedRevision", .integer, required: true, description: "防止旧页面覆盖新状态"),
+                          parameter("expectedRevision", .integer, required: true, default: "1", description: "防止旧页面覆盖新状态"),
                           parameter("values", .string, default: "{}", description: "操作附带的值")
                       ], returns: "更新后的审批状态，或 HTTP 错误",
                       usage: """
