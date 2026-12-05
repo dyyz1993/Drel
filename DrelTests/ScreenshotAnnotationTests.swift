@@ -12,6 +12,93 @@ final class ScreenshotAnnotationTests: XCTestCase {
         }
     }
 
+    /// A 2 pt black/white checkerboard: the finest detail a screenshot can
+    /// carry, and exactly what a mosaic has to erase.
+    private func checkerboard(_ size: CGSize, cell: CGFloat = 2) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.setFill()
+            var y: CGFloat = 0, row = 0
+            while y < size.height {
+                var x: CGFloat = (row % 2 == 1) ? cell : 0
+                while x < size.width {
+                    context.fill(CGRect(x: x, y: y, width: cell, height: cell))
+                    x += cell * 2
+                }
+                y += cell
+                row += 1
+            }
+        }
+    }
+
+    /// Where exactly-black or exactly-white pixels remain in the rect.
+    private func purePixelLocations(_ image: UIImage, in rect: CGRect) -> [String] {
+        guard let cg = image.cgImage else { return [] }
+        let width = cg.width, height = cg.height
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var out: [String] = []
+        // Half-open: pixel `maxX` is the first one outside the mark.
+        let minX = max(0, Int(rect.minX)), maxX = min(width - 1, Int(rect.maxX) - 1)
+        let minY = max(0, Int(rect.minY)), maxY = min(height - 1, Int(rect.maxY) - 1)
+        guard minX <= maxX, minY <= maxY else { return [] }
+        for y in minY...maxY { for x in minX...maxX {
+            let i = (y * width + x) * 4
+            let r = data[i], g = data[i + 1], b = data[i + 2]
+            if (r < 8 && g < 8 && b < 8) || (r > 247 && g > 247 && b > 247) { out.append("\(x),\(y)=\(r),\(g),\(b)") }
+        } }
+        return out
+    }
+
+    /// Whether any pixel in the rect is still exactly black or exactly white:
+    /// the two tones the checkerboard source is made of.
+    private func containsPureBlackOrWhite(_ image: UIImage, in rect: CGRect) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        let width = cg.width, height = cg.height
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let minX = max(0, Int(rect.minX)), maxX = min(width - 1, Int(rect.maxX))
+        let minY = max(0, Int(rect.minY)), maxY = min(height - 1, Int(rect.maxY))
+        for y in minY...maxY { for x in minX...maxX {
+            let i = (y * width + x) * 4
+            let r = data[i], g = data[i + 1], b = data[i + 2]
+            if (r < 8 && g < 8 && b < 8) || (r > 247 && g > 247 && b > 247) { return true }
+        } }
+        return false
+    }
+
+    /// Number of distinct RGB values in a rect: a checkerboard has 2, a
+    /// pixelated region has few, a fully averaged one has 1.
+    private func distinctColors(_ image: UIImage, in rect: CGRect) -> Int {
+        guard let cg = image.cgImage else { return 0 }
+        let width = cg.width, height = cg.height
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(data: &data, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var seen = Set<[UInt8]>()
+        let minX = max(0, Int(rect.minX)), maxX = min(width - 1, Int(rect.maxX))
+        let minY = max(0, Int(rect.minY)), maxY = min(height - 1, Int(rect.maxY))
+        guard minX <= maxX, minY <= maxY else { return 0 }
+        for y in minY...maxY {
+            for x in minX...maxX {
+                let offset = (y * width + x) * 4
+                seen.insert([data[offset], data[offset + 1], data[offset + 2]])
+            }
+        }
+        return seen.count
+    }
+
     private func pixel(_ image: UIImage, x: Int, y: Int) -> [UInt8] {
         guard let cg = image.cgImage else { return [] }
         let width = cg.width, height = cg.height
@@ -114,5 +201,139 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertEqual(cg.width, 120)
         let inside = pixel(rendered, x: 12, y: 12)
         XCTAssertGreaterThan(Int(inside[0]), 200, "the pale backing under the text replaces the black pixel")
+    }
+
+    // MARK: - Mosaic
+
+    func testMosaicBlockSideScalesWithTheImageAndNeverShrinksBelowSixPoints() {
+        XCTAssertEqual(ScreenshotAnnotationMosaic.blockSide(forImageSize: CGSize(width: 1179, height: 2556)), 64, "longest side / 40")
+        XCTAssertEqual(ScreenshotAnnotationMosaic.blockSide(forImageSize: CGSize(width: 100, height: 100)), 6, "the floor keeps text unreadable on small images")
+        XCTAssertEqual(ScreenshotAnnotationMosaic.blockSide(forImageSize: CGSize(width: 0, height: 0)), 8)
+    }
+
+    func testMosaicMarkBoundsAreStandardizedAndUndoneLikeOtherMarks() {
+        var document = ScreenshotAnnotationDocument()
+        document.append(.mosaic(CGRect(x: 40, y: 40, width: -20, height: -10)))
+        XCTAssertEqual(document.marks.first?.bounds, CGRect(x: 20, y: 30, width: 20, height: 10))
+        XCTAssertEqual(document.count, 1)
+        XCTAssertEqual(document.undo(), .mosaic(CGRect(x: 40, y: 40, width: -20, height: -10)))
+        XCTAssertTrue(document.isEmpty)
+    }
+
+    func testMosaicErasesTheDetailUnderItAndLeavesTheRestUntouched() throws {
+        let image = checkerboard(CGSize(width: 80, height: 80))
+        XCTAssertEqual(distinctColors(image, in: CGRect(x: 10, y: 10, width: 40, height: 40)), 2, "sanity: the source carries the detail")
+
+        var document = ScreenshotAnnotationDocument()
+        document.append(.mosaic(CGRect(x: 10, y: 10, width: 40, height: 40)))
+        let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
+
+        XCTAssertEqual(rendered.cgImage?.width, 80)
+        XCTAssertEqual(rendered.cgImage?.height, 80)
+        // Inside the mark every 2 pt cell of the checkerboard is averaged into
+        // a block. The safety property is what matters: not one pure black or
+        // white pixel of the source survives, so neither the text nor its
+        // edges can be read back out of the export. (How many grey tones
+        // remain depends on the platform's CoreImage; a bare `CIPixellate`
+        // keeps the blocks crisp on macOS and would fail this very check.)
+        let inside = distinctColors(rendered, in: CGRect(x: 12, y: 12, width: 36, height: 36))
+        XCTAssertLessThanOrEqual(inside, 8, "a mosaic keeps a handful of block tones, got \(inside)")
+        let survivors = purePixelLocations(rendered, in: CGRect(x: 10, y: 10, width: 40, height: 40))
+        XCTAssertTrue(survivors.isEmpty, "no original black or white pixel may survive inside the mosaic; survivors: \(survivors.prefix(12))")
+        // Outside the mark the image is byte-for-byte what it was.
+        XCTAssertEqual(distinctColors(rendered, in: CGRect(x: 60, y: 60, width: 18, height: 18)), 2, "the untouched area keeps its detail")
+        XCTAssertEqual(pixel(rendered, x: 2, y: 2), pixel(image, x: 2, y: 2))
+    }
+
+    func testMosaicOutputCannotBeUnpixelatedToTheOriginal() throws {
+        // The strongest statement the feature makes: the exported file does
+        // not contain the source pixels. Compare the mosaic region of the
+        // export against the source: they must differ almost everywhere.
+        let image = checkerboard(CGSize(width: 80, height: 80))
+        var document = ScreenshotAnnotationDocument()
+        document.append(.mosaic(CGRect(x: 10, y: 10, width: 40, height: 40)))
+        let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
+        guard let source = image.cgImage, let output = rendered.cgImage else { return XCTFail("missing bitmaps") }
+        func bytes(_ cg: CGImage) -> [UInt8] {
+            var data = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+            let context = CGContext(data: &data, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                                    bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            return data
+        }
+        let a = bytes(source), b = bytes(output)
+        var changed = 0, total = 0
+        for y in 10..<50 { for x in 10..<50 {
+            let i = (y * 80 + x) * 4
+            total += 1
+            if a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2] { changed += 1 }
+        } }
+        XCTAssertGreaterThan(Double(changed) / Double(total), 0.9, "the mosaic must replace nearly every source pixel in its region")
+    }
+
+    func testMosaicFoldsABlackAndWhiteBoundaryIntoGrey() throws {
+        // Two large flat areas meeting at x = 40 under the mark. A mosaic
+        // does not repaint a flat area (black far from the edge stays black),
+        // but it makes the *boundary* unreadable: the block that straddles the
+        // edge averages to grey, and the two tones on either side of it are no
+        // longer the source's pure black and white side by side. A bare
+        // pixelation keeps black blocks and white blocks right up to the
+        // edge, so it fails this.
+        let size = CGSize(width: 80, height: 80)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 80))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 40, y: 0, width: 40, height: 80))
+        }
+        var document = ScreenshotAnnotationDocument()
+        document.append(.mosaic(CGRect(x: 10, y: 10, width: 60, height: 60)))
+        let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
+
+        // The block grid is aligned to the mark's origin (x = 10), block 6:
+        // 36…42 is the block that straddles the edge at 40.
+        let straddling = pixel(rendered, x: 38, y: 40)
+        XCTAssertGreaterThan(straddling[0], 8, "the block over the boundary is no longer source black")
+        XCTAssertLessThan(straddling[0], 247, "the block over the boundary is no longer source white")
+        // The two blocks either side of the edge carry the averaged tone of
+        // their side, not a hairline of the original: read across the edge.
+        let across = (36...47).map { pixel(rendered, x: $0, y: 40)[0] }
+        XCTAssertFalse(across.contains(0) && across.contains(255),
+                       "pure source black and white must not sit next to each other across the edge, got \(across)")
+        // Far from the edge a flat area keeps its tone: a mosaic is not a repaint.
+        XCTAssertEqual(pixel(rendered, x: 14, y: 14), [0, 0, 0])
+        XCTAssertEqual(pixel(rendered, x: 66, y: 66), [255, 255, 255])
+        // Outside the mark the source is untouched.
+        XCTAssertEqual(pixel(rendered, x: 75, y: 75), [255, 255, 255])
+        XCTAssertEqual(pixel(rendered, x: 4, y: 4), [0, 0, 0])
+    }
+
+    func testMosaicCoversEveryPixelTheMarkTouchesEvenOffThePixelGrid() throws {
+        // A mark whose edges fall between pixels must not leave a hairline of
+        // the original along its border: the tile is grown to the pixels the
+        // rect touches.
+        let image = checkerboard(CGSize(width: 80, height: 80))
+        let covered = ScreenshotAnnotationMosaic.coveredRect(for: CGRect(x: 10.4, y: 10.6, width: 39.3, height: 38.7), image: image)
+        XCTAssertEqual(covered.minX, 10, accuracy: 0.001)
+        XCTAssertEqual(covered.minY, 10, accuracy: 0.001)
+        XCTAssertEqual(covered.maxX, 50, accuracy: 0.001)
+        XCTAssertEqual(covered.maxY, 50, accuracy: 0.001)
+
+        var document = ScreenshotAnnotationDocument()
+        document.append(.mosaic(CGRect(x: 10.4, y: 10.6, width: 39.3, height: 38.7)))
+        let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
+        XCTAssertTrue(purePixelLocations(rendered, in: CGRect(x: 10, y: 10, width: 40, height: 40)).isEmpty,
+                      "every touched pixel is mosaic, edge ones included")
+        XCTAssertEqual(distinctColors(rendered, in: CGRect(x: 52, y: 52, width: 10, height: 10)), 2, "beyond the covered rect the original is intact")
+    }
+
+    func testMosaicRectClampedToTheImageEdges() throws {
+        let image = solidColor(CGSize(width: 40, height: 40), color: .white)
+        XCTAssertNotNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 30, y: 30, width: 50, height: 50)), "a rect running off the edge is clipped, not dropped")
+        XCTAssertNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 60, y: 60, width: 10, height: 10)), "a rect entirely outside has nothing to pixelate")
+        XCTAssertNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 0, y: 0, width: 0, height: 0)))
     }
 }
