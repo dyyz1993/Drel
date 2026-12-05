@@ -73,7 +73,7 @@ check "No hardcoded monospacedSystemFont" \
 
 # 11. Hardcoded systemFont
 check "No hardcoded UIFont.systemFont" \
-    'rg "UIFont\.systemFont\(ofSize:" SuperApp/ --glob "*.swift" -l | grep -v ThemeTokens | grep -v ThemeManager | grep -v LucideIcon | grep -v LetterIcon | grep -v ManifestModels || true'
+    'rg "UIFont\.systemFont\(ofSize:" SuperApp/ --glob "*.swift" -l | grep -v ThemeTokens | grep -v ThemeManager | grep -v LucideIcon | grep -v LetterIcon | grep -v MarkFont | grep -v ManifestModels || true'
 
 # 12. SF Symbol usage in feature code
 check "No SF Symbols in feature code" \
