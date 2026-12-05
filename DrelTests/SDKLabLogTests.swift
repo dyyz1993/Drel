@@ -1,5 +1,6 @@
 import CryptoKit
 import XCTest
+import WebBridgeKit
 @testable import Drel
 
 final class SDKLabLogTests: XCTestCase {
@@ -243,6 +244,14 @@ final class SDKLabVerdictTests: XCTestCase {
         XCTAssertEqual(Set(share.parameters.filter(\.required).map(\.name)), ["text", "url"],
                        "the host requires both text and url")
         XCTAssertTrue(share.usage.contains("url: 'https://drel.app/'"), share.usage)
+        // The host only knows highest / p1080 / p720 (WebVideoTranscodeOptions
+        // .Preset); the catalogue offered 1080p / 720p, which it rejects.
+        let pickVideo = try XCTUnwrap(interfaces.first { $0.id == "pickVideo" })
+        let preset = try XCTUnwrap(pickVideo.parameters.first { $0.name == "preset" })
+        XCTAssertEqual(Set(preset.options ?? []),
+                       Set(WebVideoTranscodeOptions.Preset.allCases.map(\.rawValue)),
+                       "pickVideo.preset options must match the framework contract")
+        XCTAssertEqual(preset.defaultValue, "p1080")
         let demos = Set(interfaces.compactMap(\.demo))
         XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture",
                                "pickImage", "pickVideo", "getLocation", "share", "fullscreen", "clipboard",
