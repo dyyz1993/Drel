@@ -350,7 +350,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         registerNotificationFixtureIfRequested()
         registerBridgePermissionFixtureIfRequested()
         seedDataTemplateInboxFixtureIfRequested()
-        showPWAAppCenterIfRequested()
+        showPWAAppCenterIfRequested(); ScreenshotAnnotationDebugLaunch.presentIfRequested(on: window?.rootViewController)
         if ProcessInfo.processInfo.arguments.contains("--reset-default-startup-app") {
             UserDefaults.standard.removeObject(forKey: SettingsPreferenceKeys.defaultStartupAppID)
         }

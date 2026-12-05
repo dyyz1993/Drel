@@ -1,0 +1,133 @@
+import UIKit
+
+/// Full-screen editor shown after a screenshot: the user can mark the image
+/// (frames, notes), zoom with two fingers, and either send the result or
+/// cancel. The image handed in is already downsampled by the caller.
+///
+/// "Send" works with or without marks, so sending the untouched screenshot is
+/// one tap. The result is flattened once at the image's own pixel size and
+/// handed to `onFinish`; nothing but the input image is retained while the
+/// editor is open.
+final class ScreenshotAnnotationViewController: UIViewController {
+    typealias Tool = ScreenshotAnnotationCanvasView.Tool
+
+    /// Called exactly once, with the flattened image on send or nil on cancel.
+    let onFinish: (UIImage?) -> Void
+
+    private let canvas: ScreenshotAnnotationCanvasView
+    private let toolbar = ScreenshotAnnotationToolbar()
+
+    init(image: UIImage, onFinish: @escaping (UIImage?) -> Void) {
+        canvas = ScreenshotAnnotationCanvasView(image: image)
+        self.onFinish = onFinish
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var prefersStatusBarHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = ThemeTokens.Color.background
+        canvas.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(canvas)
+        view.addSubview(toolbar)
+        // The scroll view owns its own content inset; the only extra inset
+        // here is the toolbar's height, so the safe area is applied once.
+        NSLayoutConstraint.activate([
+            canvas.topAnchor.constraint(equalTo: view.topAnchor),
+            canvas.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            canvas.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            toolbar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        canvas.onDocumentChanged = { [weak self] in self?.refreshToolbar() }
+        canvas.onTextRequested = { [weak self] _ in self?.askForText() }
+        toolbar.onCancel = { [weak self] in self?.finish(nil) }
+        toolbar.onUndo = { [weak self] in self?.canvas.undo() }
+        toolbar.onClear = { [weak self] in self?.confirmClear() }
+        toolbar.onSend = { [weak self] in self?.send() }
+        toolbar.onToolChange = { [weak self] tool in self?.canvas.tool = tool }
+        canvas.tool = .rect
+        toolbar.select(tool: .rect)
+        refreshToolbar()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        UIAccessibility.post(notification: .screenChanged, argument: canvas)
+    }
+
+    private func refreshToolbar() {
+        toolbar.update(canUndo: canvas.canUndo, canClear: canvas.canUndo)
+    }
+
+    private func askForText() {
+        let alert = UIAlertController(title: "添加文字", message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "输入标注内容"
+            field.autocorrectionType = .no
+            field.accessibilityIdentifier = "annotation.textField"
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in self?.canvas.cancelText() })
+        alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak self] _ in
+            self?.canvas.commitText(alert.textFields?.first?.text ?? "")
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmClear() {
+        let alert = UIAlertController(title: "清空所有标注？", message: nil, preferredStyle: .actionSheet)
+        alert.addAction(UIAlertAction(title: "清空", style: .destructive) { [weak self] _ in self?.canvas.removeAll() })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.popoverPresentationController?.sourceView = toolbar
+        present(alert, animated: true)
+    }
+
+    private func send() {
+        guard let image = canvas.image else { return finish(nil) }
+        let flattened = ScreenshotAnnotationRenderer.render(image: image, document: canvas.document)
+        finish(flattened)
+    }
+
+    private func finish(_ image: UIImage?) {
+        onFinish(image)
+    }
+}
+
+#if !DREL_CONTAINER_ONLY
+/// Development-only entry so the editor can be exercised and UI-tested
+/// before the capture action is wired up. Store builds define
+/// DREL_CONTAINER_ONLY, so this never reaches them; the release gate also
+/// greps for the launch argument and the type name.
+enum ScreenshotAnnotationDebugLaunch {
+    static let argument = "--show-annotation-editor"
+
+    static func presentIfRequested(on root: UIViewController?) {
+        guard ProcessInfo.processInfo.arguments.contains(argument), let root else { return }
+        let size = UIScreen.main.bounds.size
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let sample = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            ThemeTokens.Color.backgroundSecondary.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            ("截图示例" as NSString).draw(at: CGPoint(x: 40, y: 80), withAttributes: [
+                .font: ThemeTokens.Typography.display, .foregroundColor: ThemeTokens.Color.text
+            ])
+        }
+        let editor = ScreenshotAnnotationViewController(image: sample) { image in
+            let name = image == nil ? "cancelled" : "sent \(Int(image!.size.width))x\(Int(image!.size.height))"
+            NotificationCenter.default.post(name: .init("ScreenshotAnnotationDebugResult"), object: name)
+            NSLog("ScreenshotAnnotationDebug result=%@", name)
+        }
+        editor.accessibilityIdentifier = "annotation.editor"
+        root.present(editor, animated: false)
+    }
+}
+#endif
