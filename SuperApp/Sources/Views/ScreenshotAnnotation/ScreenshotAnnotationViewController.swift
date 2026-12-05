@@ -48,6 +48,9 @@ final class ScreenshotAnnotationViewController: UIViewController {
             toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             toolbar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+        // The bar keeps its own height; the canvas takes everything above it.
+        toolbar.setContentHuggingPriority(.required, for: .vertical)
+        toolbar.setContentCompressionResistancePriority(.required, for: .vertical)
         canvas.onDocumentChanged = { [weak self] in self?.refreshToolbar() }
         canvas.onTextRequested = { [weak self] _ in self?.askForText() }
         toolbar.onCancel = { [weak self] in self?.finish(nil) }
@@ -98,7 +101,8 @@ final class ScreenshotAnnotationViewController: UIViewController {
     }
 
     private func finish(_ image: UIImage?) {
-        onFinish(image)
+        // Dismiss first so the caller sees the editor gone when it runs.
+        dismiss(animated: true) { [onFinish] in onFinish(image) }
     }
 }
 

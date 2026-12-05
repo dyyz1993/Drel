@@ -27,7 +27,9 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         return label.label
     }
 
-    private var canvas: XCUIElement { app.scrollViews["annotation.canvas"].firstMatch }
+    /// The scroll view is the canvas; look it up by identifier regardless of
+    /// which element type UI automation files it under.
+    private var canvas: XCUIElement { app.descendants(matching: .any)["annotation.canvas"].firstMatch }
 
     func testToolbarShowsEveryControl() {
         waitForEditor()
@@ -40,7 +42,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     func testDraggingWithTheRectToolAddsAMarkThatUndoRemoves() {
         waitForEditor()
-        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5), "the canvas must be on screen")
         let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35))
         let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.55))
         start.press(forDuration: 0.1, thenDragTo: end)
