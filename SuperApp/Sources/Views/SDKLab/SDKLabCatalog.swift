@@ -268,16 +268,16 @@ enum SDKLabCatalog {
                       summary: "拉起 iOS 系统分享面板，由用户选择去向。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [
-                          parameter("text", .string, description: "分享文本"),
-                          parameter("url", .string, description: "分享 URL"),
-                          parameter("image", .string, description: "Base64 图片")
+                          parameter("text", .string, required: true, default: "这是分享示例", description: "分享文本"),
+                          parameter("url", .string, required: true, default: "https://drel.app/", description: "分享 URL"),
+                          parameter("iconURL", .string, description: "同源 https 图标地址（可选）")
                       ], returns: "系统分享面板及调用结果",
-                      usage: call("share", "{ text: '这是分享示例' }"), demo: "share")),
+                      usage: call("share", "{ text: '这是分享示例', url: 'https://drel.app/' }"), demo: "share")),
             interface(.init(id: "fullscreen", kind: .javascript, category: .interaction, name: "当前页面全屏", symbol: "fullscreen",
                       summary: "切换当前页面的宿主导航栏和状态栏。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [
-                          parameter("enabled", .boolean, required: true, description: "进入或退出全屏")
+                          parameter("enabled", .boolean, required: true, default: "true", description: "进入或退出全屏")
                       ], returns: "data.fullscreen",
                       usage: call("fullscreen", "{ enabled: true }"), demo: "fullscreen")),
             interface(.init(id: "clipboard", kind: .javascript, category: .interaction, name: "剪贴板", symbol: "clipboard",
@@ -292,7 +292,7 @@ enum SDKLabCatalog {
                       summary: "把已注册应用添加到 Drel 应用页。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [
-                          parameter("reason", .string, required: true, description: "展示给用户的理由")
+                          parameter("reason", .string, required: true, default: "以后更快打开这个应用", description: "展示给用户的理由")
                       ], returns: "宿主展示添加流程及结果",
                       usage: call("addToHomeScreen", "{ reason: '以后更快打开这个应用' }"), demo: "addToHomeScreen")),
         ] + mediaInterfaces + [
