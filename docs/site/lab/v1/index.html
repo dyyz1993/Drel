@@ -8,12 +8,19 @@
   html, body { margin: 0; height: 100%; background: transparent; font: 16px -apple-system, system-ui, sans-serif; }
   #call { width: 100%; height: 100%; border: 0; border-radius: 12px; background: #4F6AF6; color: #fff; font-size: 17px; font-weight: 600; }
   #call:disabled { background: #c9ced6; color: #fff; }
+  @media (prefers-color-scheme: dark) {
+    #call:disabled { background: #484c58; color: #b9bdc8; }
+  }
 </style>
 </head>
 <body>
 <button id="call" type="button" disabled>准备中…</button>
 <script>
 (function () {
+  // Page/host contract version. The app loads /lab/v1/ and speaks protocol 1;
+  // a change to the message shapes below ships as /lab/v2/.
+  var PAGE_VERSION = '1.0.0';
+
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
   if (!window.BarkBridge) {
@@ -59,6 +66,19 @@
     return value;
   }
 
+  function bridge() {
+    // The host injects window.BarkBridge at document start. Opened in a plain
+    // browser there is none, so say so instead of failing silently.
+    if (!window.BarkBridge || !window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers.barkBridge) {
+      var button = document.getElementById('call');
+      button.textContent = '请在 Drel 的「SDK 体验室」中打开';
+      button.disabled = true;
+      tap('error', 'lab', { error: 'BarkBridge unavailable' });
+      return null;
+    }
+    return window.BarkBridge;
+  }
+
   document.getElementById('call').addEventListener('click', function () {
     if (!pending) return;
     var action = pending.action;
@@ -70,8 +90,10 @@
 
   function run(action, params) {
     var started = Date.now();
+    var bark = bridge();
+    if (!bark) return;
     tap('request', action, params);
-    window.BarkBridge.callNative(action, params).then(function (result) {
+    bark.callNative(action, params).then(function (result) {
       tap('response', action, result, { durationMs: Date.now() - started });
     }, function (error) {
       tap('error', action, { error: String((error && error.message) || error) }, { durationMs: Date.now() - started });
@@ -96,7 +118,7 @@
       document.getElementById('call').disabled = !enabled;
     }
   };
-  tap('ready', 'lab', { userAgent: navigator.userAgent });
+  tap('ready', 'lab', { userAgent: navigator.userAgent, pageVersion: PAGE_VERSION, protocol: 1 });
 })();
 </script>
 </body>

@@ -584,43 +584,31 @@ enum SDKLabRemoteSkills {
     }
 }
 
-/// Example web apps shipped with the lab. One interface can list several.
+/// Example web apps the lab links to. They are pages on the website under
+/// `/lab/examples/`, so they are updated with the site and use the real SDK
+/// from a real origin. One interface can list several.
 struct SDKLabExampleApp: Identifiable, Equatable {
     let id: String
     let name: String
     let summary: String
     let url: URL
-    let html: String
     let interfaces: [String]
-
-    /// Writes the bundled preview HTML to a temporary file so the release
-    /// build can still open it with the host browser.
-    func previewURL() -> URL? {
-        let fileName = "sdk-lab-\(id).html"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        do {
-            try html.write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            return nil
-        }
-    }
 }
 
 enum SDKLabExampleApps {
+    private static let base = URL(string: "https://drel.app/lab/examples/")!
+
     static let all: [SDKLabExampleApp] = [
         SDKLabExampleApp(
             id: "gyro-charge", name: "陀螺充能",
             summary: "轻转手机，在 20 秒内把能量充到 100。",
-            url: URL(string: "https://drel.app/sdk/examples/gyro-charge/v1/")!,
-            html: Self.gyroChargeHTML,
+            url: base.appendingPathComponent("gyro-charge/v1/index.html"),
             interfaces: ["sensors"]
         ),
         SDKLabExampleApp(
             id: "motion-compass", name: "旋转指针",
             summary: "把 Z 轴角速度映射到指针，观察转动方向和快慢。",
-            url: URL(string: "https://drel.app/sdk/demos/motion-compass/v1/")!,
-            html: Self.motionCompassHTML,
+            url: base.appendingPathComponent("motion-compass/v1/index.html"),
             interfaces: ["sensors"]
         ),
     ]
@@ -628,80 +616,5 @@ enum SDKLabExampleApps {
     static func apps(for interfaceID: String) -> [SDKLabExampleApp] {
         all.filter { $0.interfaces.contains(interfaceID) }
     }
-
-    private static let gyroChargeHTML = """
-    <!doctype html>
-    <html lang="zh-CN">
-    <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>陀螺充能</title>
-    <style>
-    body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
-    .wrap { padding:24px 20px; }
-    h1 { font-size:24px; margin:0 0 8px; }
-    p { margin:0 0 16px; color:#61667e; line-height:1.5; }
-    .bar { height:10px; background:#e7e9f4; border-radius:6px; overflow:hidden; }
-    .bar span { display:block; height:100%; width:0; background:linear-gradient(90deg,#5147c9,#2b9b86); transition:width .15s; }
-    button { margin-top:18px; width:100%; height:44px; border:0; border-radius:10px; background:#5147c9; color:#fff; font-size:15px; font-weight:600; }
-    .tip { margin-top:12px; font-size:12px; color:#61667e; }
-    </style>
-    </head>
-    <body>
-    <div class="wrap">
-    <h1>陀螺充能</h1>
-    <p>轻转手机，把能量充到 100。</p>
-    <div class="bar"><span id="fill"></span></div>
-    <button id="charge">手动充能</button>
-    <div class="tip">示例应用 · 原生半屏</div>
-    </div>
-    <script>
-    const fill = document.getElementById('fill');
-    let value = 0;
-    document.getElementById('charge').addEventListener('click', () => {
-      value = Math.min(100, value + 10);
-      fill.style.width = value + '%';
-    });
-    </script>
-    </body>
-    </html>
-    """
-
-    private static let motionCompassHTML = """
-    <!doctype html>
-    <html lang="zh-CN">
-    <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>旋转指针</title>
-    <style>
-    body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
-    .wrap { padding:24px 20px; text-align:center; }
-    h1 { font-size:24px; margin:0 0 8px; }
-    p { margin:0 0 16px; color:#61667e; line-height:1.5; }
-    .dial { position:relative; width:110px; height:110px; margin:0 auto 12px; border:1px solid #ddd7f5; border-radius:50%; background:repeating-conic-gradient(from -3deg,#d8d0f1 0 1deg,transparent 1deg 15deg),#f1edfc; }
-    .needle { position:absolute; left:50%; top:50%; width:3px; height:38px; background:#6553d1; transform-origin:50% 100%; transform:translate(-50%,-100%) rotate(0deg); transition:transform .12s; }
-    button { margin-top:12px; width:100%; height:44px; border:0; border-radius:10px; background:#5147c9; color:#fff; font-size:15px; font-weight:600; }
-    .tip { margin-top:12px; font-size:12px; color:#61667e; }
-    </style>
-    </head>
-    <body>
-    <div class="wrap">
-    <h1>旋转指针</h1>
-    <p>左右转动手机，观察指针方向。</p>
-    <div class="dial"><div class="needle" id="needle"></div></div>
-    <button id="rotate">手动转动</button>
-    <div class="tip">示例应用 · 原生半屏</div>
-    </div>
-    <script>
-    const needle = document.getElementById('needle');
-    let angle = 0;
-    document.getElementById('rotate').addEventListener('click', () => {
-      angle = (angle + 30) % 360;
-      needle.style.transform = 'translate(-50%,-100%) rotate(' + angle + 'deg)';
-    });
-    </script>
-    </body>
-    </html>
-    """
 }
+
