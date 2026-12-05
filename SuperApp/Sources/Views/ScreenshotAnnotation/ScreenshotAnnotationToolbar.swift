@@ -126,7 +126,3 @@ private extension NSLayoutConstraint {
         return self
     }
 }
-
-private extension Font {
-    static func app(_ font: UIFont) -> UIFont { font }
-}

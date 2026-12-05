@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import UIKit
+import WebBridgeKit
 
 /// One mark the user drew on a screenshot, stored in image coordinates
 /// (origin top-left, points of the image's own size) so it does not move when

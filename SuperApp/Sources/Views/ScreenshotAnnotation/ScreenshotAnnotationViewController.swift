@@ -1,4 +1,5 @@
 import UIKit
+import WebBridgeKit
 
 /// Full-screen editor shown after a screenshot: the user can mark the image
 /// (frames, notes), zoom with two fingers, and either send the result or
@@ -110,7 +111,15 @@ enum ScreenshotAnnotationDebugLaunch {
     static let argument = "--show-annotation-editor"
 
     static func presentIfRequested(on root: UIViewController?) {
-        guard ProcessInfo.processInfo.arguments.contains(argument), let root else { return }
+        guard ProcessInfo.processInfo.arguments.contains(argument) else { return }
+        // The scene's window is not attached yet during didFinishLaunching;
+        // present once the app is active, like the other UI-test entry points.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { present() }
+    }
+
+    private static func present() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let root = (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.keyWindow?.rootViewController else { return }
         let size = UIScreen.main.bounds.size
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -126,7 +135,8 @@ enum ScreenshotAnnotationDebugLaunch {
             NotificationCenter.default.post(name: .init("ScreenshotAnnotationDebugResult"), object: name)
             NSLog("ScreenshotAnnotationDebug result=%@", name)
         }
-        editor.accessibilityIdentifier = "annotation.editor"
+        editor.view.accessibilityIdentifier = "annotation.editor"
+        editor.view.isAccessibilityElement = true
         root.present(editor, animated: false)
     }
 }
