@@ -1,6 +1,6 @@
 # Drel 1.5.9 App Review Notes
 
-Status: prepared 2026-12-05 for build 174 (TestFlight).
+Status: prepared 2026-12-05 for build 175 (TestFlight).
 
 ## What changed
 
@@ -19,9 +19,11 @@ can use:
   the page receives a local file and uses its own upload channel.
 - Parameters: `edit` (default `true`), `format` (`webp` default, `jpeg`,
   `png`), `quality` (1.0 = lossless for webp), `maxDimension` (0 = original).
-- Annotation editor — pinch to zoom (1×–5×), rectangle marks, text, undo,
-  clear, cancel. "Send" works with or without marks. It is host UI shipped in
-  the app, not a web view.
+- Annotation editor — pinch to zoom (1×–5×), rectangle marks, mosaic,
+  text, undo, clear, cancel. "Send" works with or without marks. It is host
+  UI shipped in the app, not a web view. The mosaic (build 175) downsamples
+  the dragged region and scales it back up, so what was under it is not
+  recoverable from the exported file; it reads no data and sends nothing.
 - WebP encoding uses libwebp (BSD-3-Clause, Google), linked statically
   (+347 KB arm64 Release). It is listed in Third-Party Licenses. iOS cannot
   write WebP with ImageIO, which is why the library is needed.
@@ -64,9 +66,9 @@ Rows for the capabilities this release touches:
 2. Search for `capture`, open "截图标注" and tap "调用 截图标注".
 3. The consent panel appears. Allow once. The editor opens on the screenshot
    of the lab page itself.
-4. Pinch to zoom, draw a rectangle with "框选", add text with "文字", undo.
-   Tap "发送". The page shows a result with `format: webp` and
-   `lossless: true`.
+4. Pinch to zoom, draw a rectangle with "框选", drag a region with
+   "马赛克" (it pixelates as you drag), add text with "文字", undo. Tap
+   "发送". The page shows a result with `format: webp` and `lossless: true`.
 5. Tap the call again and "取消" in the editor: the page receives
    `status: cancelled` and no file is kept.
 6. Revoke the app's grant in Drel's permission management and confirm the

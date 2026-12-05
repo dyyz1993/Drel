@@ -40,6 +40,16 @@ Each release line carries three pieces of evidence:
   demo, so the whole flow can be tried from the app. — Scope: `App` —
   Verified: `simulator` —
   Evidence: [docs/release/1.5.9/verification-174.md](docs/release/1.5.9/verification-174.md)
+- Mosaic in the annotation editor (build 175). A screenshot taken for
+  feedback often has things that must be hidden — keys, phone numbers, chat
+  content — so the editor gains a 马赛克 tool: drag a region as with 框选, the
+  region is pixelated while dragging. It is a real redaction, not
+  pixelation alone: the region is downsampled (one block per pixel, which
+  averages every source pixel in the block) and scaled back up into hard
+  blocks, so no source pixel survives as itself; the tile covers every pixel
+  the mark touches, so an edge that falls between pixels leaves no hairline
+  of the original. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-175.md](docs/release/1.5.9/verification-175.md)
 
 ### Fixed
 
@@ -59,8 +69,9 @@ Each release line carries three pieces of evidence:
 
 ### Known issues
 
-- The annotation editor has rectangle and text marks, zoom and undo; no
-  arrow tool, crop, or moving a placed text mark.
+- The annotation editor has rectangle, mosaic and text marks, zoom and undo
+  (build 175; 174 shipped without the mosaic tool); no arrow tool, crop, or
+  moving a placed text mark.
 - The consent panel for the lab's `local.*` grants and the editor on a
   physical device are not verified on hardware; everything here is
   simulator evidence.
