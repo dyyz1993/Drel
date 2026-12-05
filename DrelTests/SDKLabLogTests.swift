@@ -209,7 +209,17 @@ final class SDKLabVerdictTests: XCTestCase {
             XCTAssertFalse(interface.parameters.filter(\.required).contains { $0.options != nil && ($0.options?.isEmpty ?? true) })
         }
         let demos = Set(interfaces.compactMap(\.demo))
-        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture"])
+        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture",
+                               "pickImage", "pickVideo", "getLocation", "share", "fullscreen", "clipboard",
+                               "addToHomeScreen", "runtime", "getCapabilities"])
+        // Every interface a page can exercise must have a 调用 button; only the
+        // ones explained by `howItIsTriggered` (server / host initiated) may go
+        // without. A new entry that ships neither is the "no button" regression.
+        let withoutButton = interfaces.filter { $0.demo == nil && $0.howItIsTriggered == nil }
+        XCTAssertEqual(withoutButton.map(\.id), [], "these entries have neither a demo button nor an explanation")
+        let explained = interfaces.filter { $0.demo == nil && $0.howItIsTriggered != nil }.map(\.id).sorted()
+        XCTAssertEqual(explained, ["app-link", "approval-response", "approval-status", "bark-push", "offline", "open-web-preview", "push", "route"],
+                       "exactly the server/host-initiated or multi-step interfaces go without a button")
     }
 
     func testEveryInterfaceContractIncludesInputOutputAndError() throws {

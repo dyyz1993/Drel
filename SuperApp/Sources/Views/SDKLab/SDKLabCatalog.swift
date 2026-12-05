@@ -115,6 +115,22 @@ struct SDKLabInterface: Identifiable, Equatable {
         }
     }
 
+    /// For interfaces without a 调用 button: one line on what triggers them.
+    /// `nil` for everything a page can call itself.
+    var howItIsTriggered: String? {
+        switch id {
+        case "push": return "这是服务端接口：由你的业务服务器调用（带设备 key），不是在页面里点出来的。上面是可直接用的请求示例。"
+        case "route": return "这是推送附带的参数：发推送时带上 appId 和 route，用户点通知时 Drel 校验后打开对应页面。"
+        case "offline": return "这是宿主协议：应用清单声明离线包后，Drel 在启动时校验签名和摘要；断网时走本地包。"
+        case "app-link": return "这是外部链接：其它 App 或网页打开 drel://app 链接时，Drel 校验可信应用后打开。可以从 Safari 地址栏试。"
+        case "bark-push", "approval-status", "approval-response":
+            return "这是服务端接口：由你的业务服务器调用（带设备 key），上面是可直接用的请求示例。"
+        case "open-web-preview":
+            return "这是多步 SDK 流程（取能力 → 挂到手势属性 → 用一次性 URL 打开），需要页面先有授权 URL。「示例应用」里有现成的半屏 / 全屏体验。"
+        default: return nil
+        }
+    }
+
     /// Usage text copied to the clipboard, stamped with the running versions.
     func usageText(version: SDKLabVersion) -> String {
         var lines = ["// \(name) (\(id)) — \(summary)"]
@@ -239,7 +255,7 @@ enum SDKLabCatalog {
                       support: .available, parameters: [
                           parameter("accuracy", .enumeration(["best", "high", "medium", "low"]), default: "high", description: "定位精度")
                       ], returns: "data.latitude · data.longitude · data.accuracy",
-                      usage: call("getLocation", "{ accuracy: 'high' }"))),
+                      usage: call("getLocation", "{ accuracy: 'high' }"), demo: "getLocation")),
             interface(.init(id: "vibrate", kind: .javascript, category: .interaction, name: "短振动", symbol: "vibrate",
                       summary: "\(trusted)。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [],
@@ -256,14 +272,14 @@ enum SDKLabCatalog {
                           parameter("url", .string, description: "分享 URL"),
                           parameter("image", .string, description: "Base64 图片")
                       ], returns: "系统分享面板及调用结果",
-                      usage: call("share", "{ text: '这是分享示例' }"))),
+                      usage: call("share", "{ text: '这是分享示例' }"), demo: "share")),
             interface(.init(id: "fullscreen", kind: .javascript, category: .interaction, name: "当前页面全屏", symbol: "fullscreen",
                       summary: "切换当前页面的宿主导航栏和状态栏。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [
                           parameter("enabled", .boolean, required: true, description: "进入或退出全屏")
                       ], returns: "data.fullscreen",
-                      usage: call("fullscreen", "{ enabled: true }"))),
+                      usage: call("fullscreen", "{ enabled: true }"), demo: "fullscreen")),
             interface(.init(id: "clipboard", kind: .javascript, category: .interaction, name: "剪贴板", symbol: "clipboard",
                       summary: "读写系统剪贴板。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
@@ -271,14 +287,14 @@ enum SDKLabCatalog {
                           parameter("action", .enumeration(["read", "write"]), required: true, description: "读取或写入"),
                           parameter("text", .string, description: "写入时必填")
                       ], returns: "读取时返回 data.text",
-                      usage: call("clipboard", "{ action: 'read' }"))),
+                      usage: call("clipboard", "{ action: 'read' }"), demo: "clipboard")),
             interface(.init(id: "addToHomeScreen", kind: .javascript, category: .interaction, name: "添加到应用页", symbol: "addToHomeScreen",
                       summary: "把已注册应用添加到 Drel 应用页。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [
                           parameter("reason", .string, required: true, description: "展示给用户的理由")
                       ], returns: "宿主展示添加流程及结果",
-                      usage: call("addToHomeScreen", "{ reason: '以后更快打开这个应用' }"))),
+                      usage: call("addToHomeScreen", "{ reason: '以后更快打开这个应用' }"), demo: "addToHomeScreen")),
         ] + mediaInterfaces + [
             interface(.init(id: "open-web-preview", kind: .javascript, category: .media, name: "网页预览", symbol: "DrelWebPreview.open()",
                       summary: "在原生半屏或全屏预览中打开网页。",
@@ -303,7 +319,8 @@ enum SDKLabCatalog {
                       version: "运行时字段", hostSupport: "最早版本待核实",
                       support: .unknown, parameters: [],
                       returns: "appVersion · buildNumber · bridgeVersion · isOfflinePackage",
-                      usage: "const { appVersion, buildNumber, bridgeVersion, isOfflinePackage } = window.DrelRuntime ?? {};")),
+                      usage: "const { appVersion, buildNumber, bridgeVersion, isOfflinePackage } = window.DrelRuntime ?? {};",
+                      demo: "runtime")),
             interface(.init(id: "getCapabilities", kind: .javascript, category: .runtime, name: "能力查询", symbol: "getCapabilities",
                       summary: "查询宿主开放范围及当前网页的声明和授权状态。",
                       version: "响应 Schema v1", hostSupport: "App Store 1.5.4 (143)",
@@ -312,7 +329,7 @@ enum SDKLabCatalog {
                       usage: """
                       const result = await window.BarkBridge?.callNative('getCapabilities', {});
                       const actions = result?.success ? result.data.actions : {};
-                      """)),
+                      """, demo: "getCapabilities")),
             interface(.init(id: "push", kind: .http, category: .notifications, name: "发送推送", symbol: "POST /push",
                       summary: "从业务服务发送通知。",
                       version: "Push v2 · Bark 兼容", hostSupport: "Bark 兼容范围 Drel 1.4.x",
