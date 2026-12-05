@@ -1127,16 +1127,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     /// Wires the SDK's trusted add-to-home action to Drel's own app catalog.
     /// JavaScript cannot choose an arbitrary URL; the provider re-resolves the
-    /// document back to a registered manifest and the activation store filters
-    /// what appears on the home grid.
+    /// document back to the registered manifest whose own start directory (or
+    /// a declared route) contains it, never a same-origin sibling such as the
+    /// SDK Lab page; the activation store filters what appears on the grid.
     private static func configureHomeScreenPresenter() {
         let runtime = HTMLAppRuntimeCenter.shared
         WebBridgeHostCapabilityPolicy.homeScreenContextProvider = { documentURL, origin in
-            guard let manifest = runtime.trustRegistry.registeredManifests().first(where: {
-                $0.allows(documentURL: documentURL)
-            }), HTMLAppOrigin.canonicalOrigin(forDocumentURL: documentURL) == origin else {
-                return nil
-            }
+            guard let manifest = DrelHomeScreenScope.owner(
+                of: documentURL, origin: origin,
+                manifests: runtime.trustRegistry.registeredManifests(),
+                isHostOwnedDocument: SDKLabBridgeHost.LabSite.isLabURL
+            ) else { return nil }
             return HTMLAppHomeScreenTarget(
                 manifest: manifest,
                 documentURL: documentURL,
