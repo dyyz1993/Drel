@@ -267,6 +267,23 @@ private struct SDKLabInterfaceView: View {
                 .padding(ThemeTokens.Spacing.md)
                 .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
             if let copied { Text(copied).font(.caption).foregroundColor(Color.appTextSecondary) }
+            // Interfaces that are not page-initiated calls (an HTTP endpoint
+            // a server hits, or a host protocol the system triggers) have no
+            // "调用" button by design. Say so instead of leaving a page that
+            // looks like it is missing one.
+            if interface.demo == nil, let how = interface.howItIsTriggered {
+                HStack(alignment: .top, spacing: ThemeTokens.Spacing.sm) {
+                    Image(uiImage: LucideIcon.info.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage())
+                        .renderingMode(.template)
+                        .foregroundColor(Color.appTextSecondary)
+                    Text(how)
+                        .font(.caption)
+                        .foregroundColor(Color.appTextSecondary)
+                }
+                .padding(ThemeTokens.Spacing.sm)
+                .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                .accessibilityIdentifier("sdkLab.howTriggered")
+            }
         }
     }
 
