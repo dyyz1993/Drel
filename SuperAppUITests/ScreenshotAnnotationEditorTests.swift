@@ -12,10 +12,10 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         app.launch()
     }
 
-    private func waitForEditor() -> XCUIElement {
-        let editor = app.otherElements["annotation.editor"].firstMatch
-        XCTAssertTrue(editor.waitForExistence(timeout: 15), "the editor must be presented by the launch argument")
-        return editor
+    /// The editor is presented full screen; its toolbar is what proves it is
+    /// on screen and it is what every case drives.
+    private func waitForEditor() {
+        XCTAssertTrue(app.buttons["annotation.send"].waitForExistence(timeout: 15), "the editor must be presented by the launch argument")
     }
 
     func testToolbarShowsEveryControl() {
@@ -46,7 +46,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         }
         app.buttons["annotation.send"].tap()
         wait(for: [result], timeout: 10)
-        XCTAssertFalse(app.otherElements["annotation.editor"].exists, "the editor dismisses after send")
+        XCTAssertFalse(app.buttons["annotation.send"].exists, "the editor dismisses after send")
     }
 
     func testCancelReturnsNil() {
@@ -56,7 +56,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         }
         app.buttons["annotation.cancel"].tap()
         wait(for: [result], timeout: 10)
-        XCTAssertFalse(app.otherElements["annotation.editor"].exists)
+        XCTAssertFalse(app.buttons["annotation.send"].exists)
     }
 
     func testTextToolCommitsTypedText() {

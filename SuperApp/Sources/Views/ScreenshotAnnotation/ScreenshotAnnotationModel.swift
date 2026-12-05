@@ -122,10 +122,12 @@ enum ScreenshotAnnotationRenderer {
             ThemeTokens.Color.error.setStroke()
             path.stroke()
         case .text(let text, let point):
-            // Fixed size in image points: the same value the canvas draws
-            // with, so what the user sees is what gets exported.
+            // Sized from the body token but fixed for the export: mark text
+            // is laid out in image points and must not reflow with the
+            // user's Dynamic Type setting, or the flattened result would not
+            // match what was drawn on screen.
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 16, weight: .semibold), // swiftlint:disable:this prefer_dynamic_type
+                .font: ScreenshotAnnotationMarkFont.font(scale: 1),
                 .foregroundColor: ThemeTokens.Color.error
             ]
             let drawn = (text as NSString).size(withAttributes: attributes)
