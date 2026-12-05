@@ -329,11 +329,17 @@ def released_tree_sources(marketing: str | None, build: str | None) -> dict[str,
     tag = f"v{marketing}+{build}"
     if not run_git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"]):
         return {}
-    sources: dict[str, str] = {}
-    for key, path in (("project", "project.yml"), *(("allowlist", p) for p in ALLOWLIST_SOURCES)):
+    sources: dict[str, object] = {}
+    project = run_git(["show", f"{tag}:project.yml"])
+    if project:
+        sources["project"] = project
+    allowlist: list[str] = []
+    for path in ALLOWLIST_SOURCES:
         content = run_git(["show", f"{tag}:{path}"])
         if content:
-            sources.setdefault(key, []).append(content)
+            allowlist.append(content)
+    if allowlist:
+        sources["allowlist"] = allowlist
     return sources
 
 
