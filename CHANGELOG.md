@@ -27,7 +27,9 @@ Each release line carries three pieces of evidence:
   form, and each request, response and event appears as its own redacted,
   size-limited log entry (16 KB per payload by default, 4-64 KB adjustable)
   with separate copy buttons. Sensor examples open in the native half-screen
-  host. — Scope: `App` — Verified: `simulator` —
+  host. The lab page and its two example apps are served from the website
+  under `https://drel.app/lab/` (protocol version in the path), so they can be
+  updated without an App release. — Scope: `App` — Verified: `simulator` —
   Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
 - SDK feedback and the Skill index. The Lab posts its sanitized log to
   `POST https://api.drel.app/api/v1/sdk-feedback` with the paired official
@@ -102,8 +104,22 @@ Each release line carries three pieces of evidence:
   opened behind a flag has to be declared in the release notes and the review
   notes. — Scope: `App` — Verified: `manual` —
   Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
+- The SDK Lab's device demo in build 172. In the Store configuration the
+  bundled demo page was deleted by the release strip step, the page loaded
+  from `file://` and so had no origin for the bridge, selecting an interface
+  presented a leftover placeholder sheet over its detail, and the lab stacked
+  a second navigation bar. The page now lives on the website, the host hides
+  its own bar while the lab is on screen, and WebBridgeKit 1.4.7 lets the host
+  vouch for the lab page so declaration-only actions run on the user's tap;
+  grant-based actions still show the consent panel first. — Scope: `Bridge` —
+  Verified: `simulator` —
+  Evidence: [docs/release/1.5.8/verification-172.md](docs/release/1.5.8/verification-172.md)
 
 ### Known issues
+
+- Build 172 shipped the SDK Lab in the broken state described under Fixed:
+  its directory and detail pages open, but no device call can succeed. Build
+  173 is the first build in which the lab works.
 
 - Nothing in 1.5.8 has been exercised on the shipped archive. The
   physical-device evidence comes from the isolated QA package

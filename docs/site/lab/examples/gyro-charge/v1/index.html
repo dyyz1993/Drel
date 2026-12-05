@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>陀螺充能 · Drel SDK 示例</title>
+<style>
+body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
+@media (prefers-color-scheme: dark) { body { background:#15161c; color:#eceef4; } p, .tip { color:#9aa0b4 !important; } .bar { background:#2a2d38 !important; } }
+.wrap { padding:24px 20px calc(24px + env(safe-area-inset-bottom)); }
+h1 { font-size:24px; margin:0 0 8px; }
+p { margin:0 0 16px; color:#61667e; line-height:1.5; }
+.bar { height:10px; background:#e7e9f4; border-radius:6px; overflow:hidden; }
+.bar span { display:block; height:100%; width:0; background:linear-gradient(90deg,#5147c9,#2b9b86); transition:width .15s; }
+button { margin-top:18px; width:100%; height:44px; border:0; border-radius:10px; background:#5147c9; color:#fff; font-size:15px; font-weight:600; }
+button:disabled { opacity:.55; }
+.tip { margin-top:12px; font-size:12px; color:#61667e; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>陀螺充能</h1>
+  <p>轻转手机，把能量充到 100。</p>
+  <div class="bar"><span id="fill"></span></div>
+  <button id="start">开始充能</button>
+  <div class="tip" id="tip">示例应用 · 原生半屏</div>
+</div>
+<script>
+(function () {
+  var fill = document.getElementById('fill');
+  var start = document.getElementById('start');
+  var tip = document.getElementById('tip');
+  var value = 0;
+  var running = false;
+
+  function render() { fill.style.width = value + '%'; }
+
+  // Same event contract the SDK documents for `sensors`.
+  window.addEventListener('bark_onGyroscopeChange', function (event) {
+    var detail = event.detail || {};
+    var magnitude = Math.abs(detail.x || 0) + Math.abs(detail.y || 0) + Math.abs(detail.z || 0);
+    if (magnitude < 0.25) return; // ignore hand tremor
+    value = Math.min(100, value + magnitude * 0.9);
+    render();
+    if (value >= 100) stop('充满！停一秒自动结束');
+  });
+
+  function stop(reason) {
+    if (!running) return;
+    running = false;
+    start.disabled = false;
+    start.textContent = value >= 100 ? '再来一次' : '开始充能';
+    tip.textContent = reason;
+    if (window.BarkBridge) window.BarkBridge.callNative('sensors', { action: 'stopGyroscope' });
+  }
+
+  start.addEventListener('click', function () {
+    if (!window.BarkBridge) { tip.textContent = '这个页面要在 Drel 里打开才能读取陀螺仪'; return; }
+    if (running) { stop('已停止'); return; }
+    value = 0; render();
+    running = true;
+    start.disabled = true;
+    start.textContent = '充能中…转动手机';
+    tip.textContent = '示例应用 · 原生半屏';
+    // A user gesture on the page is what lets the bridge start the stream.
+    window.BarkBridge.callNative('sensors', { action: 'startGyroscope', interval: 0.05 }).then(function () {
+      setTimeout(function () { if (running && value < 100) { running = false; start.disabled = false; start.textContent = '继续充能'; tip.textContent = '没有检测到转动，点一下再试'; window.BarkBridge.callNative('sensors', { action: 'stopGyroscope' }); } }, 20000);
+    }, function (error) {
+      running = false; start.disabled = false; start.textContent = '开始充能';
+      tip.textContent = '未能启动陀螺仪：' + (error && error.message ? error.message : String(error));
+    });
+  });
+})();
+</script>
+</body>
+</html>
