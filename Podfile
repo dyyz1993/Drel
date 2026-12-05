@@ -17,6 +17,11 @@ project 'Drel.xcodeproj',
 def app_pods
   wbk_path = ENV.fetch('WBK_FRAMEWORK_PATH', '../WebBridgeKit-Framework')
   pod 'WebBridgeKit', :path => wbk_path
+  # captureScreenshot encodes WebP on device; iOS cannot write WebP with
+  # ImageIO, so the encoder is libwebp behind the Capture subspec. The C
+  # pod has no module map, hence :modular_headers.
+  pod 'WebBridgeKit/Capture', :path => wbk_path
+  pod 'libwebp', '~> 1.6', :modular_headers => true
   pod 'Kingfisher', '~> 7.0'
   pod 'SnapKit'
   pod 'RxSwift', '~> 6.0'
