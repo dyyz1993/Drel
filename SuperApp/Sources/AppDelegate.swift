@@ -1135,7 +1135,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         WebBridgeHostCapabilityPolicy.homeScreenContextProvider = { documentURL, origin in
             guard let manifest = DrelHomeScreenScope.owner(
                 of: documentURL, origin: origin,
-                manifests: runtime.trustRegistry.registeredManifests()
+                manifests: runtime.trustRegistry.registeredManifests(),
+                isHostOwnedDocument: SDKLabBridgeHost.LabSite.isLabURL
             ) else { return nil }
             return HTMLAppHomeScreenTarget(
                 manifest: manifest,

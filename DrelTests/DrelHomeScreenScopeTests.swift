@@ -59,6 +59,35 @@ final class DrelHomeScreenScopeTests: XCTestCase {
         XCTAssertFalse(DrelHomeScreenScope.owns(page, safeAreaProbe()))
     }
 
+    /// A root start URL owns the whole origin by the directory rule, so on a
+    /// phone where the sibling app is registered at the root the lab page
+    /// would still be claimed. The lab is a host-owned document: it belongs
+    /// to no app regardless of what else shares its origin.
+    func testHostOwnedLabPageIsNeverClaimedEvenByARootStartApp() throws {
+        let rootApp = manifest(
+            "app.root.test",
+            startURL: "\(drelOrigin)/index.html",
+            origin: drelOrigin,
+            routes: ["/index.html"]
+        )
+        let lab = URL(string: "https://drel.app/lab/v1/")!
+        XCTAssertEqual(rootApp.appID, DrelHomeScreenScope.owner(of: lab, origin: drelOrigin, manifests: [rootApp])?.appID,
+                       "precondition: a root start URL claims the whole origin")
+        let owner = DrelHomeScreenScope.owner(
+            of: lab, origin: drelOrigin, manifests: [rootApp],
+            isHostOwnedDocument: SDKLabBridgeHost.LabSite.isLabURL
+        )
+        XCTAssertNil(owner, "the SDK Lab page must never resolve to an app")
+        // The exclusion is limited to the lab: another page on the origin
+        // still resolves to the root app.
+        let other = URL(string: "https://drel.app/other/page.html")!
+        XCTAssertEqual(
+            rootApp.appID,
+            DrelHomeScreenScope.owner(of: other, origin: drelOrigin, manifests: [rootApp],
+                                     isHostOwnedDocument: SDKLabBridgeHost.LabSite.isLabURL)?.appID
+        )
+    }
+
     // MARK: - Ownership
 
     func testAppOwnsItsStartPageAndPagesUnderItsStartDirectory() throws {

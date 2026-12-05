@@ -13,9 +13,17 @@ import WebBridgeKit
 enum DrelHomeScreenScope {
     /// The manifest that owns `documentURL`, or nil when the page belongs to
     /// no registered app. When several manifests own it, the one with the
-    /// deepest start directory wins.
-    static func owner(of documentURL: URL, origin: String, manifests: [HTMLAppManifest]) -> HTMLAppManifest? {
+    /// deepest start directory wins. A document the host itself owns (the SDK
+    /// Lab page) belongs to no app even when an app's start URL sits at the
+    /// origin root and would otherwise claim the whole origin.
+    static func owner(
+        of documentURL: URL,
+        origin: String,
+        manifests: [HTMLAppManifest],
+        isHostOwnedDocument: (URL) -> Bool = { _ in false }
+    ) -> HTMLAppManifest? {
         guard HTMLAppOrigin.canonicalOrigin(forDocumentURL: documentURL) == origin else { return nil }
+        guard !isHostOwnedDocument(documentURL) else { return nil }
         var best: (manifest: HTMLAppManifest, depth: Int)?
         for manifest in manifests where owns(documentURL, manifest) {
             let depth = startDirectoryDepth(of: manifest)
