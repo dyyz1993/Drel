@@ -18,6 +18,17 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         XCTAssertTrue(app.buttons["annotation.send"].waitForExistence(timeout: 15), "the editor must be presented by the launch argument")
     }
 
+    /// The debug entry point shows the editor's result on screen, because a
+    /// notification posted in the app process never reaches the test process.
+    private func waitForResult(prefix: String) -> String {
+        let label = app.staticTexts["annotation.debugResult"]
+        XCTAssertTrue(label.waitForExistence(timeout: 10), "the editor must report its result on screen")
+        XCTAssertTrue(label.label.hasPrefix(prefix), "expected a result starting with \(prefix), got \(label.label)")
+        return label.label
+    }
+
+    private var canvas: XCUIElement { app.scrollViews["annotation.canvas"].firstMatch }
+
     func testToolbarShowsEveryControl() {
         waitForEditor()
         for identifier in ["annotation.cancel", "annotation.undo", "annotation.clear",
@@ -29,11 +40,10 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     func testDraggingWithTheRectToolAddsAMarkThatUndoRemoves() {
         waitForEditor()
-        let canvas = app.scrollViews.firstMatch
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
-        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.3))
-        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end)
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.35))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.55))
+        start.press(forDuration: 0.1, thenDragTo: end)
         XCTAssertTrue(app.buttons["annotation.undo"].isEnabled, "undo becomes enabled after a mark")
         app.buttons["annotation.undo"].tap()
         XCTAssertFalse(app.buttons["annotation.undo"].isEnabled, "undo removes the mark and disables itself")
@@ -41,28 +51,23 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     func testSendWithoutMarksReturnsAnImageOfTheScreenshotSize() {
         waitForEditor()
-        let result = expectation(forNotification: .init("ScreenshotAnnotationDebugResult"), object: nil) { notification in
-            (notification.object as? String)?.hasPrefix("sent ") == true
-        }
         app.buttons["annotation.send"].tap()
-        wait(for: [result], timeout: 10)
+        let result = waitForResult(prefix: "sent ")
+        XCTAssertTrue(result.contains("x"), "the result carries the image size: \(result)")
         XCTAssertFalse(app.buttons["annotation.send"].exists, "the editor dismisses after send")
     }
 
     func testCancelReturnsNil() {
         waitForEditor()
-        let result = expectation(forNotification: .init("ScreenshotAnnotationDebugResult"), object: nil) { notification in
-            (notification.object as? String) == "cancelled"
-        }
         app.buttons["annotation.cancel"].tap()
-        wait(for: [result], timeout: 10)
+        XCTAssertEqual(waitForResult(prefix: "cancelled"), "cancelled")
         XCTAssertFalse(app.buttons["annotation.send"].exists)
     }
 
     func testTextToolCommitsTypedText() {
         waitForEditor()
         app.buttons["annotation.tool.text"].tap()
-        let canvas = app.scrollViews.firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
         let field = app.textFields["annotation.textField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))

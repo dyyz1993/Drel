@@ -132,13 +132,29 @@ enum ScreenshotAnnotationDebugLaunch {
         }
         let editor = ScreenshotAnnotationViewController(image: sample) { image in
             let name = image == nil ? "cancelled" : "sent \(Int(image!.size.width))x\(Int(image!.size.height))"
-            NotificationCenter.default.post(name: .init("ScreenshotAnnotationDebugResult"), object: name)
-            NSLog("ScreenshotAnnotationDebug result=%@", name)
+            showResult(name)
         }
         // Only an identifier: making the container itself an accessibility
         // element would hide every button inside it from UI automation.
         editor.view.accessibilityIdentifier = "annotation.editor"
         root.present(editor, animated: false)
+    }
+
+    /// The result cannot be read across processes from a notification, so it
+    /// is shown on screen where UI automation can read it back.
+    @MainActor
+    private static func showResult(_ result: String) {
+        let label = UILabel()
+        label.text = result
+        label.accessibilityIdentifier = "annotation.debugResult"
+        label.accessibilityLabel = result
+        label.font = ThemeTokens.Typography.rowTitle
+        label.textColor = ThemeTokens.Color.text
+        label.backgroundColor = ThemeTokens.Color.cardBackground
+        label.textAlignment = .center
+        label.frame = CGRect(x: 40, y: 120, width: 260, height: 44)
+        label.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.addSubview(label)
     }
 }
 #endif
