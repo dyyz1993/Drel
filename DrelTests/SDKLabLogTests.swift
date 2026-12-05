@@ -209,7 +209,7 @@ final class SDKLabVerdictTests: XCTestCase {
             XCTAssertFalse(interface.parameters.filter(\.required).contains { $0.options != nil && ($0.options?.isEmpty ?? true) })
         }
         let demos = Set(interfaces.compactMap(\.demo))
-        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic"])
+        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture"])
     }
 
     func testEveryInterfaceContractIncludesInputOutputAndError() throws {
@@ -221,6 +221,30 @@ final class SDKLabVerdictTests: XCTestCase {
             XCTAssertNotNil(definitions["Input"], interface.id)
             XCTAssertNotNil(definitions["Output"], interface.id)
             XCTAssertNotNil(definitions["Error"], interface.id)
+        }
+    }
+
+    func testSampleParametersKeepTheirSchemaTypes() throws {
+        // A call made with the form's initial values must already satisfy the
+        // handler's validation: booleans as booleans, numbers as numbers.
+        for interface in SDKLabCatalog.interfaces() {
+            let data = try XCTUnwrap(interface.sampleParametersJSON.data(using: .utf8), interface.id)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any], interface.id)
+            for parameter in interface.parameters where object[parameter.name] != nil {
+                let value = object[parameter.name]!
+                switch parameter.type {
+                case "boolean":
+                    XCTAssertTrue(value is Bool, "\(interface.id).\(parameter.name) must be a boolean, got \(type(of: value))")
+                case "integer":
+                    XCTAssertTrue(value is Int, "\(interface.id).\(parameter.name) must be an integer, got \(type(of: value))")
+                case "number":
+                    // JSON does not distinguish 1 from 1.0; what matters to a
+                    // handler is that the value is numeric, not a bool/string.
+                    XCTAssertTrue((value as? NSNumber) != nil && CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID(),
+                                  "\(interface.id).\(parameter.name) must be a number, got \(type(of: value))")
+                default: break
+                }
+            }
         }
     }
 
