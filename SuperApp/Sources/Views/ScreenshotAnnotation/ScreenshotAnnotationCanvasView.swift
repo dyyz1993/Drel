@@ -1,4 +1,5 @@
 import UIKit
+import WebBridgeKit
 
 /// The screenshot with the user's marks on top, inside a scroll view that
 /// handles pinch-zoom (1×–5×) and two-finger pan with the system gestures.
