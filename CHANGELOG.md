@@ -20,6 +20,11 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- 从首页移除 in the long-press app sheet (build 178). The sheet shows it
+  only for apps that are on the home grid, asks for confirmation, and the
+  app can be added back from the app center. Until now nothing could take a
+  tile off the grid. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-178.md](docs/release/1.5.9/verification-178.md)
 - Screenshot capture with annotation: `captureScreenshot` takes a snapshot of
   the current web page in the WebKit process and hands it back as a
   short-lived `wbk-blob://` URL (never base64, nothing goes through the JS
@@ -65,6 +70,33 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- `pickImage` and `pickVideo` closed Drel on the Store build after the user
+  chose 允许一次 (build 178; found on an iPhone 13 running build 177, 3/3).
+  The picker was created with a shared photo library, which makes iOS check
+  for a photo-library usage description the Store build deliberately does
+  not ship, and the system terminated the app (SIGKILL, TCC privacy
+  violation). WebBridgeKit 1.5.2 creates the picker without a photo library;
+  the system picker needs no photo permission. — Scope: `Bridge` —
+  Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-178.md](docs/release/1.5.9/verification-178.md)
+- Five of the nine SDK Lab buttons build 177 added did not work on a device
+  (build 178). `runtime` returned `{}` because the lab's own web view never
+  installed the runtime contract; `share` failed with "text and url are
+  required" although the catalogue listed both as optional; `addToHomeScreen`
+  failed with "reason is required" although nothing prefilled the reason;
+  `pickVideo` offered `1080p` / `720p` and the host only accepts `highest` /
+  `p1080` / `p720`. Every required parameter of a button now has a default
+  so the default tap is a valid call, boolean parameters are true/false
+  pickers instead of text fields, and unit tests pin the options to the
+  host's contracts. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-178.md](docs/release/1.5.9/verification-178.md)
+- `addToHomeScreen` called from the SDK Lab page added an unrelated app to
+  the home grid (build 178): the page was matched to the first registered app
+  on its origin, and `https://drel.app/lab/v1/` shares `drel.app` with a
+  test app. A document now belongs to an app only under that app's start
+  directory or a declared route, and the lab page belongs to no app. —
+  Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-178.md](docs/release/1.5.9/verification-178.md)
 - `captureScreenshot` answered 403 "Action is not enabled by the host policy"
   on every call in builds 174 and 175 (build 176). The action was allowlisted
   in the wrong place: the insert ran before the managed-actions branch
@@ -94,9 +126,11 @@ Each release line carries three pieces of evidence:
 - The annotation editor has rectangle, mosaic and text marks, zoom and undo
   (build 175; 174 shipped without the mosaic tool); no arrow tool, crop, or
   moving a placed text mark.
-- The consent panel for the lab's `local.*` grants and the editor on a
-  physical device are not verified on hardware; everything here is
-  simulator evidence.
+- Verified on hardware in build 177: the consent panels for `clipboard`,
+  `getLocation`, `captureScreenshot`, `pickImage` and `pickVideo`, and the
+  annotation editor opening with 框选 / 马赛克 / 文字. Not verified on
+  hardware: the mosaic drag, pinch zoom and text placement in the editor,
+  and the 从首页移除 action of build 178.
 
 ## [1.5.8] — 2026-12-04
 
