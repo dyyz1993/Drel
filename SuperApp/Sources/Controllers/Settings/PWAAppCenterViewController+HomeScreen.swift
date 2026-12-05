@@ -28,7 +28,17 @@ extension PWAAppCenterViewController {
             self?.removeFromHomeScreen(manifest)
         })
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        present(alert, animated: true)
+        // This runs as the app sheet's action handler, i.e. while that sheet
+        // is still animating out; a presentation issued right now is dropped
+        // by UIKit and the tile stays (device pass on build 178). Wait for the
+        // dismissal transition, then present.
+        if let transition = presentedViewController?.transitionCoordinator {
+            transition.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.present(alert, animated: true)
+            }
+        } else {
+            present(alert, animated: true)
+        }
     }
 
     private func removeFromHomeScreen(_ manifest: HTMLAppManifest) {
