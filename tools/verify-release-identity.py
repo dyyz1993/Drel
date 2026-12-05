@@ -41,6 +41,13 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 RELEASE_ROOT = ROOT / "docs" / "release"
 APP_DELEGATE = ROOT / "SuperApp" / "Sources" / "AppDelegate.swift"
 APP_DELEGATE_RELATIVE = "SuperApp/Sources/AppDelegate.swift"
+# Files that add actions to the Store allowlist behind `#if` flags. The
+# literal array lives in the AppDelegate; later trains add `insert(...)`
+# lines next to the feature they enable, so the gate has to read both.
+ALLOWLIST_SOURCES = (
+    APP_DELEGATE_RELATIVE,
+    "SuperApp/Sources/Views/ScreenshotAnnotation/ScreenshotAnnotationPresenter.swift",
+)
 
 # Configurations that actually reach a store or a TestFlight group.
 STORE_CONFIGS = ("Release", "Drel14Release", "Drel15Release", "Drel152Release", "Drel153Release")
@@ -322,15 +329,21 @@ def released_tree_sources(marketing: str | None, build: str | None) -> dict[str,
     tag = f"v{marketing}+{build}"
     if not run_git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"]):
         return {}
-    sources: dict[str, str] = {}
-    for key, path in (("project", "project.yml"), ("delegate", APP_DELEGATE_RELATIVE)):
+    sources: dict[str, object] = {}
+    project = run_git(["show", f"{tag}:project.yml"])
+    if project:
+        sources["project"] = project
+    allowlist: list[str] = []
+    for path in ALLOWLIST_SOURCES:
         content = run_git(["show", f"{tag}:{path}"])
         if content:
-            sources[key] = content
+            allowlist.append(content)
+    if allowlist:
+        sources["allowlist"] = allowlist
     return sources
 
 
-def store_allowlist(conditions: set[str], text: str | None = None) -> tuple[set[str], str]:
+def store_allowlist(conditions: set[str], texts: list[str] | None = None) -> tuple[set[str], str]:
     """Read the Drel 1.5 native action allowlist from the AppDelegate.
 
     The Store build's real capability surface is the
@@ -345,14 +358,18 @@ def store_allowlist(conditions: set[str], text: str | None = None) -> tuple[set[
 
     Returns the action set and a human-readable source description.
     """
-    if text is None:
-        text = APP_DELEGATE.read_text(encoding="utf-8") if APP_DELEGATE.is_file() else None
-    if text is None:
+    if texts is None:
+        texts = [
+            path.read_text(encoding="utf-8")
+            for path in (ROOT / p for p in ALLOWLIST_SOURCES)
+            if path.is_file()
+        ]
+    if not texts:
         return set(STORE_ACTION_ALLOWLIST), "fallback (AppDelegate.swift missing)"
     match = re.search(
         r"#elseif DREL_V2_MANAGED_ACTIONS_ONLY.*?"
         r"nativeActionAllowlist\s*=\s*\[(.*?)\]",
-        text,
+        texts[0],
         re.S,
     )
     if not match:
@@ -360,8 +377,9 @@ def store_allowlist(conditions: set[str], text: str | None = None) -> tuple[set[
     actions = set(re.findall(r'"([A-Za-z][A-Za-z0-9]*)"', match.group(1)))
     if not actions:
         return set(STORE_ACTION_ALLOWLIST), "fallback (allowlist empty)"
-    actions |= conditional_allowlist_actions(text, conditions)
-    return actions, "SuperApp/Sources/AppDelegate.swift"
+    for text in texts:
+        actions |= conditional_allowlist_actions(text, conditions)
+    return actions, ", ".join(ALLOWLIST_SOURCES)
 
 
 def mentioned_actions(text: str, allowlist: set[str]) -> set[str]:
@@ -492,7 +510,11 @@ def main() -> int:
             f"[config] {shipped_config} has no SWIFT_ACTIVE_COMPILATION_CONDITIONS "
             f"in project.yml; pass --config to name the archived configuration."
         )
-    allowlist, allowlist_source = store_allowlist(shipped_conditions, released.get("delegate"))
+    released_allowlist = released.get("allowlist")
+    allowlist, allowlist_source = store_allowlist(
+        shipped_conditions,
+        released_allowlist if released_allowlist is not None else None,
+    )
 
     print("Store-facing configurations:")
     for name in STORE_CONFIGS:
