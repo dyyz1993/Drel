@@ -173,7 +173,23 @@ final class SDKLabBridgeHostTests: XCTestCase {
         }
         wait(for: [ready], timeout: 20)
         wait(for: [answered], timeout: 20)
-        XCTAssertEqual(host.webView.url?.lastPathComponent, "sdk-lab.html", "lab page loaded")
+        // The site serves `/lab/v1/` itself (no `sdk-lab.html` redirect any
+        // more), so assert on the lab address rather than a file name.
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(host.webView.url),
+                      "lab page loaded: \(host.webView.url?.absoluteString ?? "nil")")
+    }
+
+    /// The lab page is a Drel web container: it must carry the same
+    /// `window.DrelRuntime` bootstrap and user agent as every other container,
+    /// otherwise the `runtime` entry's button reads an empty object (build 177).
+    func testHostInstallsTheRuntimeContract() {
+        let host = SDKLabBridgeHost()
+        let configuration = host.webView.configuration
+        XCTAssertTrue(configuration.userContentController.userScripts.contains {
+            $0.injectionTime == .atDocumentStart && $0.source.contains("'DrelRuntime'")
+        }, "the lab page must get window.DrelRuntime")
+        XCTAssertTrue(configuration.applicationNameForUserAgent?.contains("Drel/") == true,
+                      "the lab page must see the Drel user agent")
     }
 }
 
@@ -199,7 +215,7 @@ final class SDKLabVerdictTests: XCTestCase {
 
     /// The catalogue is what the directory renders; every JS entry needs a
     /// demo, a shipped support verdict, or both to be useful in the lab.
-    func testCatalogueEntriesAreWellFormed() {
+    func testCatalogueEntriesAreWellFormed() throws {
         let interfaces = SDKLabCatalog.interfaces()
         XCTAssertGreaterThanOrEqual(interfaces.count, 20)
         XCTAssertEqual(Set(interfaces.map(\.id)).count, interfaces.count, "ids are unique")
@@ -208,6 +224,25 @@ final class SDKLabVerdictTests: XCTestCase {
             XCTAssertFalse(interface.outputParameters.isEmpty, interface.id)
             XCTAssertFalse(interface.parameters.filter(\.required).contains { $0.options != nil && ($0.options?.isEmpty ?? true) })
         }
+        // A default tap must already satisfy the host's validation: every
+        // required parameter of an entry that has a button needs a default
+        // value, or an option list whose first entry is the default. On 177
+        // `addToHomeScreen` was tapped as shipped and the host answered
+        // "reason is required".
+        for interface in interfaces where interface.demo != nil {
+            for parameter in interface.parameters where parameter.required {
+                let hasDefault = parameter.defaultValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                let hasOptions = parameter.options?.isEmpty == false
+                XCTAssertTrue(hasDefault || hasOptions,
+                              "\(interface.id).\(parameter.name) is required but has no default value")
+            }
+        }
+        // The share handler requires text and url together; the catalogue
+        // used to show text alone, so the button failed on every default tap.
+        let share = try XCTUnwrap(interfaces.first { $0.id == "share" })
+        XCTAssertEqual(Set(share.parameters.filter(\.required).map(\.name)), ["text", "url"],
+                       "the host requires both text and url")
+        XCTAssertTrue(share.usage.contains("url: 'https://drel.app/'"), share.usage)
         let demos = Set(interfaces.compactMap(\.demo))
         XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture",
                                "pickImage", "pickVideo", "getLocation", "share", "fullscreen", "clipboard",

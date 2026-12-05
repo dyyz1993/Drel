@@ -87,6 +87,10 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // The lab page is a Drel web container like any other: it must see
+        // the same `window.DrelRuntime` and user agent the runtime contract
+        // installs, otherwise the `runtime` entry reads an empty object.
+        DrelWebRuntimeContract.install(on: configuration)
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = .clear
