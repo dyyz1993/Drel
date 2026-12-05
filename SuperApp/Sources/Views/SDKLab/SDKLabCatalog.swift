@@ -122,6 +122,11 @@ struct SDKLabInterface: Identifiable, Equatable {
         case "push": return "这是服务端接口：由你的业务服务器调用（带设备 key），不是在页面里点出来的。上面是可直接用的请求示例。"
         case "route": return "这是推送附带的参数：发推送时带上 appId 和 route，用户点通知时 Drel 校验后打开对应页面。"
         case "offline": return "这是宿主协议：应用清单声明离线包后，Drel 在启动时校验签名和摘要；断网时走本地包。"
+        case "app-link": return "这是外部链接：其它 App 或网页打开 drel://app 链接时，Drel 校验可信应用后打开。可以从 Safari 地址栏试。"
+        case "bark-push", "approval-status", "approval-response":
+            return "这是服务端接口：由你的业务服务器调用（带设备 key），上面是可直接用的请求示例。"
+        case "open-web-preview":
+            return "这是多步 SDK 流程（取能力 → 挂到手势属性 → 用一次性 URL 打开），需要页面先有授权 URL。「示例应用」里有现成的半屏 / 全屏体验。"
         default: return nil
         }
     }
