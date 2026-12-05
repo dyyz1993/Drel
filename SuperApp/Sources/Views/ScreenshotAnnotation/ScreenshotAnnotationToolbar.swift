@@ -16,9 +16,8 @@ final class ScreenshotAnnotationToolbar: UIView {
     private let clearButton = makeIconButton(LucideIcon.trash, "清空", identifier: "annotation.clear")
     private let rectButton = makeToolButton(title: "框选", icon: LucideIcon.scan, identifier: "annotation.tool.rect")
     private let textButton = makeToolButton(title: "文字", icon: LucideIcon.squarePencil, identifier: "annotation.tool.text")
-    /// Lucide has no pixelation icon; the system grid glyph reads as "blocks"
-    /// and needs no bundled asset.
-    private let mosaicButton = makeToolButton(title: "马赛克", systemImage: "square.grid.3x3", identifier: "annotation.tool.mosaic")
+    /// Lucide has no pixelation glyph; its grid reads as "blocks".
+    private let mosaicButton = makeToolButton(title: "马赛克", lucideId: "layout-grid", identifier: "annotation.tool.mosaic")
     private let sendButton = UIButton(type: .system)
 
     private var tool: ScreenshotAnnotationCanvasView.Tool = .rect
@@ -48,7 +47,9 @@ final class ScreenshotAnnotationToolbar: UIView {
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ThemeTokens.Spacing.screenHorizontal),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: ThemeTokens.Spacing.sm),
             stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -ThemeTokens.Spacing.sm),
-            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            // Icon (18) + padding + caption (metadata) + insets: the bar is
+            // as tall as its content and the caption never spills below it.
+            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 58)
         ])
         cancelButton.addTarget(self, action: #selector(cancel), for: .touchUpInside)
         undoButton.addTarget(self, action: #selector(undo), for: .touchUpInside)
@@ -113,23 +114,30 @@ private func makeToolButton(title: String, icon: LucideIcon, identifier: String)
     makeToolButton(title: title, image: icon.templateImage(pointSize: 18), identifier: identifier)
 }
 
-private func makeToolButton(title: String, systemImage: String, identifier: String) -> UIButton {
-    let image = UIImage(systemName: systemImage, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
+private func makeToolButton(title: String, lucideId: String, identifier: String) -> UIButton {
+    let image = UIImage(lucideId: lucideId)?.withRenderingMode(.alwaysTemplate)
     return makeToolButton(title: title, image: image, identifier: identifier)
 }
 
-/// A tool button stacks its icon above a short title: three tools fit on one
-/// row beside undo/clear/send on a 393 pt screen, so every tool is one tap
-/// away and the user never has to scroll the bar.
+/// A tool button stacks its icon above a short title through
+/// `UIButton.Configuration`, so the bar's height follows the content and
+/// every control stays inside it: three tools fit on one row beside
+/// undo / clear / send on a 393 pt screen, one tap away each.
 private func makeToolButton(title: String, image: UIImage?, identifier: String) -> UIButton {
+    var configuration = UIButton.Configuration.plain()
+    configuration.image = image
+    configuration.imagePlacement = .top
+    configuration.imagePadding = 2
+    configuration.title = title
+    configuration.titleAlignment = .center
+    configuration.attributedTitle = AttributedString(title, attributes: AttributeContainer([
+        .font: ThemeTokens.Typography.metadata,
+        .foregroundColor: ThemeTokens.Color.textSecondary
+    ]))
+    configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
     let button = UIButton(type: .system)
-    button.setImage(image, for: .normal)
-    button.setTitle(title, for: .normal)
-    button.titleLabel?.font = ThemeTokens.Typography.metadata
+    button.configuration = configuration
     button.tintColor = ThemeTokens.Color.textSecondary
-    button.titleEdgeInsets = UIEdgeInsets(top: 26, left: -24, bottom: 0, right: 0)
-    button.imageEdgeInsets = UIEdgeInsets(top: -6, left: 0, bottom: 0, right: -24)
-    button.contentEdgeInsets = UIEdgeInsets(top: 10, left: 6, bottom: 8, right: 6)
     button.layer.cornerRadius = ThemeTokens.CornerRadius.md
     button.accessibilityIdentifier = identifier
     return button
