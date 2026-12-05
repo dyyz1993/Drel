@@ -209,7 +209,7 @@ final class SDKLabVerdictTests: XCTestCase {
             XCTAssertFalse(interface.parameters.filter(\.required).contains { $0.options != nil && ($0.options?.isEmpty ?? true) })
         }
         let demos = Set(interfaces.compactMap(\.demo))
-        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic"])
+        XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture"])
     }
 
     func testEveryInterfaceContractIncludesInputOutputAndError() throws {
@@ -238,7 +238,9 @@ final class SDKLabVerdictTests: XCTestCase {
                 case "integer":
                     XCTAssertTrue(value is Int, "\(interface.id).\(parameter.name) must be an integer, got \(type(of: value))")
                 case "number":
-                    XCTAssertTrue(value is NSNumber && !(value is Bool) && CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID(),
+                    // JSON does not distinguish 1 from 1.0; what matters to a
+                    // handler is that the value is numeric, not a bool/string.
+                    XCTAssertTrue((value as? NSNumber) != nil && CFGetTypeID(value as CFTypeRef) != CFBooleanGetTypeID(),
                                   "\(interface.id).\(parameter.name) must be a number, got \(type(of: value))")
                 default: break
                 }
