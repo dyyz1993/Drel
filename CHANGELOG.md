@@ -40,6 +40,18 @@ Each release line carries three pieces of evidence:
   demo, so the whole flow can be tried from the app. — Scope: `App` —
   Verified: `simulator` —
   Evidence: [docs/release/1.5.9/verification-174.md](docs/release/1.5.9/verification-174.md)
+- A 调用 button on every SDK Lab interface a page can exercise (build 177).
+  Only 6 of the catalogue's entries had one; `pickImage`, `pickVideo`,
+  `getLocation`, `share`, `fullscreen`, `clipboard`, `addToHomeScreen` and
+  `getCapabilities` were documentation-only pages, and `runtime` could not be
+  read at all. `runtime` reads `window.DrelRuntime` from the lab page (a page
+  global, not a bridge action); the eight interfaces that are not a
+  page-initiated call (server endpoints, host protocols, external links, the
+  multi-step web-preview flow) now say on their page what triggers them
+  instead of looking like a button is missing. 15 of 23 entries have a
+  button; a unit test fails any entry with neither a button nor an
+  explanation. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-177.md](docs/release/1.5.9/verification-177.md)
 - Mosaic in the annotation editor (build 175). A screenshot taken for
   feedback often has things that must be hidden — keys, phone numbers, chat
   content — so the editor gains a 马赛克 tool: drag a region as with 框选, the
