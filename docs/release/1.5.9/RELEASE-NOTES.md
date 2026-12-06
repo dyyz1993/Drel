@@ -21,6 +21,10 @@ Drel 1.5.9 更新
 • 体验室新增 7 个示例应用：触感节拍器、找不同、剪贴板中转、图片压缩对比、我在哪、音量条、沉浸阅读；在可拖动的面板里打开，上推可全屏，下滑可关闭
 • 长按应用可选「从首页移除」：只对已加到首页的应用显示，需要确认；之后仍可从应用中心重新添加
 • 修复：体验室里数字参数被当作文本发出、添加到主屏幕没有反应、全屏没有效果、定位与剪贴板卡片没有按钮、「版本与支持」停留在目录里的固定结论而没有反映宿主的实时回答；「打开应用」类卡片换一个应用后总是被拒（现在用所选应用自己声明的路由）
+• 修复：体验室「截图标注」「选择图片」卡片的图片预览此前是一块空白灰框，现在能显示图片
+• 修复：示例应用面板下滑即可关闭（之前下拉不关闭）；全屏时状态栏会一并收起；页面顶部不再被左上角的「显示标题栏」按钮压住
+• 修复：「找不同」示例此前显示「宿主没有返回图片」，现在能显示截图
+• 截图按屏幕原生像素返回：3 倍屏上此前是可视区 9 倍的像素（约 1900 万），现在不再多倍放大，图片小得多
 • 修复：触感（haptic）与振动（vibrate）现在按页面传入的参数执行，之前每次都是中等力度和一次默认振动
 • 修复：体验室偶尔停在「准备中…」需要重新进入的问题
 ```
@@ -41,6 +45,10 @@ Drel 1.5.9
 • Seven example apps join the SDK Lab: 触感节拍器, 找不同, 剪贴板中转, 图片压缩对比, 我在哪, 音量条 and 沉浸阅读. They open in a draggable panel that goes full screen when pushed up and closes when dragged down
 • Long-press an app to remove it from the home grid (only for apps on the grid, with a confirmation); it can be added back from the app center
 • Fixed: in the SDK Lab, numeric parameters were sent as text, add-to-home-screen did nothing, fullscreen had no visible effect, the location and clipboard cards had no button, and "version and support" kept the catalogue's verdict instead of the host's live answer. In the lab's open-an-app cards, opening after choosing another app was refused every time (the selected app's own declared route is used now)
+• Fixed: the SDK Lab's 截图标注 and 选择图片 cards showed a blank grey box where the picture belongs; they show the picture now
+• Fixed: an example app's panel can be dragged down to close (it stayed open before); the status bar goes away with the header in fullscreen; the top of the page is no longer covered by the「显示标题栏」button
+• Fixed: the 找不同 example said "宿主没有返回图片" instead of showing the screenshot; it shows it now
+• A screenshot comes back at the screen's native pixel size: on a 3× screen it used to carry nine times the pixels of the visible area (about 19 million); the picture is far smaller now
 • Fixed: haptic and vibrate now run with the parameters the page asks for; every call used to be a medium impact and a single default pulse
 • Fixed: the SDK Lab could stay on "准备中…" until it was reopened
 ```
