@@ -355,7 +355,8 @@ test('the page announces its version and draws the bluetooth shape with one butt
   // 2.1.0: the bluetooth scan shape. 2.2.0: the context may carry preconditions.
   // 2.3.0: `runtime` is read from the page global; the sensor button says 开始.
   // 2.3.1: the host-shaped entries take the route from the selected app.
-  assert.equal(ready.payload.pageVersion, '2.3.1');
+  // 2.3.2: the capture card captures the whole phone screen.
+  assert.equal(ready.payload.pageVersion, '2.3.2');
   assert.equal(lab.text('.coords'), '—');
   assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
   assert.equal(lab.button().textContent, '扫描附近设备');

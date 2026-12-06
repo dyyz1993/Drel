@@ -1,74 +1,93 @@
 import UIKit
 import WebBridgeKit
 
-/// The editor's bottom bar: cancel, undo, clear, the two tools, and send.
-/// Each button is one tap; the chosen tool stays selected so marks can be
-/// drawn one after another without re-selecting it.
+/// A floating, draggable pill with the annotation tools. A drag from anywhere
+/// on the pill moves it; a still tap activates the touched button, so the
+/// toolbar never has to cover the exact pixel being annotated — park it on
+/// the side and draw in the corner.
+///
+/// Layout: row one holds the four drawing tools plus the brush-width cycler;
+/// row two holds the actions (back, undo, redo, clear, send). Nine controls
+/// would not fit one row on a 393 pt screen.
 final class ScreenshotAnnotationToolbar: UIView {
     var onCancel: (() -> Void)?
     var onUndo: (() -> Void)?
+    var onRedo: (() -> Void)?
     var onClear: (() -> Void)?
     var onSend: (() -> Void)?
     var onToolChange: ((ScreenshotAnnotationCanvasView.Tool) -> Void)?
+    var onBrushWidthChange: ((CGFloat) -> Void)?
 
-    private let cancelButton = makeButton(title: "取消", identifier: "annotation.cancel")
-    private let undoButton = makeIconButton(LucideIcon.arrowLeft, "撤销", identifier: "annotation.undo")
-    private let clearButton = makeIconButton(LucideIcon.trash, "清空", identifier: "annotation.clear")
-    private let rectButton = makeToolButton(title: "框选", icon: LucideIcon.scan, identifier: "annotation.tool.rect")
-    private let textButton = makeToolButton(title: "文字", icon: LucideIcon.squarePencil, identifier: "annotation.tool.text")
-    /// Lucide has no pixelation glyph; its grid reads as "blocks".
-    private let mosaicButton = makeToolButton(title: "马赛克", lucideId: "layout-grid", identifier: "annotation.tool.mosaic")
-    private let sendButton = UIButton(type: .system)
+    private(set) var tool: ScreenshotAnnotationCanvasView.Tool = .rect
+    private(set) var brushWidth: CGFloat = ScreenshotAnnotationCanvasView.brushWidthPresets[1]
 
-    private var tool: ScreenshotAnnotationCanvasView.Tool = .rect
+    private let cancelButton = makeActionButton(LucideIcon.chevronLeft, "返回", identifier: "annotation.cancel")
+    private let undoButton = makeActionButton(LucideIcon.arrowLeft, "撤销", identifier: "annotation.undo")
+    private let redoButton = makeActionButton(LucideIcon.arrowRight, "重做", identifier: "annotation.redo")
+    private let clearButton = makeActionButton(LucideIcon.trash, "清空", identifier: "annotation.clear")
+    private let sendButton = makeSendButton(identifier: "annotation.send")
+    private let rectButton = makeToolButton(LucideIcon.scan, "框选", identifier: "annotation.tool.rect")
+    private let brushButton = makeToolButton(lucideId: "pencil", "画笔", identifier: "annotation.tool.brush")
+    private let mosaicButton = makeToolButton(lucideId: "layout-grid", "马赛克", identifier: "annotation.tool.mosaic")
+    private let textButton = makeToolButton(LucideIcon.squarePencil, "文字", identifier: "annotation.tool.text")
+    /// Cycles the brush width; the dot on it shows the current size.
+    private let widthButton = UIButton(type: .system)
+
+    private var widthIndex = 1
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = ThemeTokens.Color.cardBackground
-        let stack = UIStackView(arrangedSubviews: [cancelButton, undoButton, clearButton, spacer(), rectButton, mosaicButton, textButton, sendButton])
-        stack.axis = .horizontal
-        stack.alignment = .center
-        stack.spacing = ThemeTokens.Spacing.sm
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        sendButton.setTitle("发送", for: .normal)
-        sendButton.titleLabel?.font = ThemeTokens.Typography.rowTitle
-        sendButton.setTitleColor(ThemeTokens.Color.onPrimary, for: .normal)
-        sendButton.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
-        sendButton.layer.cornerRadius = ThemeTokens.CornerRadius.md
-        sendButton.backgroundColor = ThemeTokens.Color.primary
-        sendButton.accessibilityIdentifier = "annotation.send"
-        // The bar sits at the bottom: its content stacks above the home
-        // indicator, and the bar's own height is derived from that. The
-        // controller pins the bar to the bottom edge, so the safe area is
-        // applied exactly once, here.
+        layer.cornerRadius = 16
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.22
+        layer.shadowRadius = 8
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+
+        configureWidthButton()
+        let tools = UIStackView(arrangedSubviews: [mosaicButton, brushButton, rectButton, textButton, widthButton])
+        let actions = UIStackView(arrangedSubviews: [cancelButton, undoButton, redoButton, clearButton, sendButton])
+        for stack in [tools, actions] {
+            stack.axis = .horizontal
+            stack.alignment = .center
+            stack.distribution = .equalSpacing
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(stack)
+        }
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ThemeTokens.Spacing.screenHorizontal),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ThemeTokens.Spacing.screenHorizontal),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: ThemeTokens.Spacing.sm),
-            stack.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -ThemeTokens.Spacing.sm),
-            // Icon (18) + padding + caption (metadata) + insets: the bar is
-            // as tall as its content and the caption never spills below it.
-            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 58)
+            tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            tools.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            actions.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            actions.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            actions.topAnchor.constraint(equalTo: tools.bottomAnchor, constant: 4),
+            actions.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
         ])
-        cancelButton.addTarget(self, action: #selector(cancel), for: .touchUpInside)
-        undoButton.addTarget(self, action: #selector(undo), for: .touchUpInside)
-        clearButton.addTarget(self, action: #selector(clear), for: .touchUpInside)
-        rectButton.addTarget(self, action: #selector(selectRect), for: .touchUpInside)
-        textButton.addTarget(self, action: #selector(selectText), for: .touchUpInside)
-        mosaicButton.addTarget(self, action: #selector(selectMosaic), for: .touchUpInside)
-        sendButton.addTarget(self, action: #selector(send), for: .touchUpInside)
-        updateSelection()
+
+        cancelButton.addTarget(self, action: #selector(tapCancel), for: .touchUpInside)
+        undoButton.addTarget(self, action: #selector(tapUndo), for: .touchUpInside)
+        redoButton.addTarget(self, action: #selector(tapRedo), for: .touchUpInside)
+        clearButton.addTarget(self, action: #selector(tapClear), for: .touchUpInside)
+        sendButton.addTarget(self, action: #selector(tapSend), for: .touchUpInside)
+        rectButton.addTarget(self, action: #selector(tapRect), for: .touchUpInside)
+        brushButton.addTarget(self, action: #selector(tapBrush), for: .touchUpInside)
+        mosaicButton.addTarget(self, action: #selector(tapMosaic), for: .touchUpInside)
+        textButton.addTarget(self, action: #selector(tapText), for: .touchUpInside)
+        widthButton.addTarget(self, action: #selector(tapWidth), for: .touchUpInside)
+
+        let drag = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+        addGestureRecognizer(drag)
+        select(tool: .rect)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func update(canUndo: Bool, canClear: Bool) {
-        undoButton.isEnabled = canUndo
-        clearButton.isEnabled = canClear
-        undoButton.alpha = canUndo ? 1 : 0.35
-        clearButton.alpha = canClear ? 1 : 0.35
+    func update(canUndo: Bool, canRedo: Bool, canClear: Bool) {
+        for (button, enabled) in [(undoButton, canUndo), (redoButton, canRedo), (clearButton, canClear)] {
+            button.isEnabled = enabled
+            button.alpha = enabled ? 1 : 0.35
+        }
     }
 
     func select(tool: ScreenshotAnnotationCanvasView.Tool) {
@@ -76,75 +95,110 @@ final class ScreenshotAnnotationToolbar: UIView {
         updateSelection()
     }
 
+    func setBrushWidth(_ width: CGFloat) {
+        brushWidth = width
+        if let index = ScreenshotAnnotationCanvasView.brushWidthPresets.firstIndex(of: width) { widthIndex = index }
+        refreshWidthDot()
+    }
+
+    private func configureWidthButton() {
+        widthButton.accessibilityIdentifier = "annotation.brushWidth"
+        widthButton.accessibilityLabel = "笔触"
+        widthButton.tintColor = ThemeTokens.Color.textSecondary
+        widthButton.layer.cornerRadius = ThemeTokens.CornerRadius.md
+        refreshWidthDot()
+    }
+
+    private func refreshWidthDot() {
+        let diameter = brushWidth * 2.4
+        let size = CGSize(width: 34, height: 34)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { context in
+            let dot = CGRect(x: (size.width - diameter) / 2, y: (size.height - diameter) / 2,
+                             width: diameter, height: diameter)
+            ThemeTokens.Color.error.setFill()
+            context.fill(dot)
+        }
+        widthButton.setImage(image.withRenderingMode(.alwaysOriginal), for: .normal)
+        widthButton.accessibilityValue = "宽度 \(Int(brushWidth))"
+    }
+
     private func updateSelection() {
-        for (button, selected) in [(rectButton, tool == .rect), (mosaicButton, tool == .mosaic), (textButton, tool == .text)] {
-            button.backgroundColor = selected ? ThemeTokens.Color.primarySoft : .clear
-            button.tintColor = selected ? ThemeTokens.Color.primary : ThemeTokens.Color.textSecondary
-            button.accessibilityTraits = selected ? [.button, .selected] : [.button]
+        let selected = [rectButton: tool == .rect, brushButton: tool == .brush,
+                        mosaicButton: tool == .mosaic, textButton: tool == .text]
+        for (button, isSelected) in selected {
+            button.backgroundColor = isSelected ? ThemeTokens.Color.primarySoft : .clear
+            button.tintColor = isSelected ? ThemeTokens.Color.primary : ThemeTokens.Color.textSecondary
+            button.accessibilityTraits = isSelected ? [.button, .selected] : [.button]
         }
     }
 
-    @objc private func cancel() { onCancel?() }
-    @objc private func undo() { onUndo?() }
-    @objc private func clear() { onClear?() }
-    @objc private func send() { onSend?() }
-    @objc private func selectRect() { select(tool: .rect); onToolChange?(.rect) }
-    @objc private func selectText() { select(tool: .text); onToolChange?(.text) }
-    @objc private func selectMosaic() { select(tool: .mosaic); onToolChange?(.mosaic) }
+    @objc private func tapCancel() { onCancel?() }
+    @objc private func tapUndo() { onUndo?() }
+    @objc private func tapRedo() { onRedo?() }
+    @objc private func tapClear() { onClear?() }
+    @objc private func tapSend() { onSend?() }
+    @objc private func tapRect() { select(tool: .rect); onToolChange?(.rect) }
+    @objc private func tapBrush() { select(tool: .brush); onToolChange?(.brush) }
+    @objc private func tapMosaic() { select(tool: .mosaic); onToolChange?(.mosaic) }
+    @objc private func tapText() { select(tool: .text); onToolChange?(.text) }
+    @objc private func tapWidth() {
+        widthIndex = (widthIndex + 1) % ScreenshotAnnotationCanvasView.brushWidthPresets.count
+        brushWidth = ScreenshotAnnotationCanvasView.brushWidthPresets[widthIndex]
+        onBrushWidthChange?(brushWidth)
+        refreshWidthDot()
+    }
+
+    /// Moves the pill with the finger, clamped so it never leaves the canvas.
+    @objc private func drag(_ recognizer: UIPanGestureRecognizer) {
+        let translation = recognizer.translation(in: self)
+        guard translation != .zero else { return }
+        recognizer.setTranslation(.zero, in: self)
+        center = CGPoint(x: center.x + translation.x, y: center.y + translation.y)
+        guard let superview = superview else { return }
+        let bounds = superview.bounds.insetBy(dx: 48, dy: 48)
+        center = CGPoint(x: min(max(center.x, bounds.minX), bounds.maxX),
+                         y: min(max(center.y, bounds.minY), bounds.maxY))
+    }
 }
 
-private func makeButton(title: String, identifier: String) -> UIButton {
-    let button = UIButton(type: .system)
-    button.setTitle(title, for: .normal)
-    button.titleLabel?.font = ThemeTokens.Typography.rowTitle
-    button.accessibilityIdentifier = identifier
-    return button
-}
-
-private func makeIconButton(_ icon: LucideIcon, _ label: String, identifier: String) -> UIButton {
+private func makeActionButton(_ icon: LucideIcon, _ label: String, identifier: String) -> UIButton {
     let button = UIButton(type: .system)
     button.setImage(icon.templateImage(pointSize: 20), for: .normal)
     button.accessibilityLabel = label
     button.accessibilityIdentifier = identifier
-    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
     return button
 }
 
-private func makeToolButton(title: String, icon: LucideIcon, identifier: String) -> UIButton {
-    makeToolButton(title: title, image: icon.templateImage(pointSize: 18), identifier: identifier)
+private func makeToolButton(_ icon: LucideIcon, _ label: String, identifier: String) -> UIButton {
+    makeToolButton(image: icon.templateImage(pointSize: 18), label: label, identifier: identifier)
 }
 
-private func makeToolButton(title: String, lucideId: String, identifier: String) -> UIButton {
-    let image = UIImage(lucideId: lucideId)?.withRenderingMode(.alwaysTemplate)
-    return makeToolButton(title: title, image: image, identifier: identifier)
+private func makeToolButton(lucideId: String, _ label: String, identifier: String) -> UIButton {
+    makeToolButton(image: UIImage(lucideId: lucideId)?.withRenderingMode(.alwaysTemplate),
+                   label: label, identifier: identifier)
 }
 
-/// A tool button stacks its icon above a short title through
-/// `UIButton.Configuration`, so the bar's height follows the content and
-/// every control stays inside it: three tools fit on one row beside
-/// undo / clear / send on a 393 pt screen, one tap away each.
-private func makeToolButton(title: String, image: UIImage?, identifier: String) -> UIButton {
-    var configuration = UIButton.Configuration.plain()
-    configuration.image = image
-    configuration.imagePlacement = .top
-    configuration.imagePadding = 2
-    configuration.title = title
-    configuration.titleAlignment = .center
-    configuration.attributedTitle = AttributedString(title, attributes: AttributeContainer([
-        .font: ThemeTokens.Typography.metadata,
-        .foregroundColor: ThemeTokens.Color.textSecondary
-    ]))
-    configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+private func makeToolButton(image: UIImage?, label: String, identifier: String) -> UIButton {
     let button = UIButton(type: .system)
-    button.configuration = configuration
+    button.setImage(image, for: .normal)
     button.tintColor = ThemeTokens.Color.textSecondary
+    button.accessibilityLabel = label
+    button.accessibilityIdentifier = identifier
+    button.accessibilityHint = label
+    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+    return button
+}
+
+private func makeSendButton(identifier: String) -> UIButton {
+    let button = UIButton(type: .system)
+    button.setTitle("发送", for: .normal)
+    button.titleLabel?.font = ThemeTokens.Typography.rowTitle
+    button.setTitleColor(ThemeTokens.Color.onPrimary, for: .normal)
+    button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
     button.layer.cornerRadius = ThemeTokens.CornerRadius.md
+    button.backgroundColor = ThemeTokens.Color.primary
     button.accessibilityIdentifier = identifier
     return button
-}
-
-private func spacer() -> UIView {
-    let view = UIView()
-    view.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    return view
 }
