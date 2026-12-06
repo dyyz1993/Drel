@@ -266,6 +266,28 @@ final class SDKLabVerdictTests: XCTestCase {
                        "exactly the server/host-initiated or multi-step interfaces go without a button")
     }
 
+    /// Every catalogue entry and every category carries an icon, and every
+    /// icon id resolves to a real Lucide asset in the framework's icon
+    /// catalog. The catalog only ships the icons the framework tracks
+    /// (73 of them, not the 1703 of the Lucide set), so a plausible-looking
+    /// id such as "map-pin" or "hand" is nil at runtime and the row would
+    /// render blank — the test fails instead.
+    func testEveryEntryAndCategoryHasARealIcon() {
+        for interface in SDKLabCatalog.interfaces() {
+            XCTAssertFalse(interface.icon.isEmpty, "\(interface.id) has no icon")
+            XCTAssertNotNil(UIImage(lucideId: interface.icon),
+                            "\(interface.id) names the Lucide icon \"\(interface.icon)\", which is not in the framework's icon catalog")
+        }
+        for category in SDKLabCategory.allCases {
+            XCTAssertNotNil(UIImage(lucideId: category.icon),
+                            "category \(category.rawValue) names the Lucide icon \"\(category.icon)\", which is not in the framework's icon catalog")
+        }
+        // The table names no entry that is not in the catalogue: a renamed or
+        // removed entry would otherwise keep a dead row here unnoticed.
+        let catalogueIDs = Set(SDKLabCatalog.interfaces().map(\.id))
+        XCTAssertEqual(Set(SDKLabCatalog.icons.keys), catalogueIDs)
+    }
+
     func testEveryInterfaceContractIncludesInputOutputAndError() throws {
         for interface in SDKLabCatalog.interfaces() {
             let text = SDKLabSchema.text(for: interface)
