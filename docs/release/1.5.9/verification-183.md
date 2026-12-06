@@ -792,9 +792,19 @@ release-identity gate judged against the tag passes.
 `Build`, `SwiftLint`, `📋 Repository Conventions` and `🔒 Release Purity`
 green; its `Drel Smoke Tests`, `Drel UI Fidelity Tests` and `🎨 Design System
 Lint` were cancelled. The `10bfea8` run (47684119967) was cancelled to free
-the machine for the archive. Pushing the tag started two runs on the tag
-(the same commit). **There is still no complete `SDKLabExperienceTests` run
-on record.**
+the machine for the archive. **There is still no complete
+`SDKLabExperienceTests` run on record.**
+
+**Pushing the tag started the repository's `Build IPA` workflow**
+(`build-ipa.yml`, run 47687775868, on this machine's runner). It unlocked
+the runner's keychain and archived and exported 183 a second time — a
+second archive and IPA under `/tmp`, six minutes after the first — and
+would have uploaded it again; the release coordinator cancelled it in the
+upload step. App Store Connect holds exactly one build 183, the one
+recorded above. The shipped IPA is `/tmp/drel-183-export-12-07-0242/`;
+the second set (`/tmp/drel-1-5-0-build-183-12-07-0251.xcarchive`,
+`/tmp/drel-183-export-12-07-0251/`, 25,360,750 bytes) was never uploaded
+and is not the shipped build.
 
 **Still not verified.** Everything that needs a device: the build has had
 no device check. The list is the What to Test note above.
