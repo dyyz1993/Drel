@@ -334,8 +334,10 @@ xcrun simctl launch booted com.webbridgekit.superapp
 
 ## Project Generation
 
-- `WebBridgeKit.xcodeproj/` is generated and ignored. Treat `project.yml` as the source of truth.
+- `Drel.xcodeproj/` and `Pods/` are generated and ignored. Treat `project.yml` as the source of truth. Nothing in git notices when they drift: build 182 archived the old project because Swift files added after the last `xcodegen generate` were never referenced by it.
 - After changing `project.yml`, run `xcodegen generate && pod install` before any build, device install, or verification gate. Skipping `pod install` after regeneration can make CocoaPods modules such as SnapKit, RxCocoa, RealmSwift, or ZIPFoundation fail to resolve.
+- After a merge, rebase, branch switch, or checkout, re-run `xcodegen generate && pod install` whenever `project.yml`, `Podfile` / `Podfile.lock`, or `framework-revision.txt` changed, or whenever source files were added, removed, or renamed. Never carry a generated project across those changes.
+- Before building or archiving, run `bash tools/verify-project-generated.sh` (the TestFlight script, the release gate, and CI enforce it). It fails with a `run:` hint when `Drel.xcodeproj/project.pbxproj` is missing, no target carries the CocoaPods `Check Pods Manifest.lock` phase, `Pods/Manifest.lock` differs from `Podfile.lock`, a Sources build phase references a `.swift` that no longer exists on disk, a `.swift` that `project.yml` compiles is referenced by no Sources build phase, or a Sources build phase still compiles a `.swift` that `project.yml` no longer lists. `bash tools/test-verify-project-generated.sh` proves each of those failures turns the gate red.
 
 ### Shadow-Source Traps (learned 2026-08-19, cost: a full day)
 
