@@ -217,6 +217,7 @@
 - 一个示例一个目录 `docs/site/lab/examples/<id>/v1/index.html`，单文件、无外部依赖、离线可用、深色模式，
   `viewport-fit=cover`，底部安全区由页面自己预留；不使用 emoji，图标用内联 SVG。
 - 页面顶部：一句说明、一行「示例应用 · 下滑可关闭，标题栏上推可全屏」、黄色的「使用前须知」。
+  容器顶部预留 60px，避开全屏时左上角 44pt 的「显示标题栏」悬浮按钮（#105；此前它压在大标题的第一个字上）。
 - 末尾有一个 `role="status"` 的 `#status`：宿主拒绝、没有桥（页面在普通浏览器里打开）、用户取消，都写在这里，
   按钮立刻恢复可用，不会卡住。
 - **一次点击只发一次受保护调用。** 桥的手势门一次触摸只放行一次（`WBKUserGestureRecognizer.consumeRecentUserGesture`
@@ -238,7 +239,7 @@
 
 | 门禁 | 在哪跑 | 管什么 |
 |---|---|---|
-| `tools/test-drel-lab-examples.mjs` | CI（`repo-conventions`），`node --test`，不起浏览器 | 注册表 ↔ 磁盘 ↔ 接口目录三方互查；`build-drel-lab-site.sh` 的清单；本文件的「示例应用」列；每页的基线（离线、深色、安全区、单个内联脚本、标题与注册名一致）和「使用前须知」逐行对照；7 个页面共 59 条行为用例（假 DOM + 框架真实的 `bridgeScriptSource`） |
+| `tools/test-drel-lab-examples.mjs` | CI（`repo-conventions`），`node --test`，不起浏览器 | 注册表 ↔ 磁盘 ↔ 接口目录三方互查；`build-drel-lab-site.sh` 的清单；本文件的「示例应用」列；每页的基线（离线、深色、安全区、顶部 56px 留白、单个内联脚本、标题与注册名一致）和「使用前须知」逐行对照；7 个页面共 64 条行为用例（假 DOM + 框架真实的 `bridgeScriptSource`） |
 | `DrelTests/SDKLabExampleAppsTests` | 本机 `xcodebuild test` | 同一组三方互查（注册的页面必须存在、磁盘上的页面必须注册、接口必须真实存在），外加对坏样本的断言 |
 
 坏样本（2026-12-06 实跑）：删掉 `where-am-i/v1/index.html`、在磁盘上放一个没注册的 `orphan-demo`、
@@ -259,6 +260,29 @@
   进入时收起标题栏和状态栏、整屏留给页面，左上角留一个「显示标题栏」的箭头；退出时恢复到进入前的档位。
   面板只监听自己那个 web view 的通知；体验室页面自己的 WebView 由 #98 的 `SDKLabFullscreenSupport`
   （`SDKLabBridgeHost.onFullscreen`）响应，两处互不相干。
+  #100 部署后实测出两个问题，#105 修掉：进入全屏时状态栏没有收起（UIKit 在 `presentation` 更新**之前**被询问，
+  读到的还是半屏），现在改为档位落定之后再问；示例页写着「下滑可关闭」，面板却只能在两个档位之间切换，
+  现在半屏档位把标题栏继续下拉超过 120pt（或到达 80% 线后以 ≥ 1400pt/s 松手）就关闭，走与关闭按钮相同的路径，
+  全屏档位下拉只回到 80%。
+
+### 全屏（`fullscreen`）的三个缺口
+
+- **事件只有页面 → 宿主一个方向。** 框架的 `WebFullscreenHandler` 只发 `webBridgeKitFullscreenChanged` 通知并回
+  `{ fullscreen }`，宿主不会告诉页面全屏变了。实测（2026-12-07，iOS 18.3 模拟器）：沉浸阅读进入全屏后把面板拖回半屏，
+  页面仍显示「退出全屏」和「已进入全屏」。处理中：WebBridgeKit 1.5.10 新增 `onFullscreenChange`
+  （`{ enabled, source: 'page' | 'host' }`，走既有的 `receiveEvent` → `bark_onFullscreenChange`），
+  Drel 的示例面板在被手势 / 「恢复半屏」带回半屏时发 `{ enabled: false, source: 'host' }`，
+  `immersive-reading` 据此把按钮文案同步回「全屏阅读」。
+- **VOT 网页预览面板不响应 `fullscreen`，而且预览里的网页调不了它。** `DrelWebPreviewViewController` 的 WebView
+  是隔离配置：没有桥脚本、没有任何 message handler（见 `docs/sdk/drel-web-preview.v1.md`）。半屏 / 全屏由发起预览的
+  父页面在 `open({ presentation })` 时选择。**待决（需产品决定）**：要不要给被预览的网页开一个只含 `fullscreen`
+  的最小入口（例如 `window.DrelWebPreview`，不注入 `BarkBridge`、不碰会话与 cookie）——这会改变用户亲自定的
+  「预览页不获得宿主特权」边界，拍板之前不做。
+- **全屏档位从标题栏下拉，在模拟器上到不了手势（需真机）。** 实测（2026-12-07）：面板在全屏档位时，从标题栏
+  （屏幕顶部约 60–110pt）下拉——快甩、慢拖、两个起点——面板都不动；把面板直接上推到全屏再下拉也一样。
+  已排除：状态栏显示 / 隐藏、标题栏置顶于网页视图之上、#105 的改动（修复前同样复现）。半屏档位下拉正常。
+  单测 `testDraggingDownFromFullscreenRestoresTheSheet` 是绿的，因为单测直接注入手势状态、不经过真实触摸。
+  真机上是否可靠没有验证。
 
 ### 存量红灯
 
