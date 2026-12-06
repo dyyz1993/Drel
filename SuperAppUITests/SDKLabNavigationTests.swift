@@ -38,8 +38,15 @@ final class SDKLabNavigationTests: XCTestCase {
         // The demo page is loaded from the website (https://drel.app/lab/v1/),
         // so reaching an armed call button proves the online page loaded and
         // was allowed by the navigation policy.
-        let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
+        // The page names its button after the interface (短振动); it stopped
+        // being a plain 调用 button when the shapes arrived (3f28d17).
+        let call = app.webViews.buttons.firstMatch
         XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        // The「使用前须知」notice above the card pushes the button down; a tap
+        // on a control under the home indicator goes nowhere.
+        if call.frame.maxY > app.windows.firstMatch.frame.maxY - 140 { app.swipeUp() }
+        call.tap()
+
         // The sheet a selection used to present appears one beat after the push.
         XCTAssertFalse(
             app.sheets.firstMatch.waitForExistence(timeout: 1),
@@ -83,11 +90,18 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
 
-        let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
+        // The sensor card's button is 开始 / 停止 (page 2.3.0), not 调用.
+        let call = app.webViews.buttons.firstMatch
         XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        // The「使用前须知」notice above the card pushes the button down; a tap
+        // on a control under the home indicator goes nowhere.
+        if call.frame.maxY > app.windows.firstMatch.frame.maxY - 140 { app.swipeUp() }
         call.tap()
 
         let status = app.staticTexts["sdkLab.deviceStatus"]
+        // The status line only exists once the request reached the host,
+        // which under load can be after the tap returned.
+        XCTAssertTrue(status.waitForExistence(timeout: 15), "the tap must reach the host")
         let settled = NSPredicate(format: "label IN %@", ["Drel 已返回", "调用失败"])
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: settled, object: status)], timeout: 15), .completed,
                        "the call must reach the handler on the host-owned lab page, status was: \(status.label)")
@@ -206,7 +220,10 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
 
-        let call = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "调用")).firstMatch
+        // The capture card's button is「截图并标注」— it stopped being a plain
+        // 调用 button when the shapes arrived (3f28d17) — so take the page's
+        // own primary button.
+        let call = app.webViews.buttons.firstMatch
         XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
         call.tap()
 

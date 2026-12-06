@@ -67,6 +67,7 @@ curl --get "$DREL_PUSH_URL" \
 <li><code>fullscreen</code> 当前页面全屏
 <ul>
 <li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>只影响网页容器</strong> 切换的是承载当前网页的 Drel 导航栏和状态栏，边缘保留返回控件；网页嵌在别的 App 里时没有效果。</span></li>
+<li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>体验室里的演示路径</strong> 体验室隐藏的是自己的导航栏和状态栏，并一直保留「退出全屏」；真实网页应用里的行为以示例应用为准。</span></li>
 <li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>需要用户点击</strong> 必须由页面上的点击触发；页面加载后自动调用会被拒绝。</span></li>
 <li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>网页应用需先声明</strong> 在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。</span></li>
 </ul></li>
@@ -77,7 +78,8 @@ curl --get "$DREL_PUSH_URL" \
 </ul></li>
 <li><code>addToHomeScreen</code> 添加到应用页
 <ul>
-<li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>当前网页须属于已注册应用</strong> 只能把当前网页所属、已在本机注册的应用加到 Drel 应用页；体验室页面不属于任何应用，调用会返回「当前应用未注册」。</span></li>
+<li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>当前网页须属于已注册应用</strong> 只能把当前网页所属、已在本机注册的应用加到 Drel 应用页。</span></li>
+<li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>体验室里的演示路径</strong> 体验室页面不属于任何应用：这里选一个已注册应用，以它的身份走宿主的添加流程；真实网页应用里的行为以示例应用为准。</span></li>
 <li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>需要用户点击</strong> 必须由页面上的点击触发；页面加载后自动调用会被拒绝。</span></li>
 <li><svg class="lab-preconditions-icon" aria-hidden="true" focusable="false"><use href="#lab-preconditions-alert"></use></svg><span><strong>网页应用需先声明</strong> 在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。</span></li>
 </ul></li>
