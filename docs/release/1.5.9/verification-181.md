@@ -1,51 +1,76 @@
 # Drel 1.5.9 verification record (build 181)
 
-Build 181 = build 180 with the example panel able to call the SDK, and the
-intended icons. No host-policy change.
+Build 181 = build 180 with the example panel able to call the SDK, the lab
+page no longer asking for consent on grant-based actions, and the intended
+icons. WebBridgeKit 1.5.7.
 
-## The example panel could not call the bridge — Scope `App`
+## Fix 1 — the example panel could not reach the bridge — Scope `App`
 
 - On 180 the gyro example opened in the 80% panel and 开始充能 answered
   「这个页面要在 Drel 里打开才能读取陀螺仪」 while running inside Drel.
 - Cause: `window.BarkBridge` is not injected by the bridge object. The
-  pooled `WKWebViewConfiguration` carries it as a document-start script
-  (`WebBridgePool.setupWarmConfiguration`); the lab's own page works only
-  because it defines the object inline; the example pages define nothing.
-  The panel built its own configuration and added neither.
-- Fix: WebBridgeKit-Framework #28 (`9dfbdf3`, merged `e7d39d0`, podspec
-  1.5.4) exposes `WebBridgePool.bridgeUserScript` — the same `WKUserScript`
-  the pooled configuration gets, through one factory so the two cannot
-  drift — and the panel's configuration adds it
-  (Drel #87 `6fb5134`). `framework-revision.txt` → `8ed38d2` (1.5.5, see
-  below).
-- Guard: `DrelHostPagePanelTests.testPageWebViewCarriesTheBridgeDocumentStartScript`
-  — exactly one `BarkBridge` document-start, main-frame-only script, next
-  to the runtime contract script.
+  pooled `WKWebViewConfiguration` carries it as a document-start script; the
+  lab's own page works only because it defines the object inline; the
+  example pages define nothing. The panel built its own configuration and
+  added neither.
+- Fix: WebBridgeKit #28 exposes `WebBridgePool.bridgeUserScript` and the
+  panel's configuration adds it (Drel #87 `6fb5134`).
+- Guard: `DrelHostPagePanelTests.testPageWebViewCarriesTheBridgeDocumentStartScript`.
+
+## Fix 2 — that fix crashed every launch — Scope `Bridge`
+
+- #28's factory read `WebBridgePool.shared` for the script text, and
+  `setupWarmConfiguration` runs inside that same singleton's `init`: the
+  first access re-entered the `dispatch_once`, the Swift runtime raised
+  SIGTRAP and the framework's signal handler turned it into SIGKILL. With
+  WebBridgeKit 1.5.4 Drel killed itself about three seconds into every
+  launch — before a test host could connect, on a fresh simulator, and on
+  hardware. Found while chasing "the test host is killed while preparing to
+  run tests"; the crash log the framework wrote shows the loop
+  `shared → setupWarmConfiguration → bridgeUserScript → shared`.
+- Fix: WebBridgeKit #31 `07ce155` — the script text is a `static let`
+  (`bridgeScriptSource`); neither the factory nor the warm-up touches the
+  singleton. **No build was shipped with 1.5.4**: 180 pins 1.5.3, 181 pins
+  1.5.7.
+- `WebBridgePoolTests` 14/14 on 1.5.7, including #28's own guard, which had
+  never actually run on a working baseline before.
+
+## Fix 3 — the lab asked for consent on every grant-based action — Scope `Bridge`
+
+- `sensors`, `clipboard`, `getLocation`, `captureScreenshot`, `pickImage`,
+- `audioLevel`… on the lab page showed 允许一次 / 始终允许 on every call. The
+  lab page is the host's own page (no gateway-signed manifest; the host
+  vouches for the document on every call), so the panel was asking the user
+  to trust Drel to Drel.
+- Fix: WebBridgeKit #30 `ef5c9c0` — in `authorizeIfNeeded`, a host-owned
+  document is allowed without the panel and without a ledger entry. The
+  shortcut sits after the iOS-settings check (a capability the user turned
+  off in Settings still refuses), and the user-gesture gate, the action
+  allowlist and third-party pages' consent flow are untouched.
+- `WebJavaScriptBridgeHostOwnedPageTests` 13/13; known-bad (shortcut
+  disabled) → 3 failures, exit 65.
+- Drel: `SDKLabNavigationTests.testGrantBasedActionRunsOnTheLabPageWithoutAsking`
+  replaces the test that asserted the panel appears. **Not run** — it needs
+  the simulator and the online lab page; the device pass covers the same
+  path.
 
 ## The intended icons — Scope `App`
 
-- The framework shipped 73 Lucide assets, so four lab icons were the nearest
-  available. WebBridgeKit-Framework #29 (`4c3c586`, merged `8ed38d2`, podspec
-  1.5.5) adds `map-pin`, `vibrate`, `hand`, `zap`, `external-link` from
-  `lucide-static@1.88.0` through `tools/add-lucide-icons.py` (the generation
-  chain was reverse-engineered: the PDF content stream it produces for
-  `pin.svg` / `house.svg` is byte-identical to the assets already in the
-  repo). The lab now uses `getLocation`→map-pin, `vibrate`→vibrate,
-  `haptic`→hand, `app-link`→external-link (Drel #87 `43ab593`).
+- WebBridgeKit #29 adds `map-pin`, `vibrate`, `hand`, `zap`, `external-link`
+  from `lucide-static@1.88.0` through `tools/add-lucide-icons.py` (the
+  generation chain was reverse-engineered: the PDF content stream it
+  produces for `pin.svg` / `house.svg` is byte-identical to the assets
+  already in the repo). The lab uses `getLocation`→map-pin,
+  `vibrate`→vibrate, `haptic`→hand, `app-link`→external-link (Drel #87
+  `43ab593`).
 
 ## Verification
 
-- Unit tests, each class run alone on the simulator (three attempts at
-  running them together had the test host killed by `testmanagerd` while
-  another `xcodebuild` — the iPhone WDA runner, a CI job, a sibling task's
-  run — held the test channel; one class at a time they pass):
-  `DrelHostPagePanelTests` 11/11, `SDKLabVerdictTests` 10/10 (icon guard
-  included), `SDKLabLogTests` 12/12; `DrelWebPreviewPolicyTests` 5/5 as the
-  control. Machine load 34–94 while they ran (user-requested bypass of the
-  load guard; timings are not a baseline).
-- Framework: `LucideCatalogTests` 3/3 (known-bad: `map-pin` removed → 2
-  failures, exit 65). `WebBridgePoolTests.testBridgeUserScriptDefinesCallNativeAtDocumentStart`
-  written, not executed on this machine (the framework's unit-test CI jobs
-  are still being repaired in #26).
+- Drel unit tests, each class alone: `DrelHostPagePanelTests` 11/11,
+  `SDKLabVerdictTests` 10/10 (icon guard), `SDKLabLogTests` 12/12,
+  `DrelWebPreviewPolicyTests` 5/5 as the control. Machine load 34–94 (the
+  user asked for the load guard to be bypassed; timings are not a baseline).
+- Framework on 1.5.7: `WebBridgePoolTests` 14/14,
+  `WebJavaScriptBridgeHostOwnedPageTests` 13/13, `LucideCatalogTests` 3/3.
 - Device pass on 181: pending — 开始充能 must start the gyroscope stream
-  from inside the panel.
+  from inside the panel, and a lab `sensors` call must run with no panel.
