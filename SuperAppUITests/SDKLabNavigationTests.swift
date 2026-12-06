@@ -64,13 +64,18 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
     }
 
-    func testGrantBasedActionStillAsksBeforeRunningOnTheLabPage() {
+    /// The lab page is the host's own page (no gateway-signed manifest), so
+    /// the host vouches for it: a grant-based action runs without the consent
+    /// panel. WebBridgeKit 1.5.4–1.5.7 made that explicit; until then the
+    /// lab asked on every `sensors` call, which read as "the SDK is locked".
+    func testGrantBasedActionRunsOnTheLabPageWithoutAsking() {
         let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         entry.tap()
 
-        // `sensors` reads a data stream, so the host-owned page does not get
-        // it for free: the consent panel has to come first.
+        // `sensors` reads a data stream. On a third-party page this would
+        // ask first; the lab page is host-owned, so the stream starts on the
+        // tap and no panel appears.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sensors")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -79,12 +84,12 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
         call.tap()
 
-        let panel = app.buttons["pwa.permission.cancel"]
-        XCTAssertTrue(panel.waitForExistence(timeout: 10), "a grant-based action must show the consent panel on the lab page")
-        panel.tap()
-
         let status = app.staticTexts["sdkLab.deviceStatus"]
-        XCTAssertNotEqual(status.label, "Drel 已返回", "declining the panel must not run the call")
+        let returned = NSPredicate(format: "label == %@", "Drel 已返回")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: returned, object: status)], timeout: 15), .completed,
+                       "a grant-based action must run on the host-owned lab page, status was: \(status.label)")
+        XCTAssertFalse(app.buttons["pwa.permission.cancel"].waitForExistence(timeout: 1),
+                       "the consent panel must not appear for the host's own page")
     }
 
     /// An example opens in the host's own draggable panel: 80% of the height,

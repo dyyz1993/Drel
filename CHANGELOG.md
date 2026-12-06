@@ -83,7 +83,17 @@ Each release line carries three pieces of evidence:
   object; the pooled configuration carries it as a document-start script and
   the lab's own page only worked because it defines the object inline. The
   example pages do not. The panel's web view now carries the framework's
-  script (WebBridgeKit 1.5.4). — Scope: `App` — Verified: `manual` —
+  script. The first version of that fix (WebBridgeKit 1.5.4) re-entered
+  the bridge pool's initializer and killed the app three seconds into every
+  launch; 1.5.7 carries the corrected factory and no shipped build had
+  1.5.4. — Scope: `App` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-181.md](docs/release/1.5.9/verification-181.md)
+- The SDK Lab asked 允许一次 / 始终允许 on every grant-based action (build
+  181). The lab page is the host's own page, so the panel was asking the
+  user to trust Drel to Drel. WebBridgeKit 1.5.7 lets a host-owned document
+  run grant-based actions without the panel; third-party pages still ask,
+  and the user-gesture gate is unchanged. — Scope: `Bridge` — Verified:
+  `manual` —
   Evidence: [docs/release/1.5.9/verification-181.md](docs/release/1.5.9/verification-181.md)
 - Four lab icons were the nearest available because the framework did not
   ship the intended ones; WebBridgeKit 1.5.5 adds `map-pin`, `vibrate`,
