@@ -60,6 +60,15 @@ final class SDKLabBluetoothTests: XCTestCase {
         XCTAssertEqual(try bluetooth().sampleParametersJSON, #"{"action":"getState"}"#)
     }
 
+    /// The lab used to borrow `wifi` because the framework's catalog had no
+    /// bluetooth glyph; WebBridgeKit 1.5.8 added it.
+    func testCatalogueNamesTheBluetoothGlyph() throws {
+        XCTAssertEqual(SDKLabCatalog.icons["bluetooth"], "bluetooth")
+        let bluetooth = try XCTUnwrap(UIImage(lucideId: "bluetooth"))
+        let wifi = try XCTUnwrap(UIImage(lucideId: "wifi"))
+        XCTAssertNotEqual(bluetooth.pngData(), wifi.pngData())
+    }
+
     func testShippedVerdictAgreesWithTheLiveAllowlist() throws {
         // `getCapabilities` never reports `bluetooth`, so what the directory
         // shows is the catalogue value alone: it has to say what a call does.
