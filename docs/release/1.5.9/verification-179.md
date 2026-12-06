@@ -52,7 +52,25 @@ actually removing. Everything else is as recorded in
 
 - verify-release-identity --marketing 1.5.9 --build 179 and
   verify-release-notes: run before the archive.
-- Device pass on 179: pending. Acceptance: `pickImage` and `pickVideo`
-  show the system picker after 允许一次 and the app stays; 从首页移除
-  takes the Safe-area probe tile off the home grid (the tile 177 added by
-  mistake).
+- Device pass on 179 (iPhone 13, iOS 18.7.3, installed from TestFlight over
+  178, driven over USB by the PUA channel, 2026-12-06 09:19–09:26):
+  - `pickImage` ✓ 调用 → (no consent panel this time: an earlier 允许 always
+    was remembered) → the system photo picker opened as an 80% sheet, the
+    app stayed. 取消 → `{"cancelled":true,"files":[],"taskId":…}`,
+    `success:true`.
+  - `pickVideo` ✓ consent panel (允许使用照片？) → 允许一次 → the system
+    video picker opened, the app stayed. The TCC kill is gone on both.
+  - Home ✓ the SDK 体验室 card sits under the apps grid as a gradient card
+    with the flask badge (light mode screenshot at
+    `~/.local/share/iphone-use/artifacts/20261206T011949256660Z-16e61cba.jpg`).
+  - 从首页移除 ✓ 管理 → Drel Action Demo → 从首页移除 → the confirmation
+    alert appeared (it was dropped on 178) → 移除 → the tile left the grid
+    and the grid re-flowed at once. The tile was then added back from the
+    app center, so the home grid is as the user left it (the Safe-area
+    probe tile 177 had added was already gone before this pass).
+  - Still not exercised on hardware: `captureScreenshot` on 179 (unchanged
+    since 177, where it passed), the mosaic drag, and `runtime` / `share` /
+    `addToHomeScreen` on 179 (unchanged since 178, where they passed).
+- `HTMLAppSystemPermissionAdapterTests` (framework #27) have still not been
+  executed on this machine; the framework's CI fix (PR #26) is what will run
+  them. The device pass above is the evidence for the kill itself.
