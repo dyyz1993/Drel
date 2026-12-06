@@ -32,7 +32,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     /// Width of brush strokes in image points; the toolbar cycles it.
     var brushWidth: CGFloat = 5 {
-        didSet { setNeedsDisplay() }
+        didSet { marksOverlay.setNeedsDisplay() }
     }
 
     var tool: Tool = .rect {
@@ -41,7 +41,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         // zoom is a separate recognizer and stays available either way.
         didSet {
             scrollView.panGestureRecognizer.minimumNumberOfTouches = tool.drags ? 2 : 1
-            setNeedsDisplay()
+            marksOverlay.setNeedsDisplay()
         }
     }
     /// The user tapped a spot with the text tool; the canvas expects
@@ -53,6 +53,13 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     let scrollView = UIScrollView()
     private let imageView = UIImageView()
+    /// Transparent layer above the scroll view that draws the marks. A view's
+    /// own `draw(_:)` renders *beneath* its subviews, so marks drawn on the
+    /// canvas itself were hidden under the opaque screenshot: the user
+    /// annotated blind and only saw the result after sending (seen on an
+    /// iPhone 13 running build 184). The overlay sits above the image and
+    /// lets every touch through to the scroll view and the drawing gestures.
+    private let marksOverlay = MarksOverlay()
     private var drafting: CGRect?
     private var draftingStroke: [CGPoint]?
     private var pendingTextPoint: CGPoint?
@@ -77,6 +84,9 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         scrollView.bouncesZoom = true
         addSubview(scrollView)
         scrollView.addSubview(imageView)
+        marksOverlay.isUserInteractionEnabled = false
+        marksOverlay.drawMarks = { [weak self] in self?.drawMarks() }
+        addSubview(marksOverlay)
         // The scroll view's own pan pans only with two fingers; a one-finger
         // drag belongs to the rect tool below. Pinch-to-zoom is the scroll
         // view's separate recognizer and stays available either way.
@@ -101,6 +111,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         scrollView.frame = bounds
+        marksOverlay.frame = bounds
         layoutImage()
     }
 
@@ -114,7 +125,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         imageView.frame = CGRect(origin: .zero, size: size)
         scrollView.contentSize = size
         updateInsets()
-        setNeedsDisplay()
+        marksOverlay.setNeedsDisplay()
         scrollView.minimumZoomScale = 1
         scrollView.maximumZoomScale = 8
     }
@@ -132,7 +143,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateInsets()
-        setNeedsDisplay()
+        marksOverlay.setNeedsDisplay()
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
@@ -145,34 +156,40 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     // MARK: - Marks
 
+    /// Appends a mark and redraws the overlay. The gesture handlers go
+    /// through here, so tests can place a mark without synthesising touches.
+    func append(_ mark: ScreenshotAnnotation) {
+        document.append(mark)
+        marksOverlay.setNeedsDisplay()
+        onDocumentChanged?()
+    }
+
     func undo() {
         document.undo()
         drafting = nil
         draftingStroke = nil
-        setNeedsDisplay()
+        marksOverlay.setNeedsDisplay()
         onDocumentChanged?()
     }
 
     func redo() {
         document.redo()
-        setNeedsDisplay()
+        marksOverlay.setNeedsDisplay()
         onDocumentChanged?()
     }
 
     func removeAll() {
         document.removeAll()
         drafting = nil
-        setNeedsDisplay()
+        marksOverlay.setNeedsDisplay()
         onDocumentChanged?()
     }
 
     func commitText(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let point = pendingTextPoint else { return }
-        document.append(.text(trimmed, point))
+        append(.text(trimmed, point))
         pendingTextPoint = nil
-        setNeedsDisplay()
-        onDocumentChanged?()
     }
 
     func cancelText() { pendingTextPoint = nil }
@@ -191,9 +208,10 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     // MARK: - Drawing
 
-    override func draw(_ rect: CGRect) {
-        // Marks are drawn in the canvas's own coordinate space, mapped from
-        // image points, so they scroll and zoom with the image.
+    /// Draws the marks into the current graphics context (the overlay's).
+    /// Marks are mapped from image points into the canvas's coordinate space,
+    /// so they scroll and zoom with the image.
+    private func drawMarks() {
         let scale = fittedScale * scrollView.zoomScale
         let origin = CGPoint(x: scrollView.contentInset.left - scrollView.contentOffset.x,
                              y: scrollView.contentInset.top - scrollView.contentOffset.y)
@@ -315,25 +333,43 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
                 guard let start = drafting?.origin else { return }
                 drafting = CGRect(origin: start, size: .zero).union(CGRect(origin: toImage(point), size: .zero))
             }
-            setNeedsDisplay()
+            marksOverlay.setNeedsDisplay()
         case .ended, .cancelled:
             if tool == .brush, let stroke = draftingStroke {
-                document.append(.brush(stroke, brushWidth))
-                onDocumentChanged?()
+                append(.brush(stroke, brushWidth))
             } else if let rect = drafting?.standardized {
                 let screen = CGRect(origin: .zero, size: CGSize(width: rect.width * fittedScale * scrollView.zoomScale,
                                                                  height: rect.height * fittedScale * scrollView.zoomScale))
                 if screen.width >= 6, screen.height >= 6 {
-                    document.append(tool == .mosaic ? .mosaic(rect) : .rect(rect))
-                    onDocumentChanged?()
+                    append(tool == .mosaic ? .mosaic(rect) : .rect(rect))
                 }
             }
             drafting = nil
             draftingStroke = nil
-            setNeedsDisplay()
+            marksOverlay.setNeedsDisplay()
         default:
             break
         }
+    }
+}
+
+/// A transparent pass-through view whose only job is to draw the marks above
+/// the screenshot. Touches are not intercepted, so the scroll view and the
+/// drawing gestures underneath keep receiving them.
+private final class MarksOverlay: UIView {
+    var drawMarks: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ rect: CGRect) {
+        drawMarks?()
     }
 }
 
