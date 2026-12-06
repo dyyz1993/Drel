@@ -1708,3 +1708,51 @@ test('immersive-reading: a refused switch is reported and the button stays usabl
   assert.equal(lab.node('#toggle').disabled, false);
   assert.match(lab.text('#status'), /^fullscreen 没有成功：Fullscreen requires a Boolean enabled value$/);
 });
+
+test('immersive-reading: brought back to the sheet by the host, the page follows without another call', async () => {
+  const lab = createExample(example('immersive-reading'), {
+    answer: async (message) => ({success: true, data: {fullscreen: message.params.enabled}}),
+  });
+  lab.click('#toggle');
+  await settle();
+  assert.equal(lab.node('#toggle').textContent, '退出全屏');
+
+  lab.emit('onFullscreenChange', {enabled: false, source: 'host'});
+  assert.equal(lab.node('body').classList.contains('is-fullscreen'), false);
+  assert.equal(lab.node('#toggle').textContent, '全屏阅读');
+  assert.equal(lab.node('#toggle').getAttribute('aria-pressed'), 'false');
+  assert.match(lab.text('#status'), /半屏/);
+  assert.equal(lab.sent().length, 1, 'no second fullscreen call from the page');
+
+  lab.click('#toggle');
+  await settle();
+  assert.deepEqual(lab.sent().at(-1), {action: 'fullscreen', params: {enabled: true}}, 'the next tap asks to enter again');
+});
+
+test('immersive-reading: the announcement of its own call is left to the reply', async () => {
+  // WebBridgeKit 1.5.10 announces the page's own call with source "page"
+  // before the reply; the reply is what decides the wording.
+  const lab = createExample(example('immersive-reading'), {
+    answer: async (message, lab) => {
+      lab.emit('onFullscreenChange', {enabled: message.params.enabled, source: 'page'});
+      return {success: true, data: {fullscreen: message.params.enabled}};
+    },
+  });
+  lab.click('#toggle');
+  await settle();
+  assert.equal(lab.node('#toggle').textContent, '退出全屏');
+  assert.match(lab.text('#status'), /^已进入全屏/);
+});
+
+test('a page that does not listen is untouched by the fullscreen change event', () => {
+  for (const item of examples.filter((candidate) => candidate.id !== 'immersive-reading')) {
+    const lab = createExample(item);
+    const statusBefore = lab.text('#status');
+    const disabledBefore = lab.all('button').map((button) => button.disabled);
+    const callsBefore = lab.sent().length;
+    lab.emit('onFullscreenChange', {enabled: false, source: 'host'});
+    assert.equal(lab.text('#status'), statusBefore, `${item.id}: status unchanged`);
+    assert.deepEqual(lab.all('button').map((button) => button.disabled), disabledBefore, `${item.id}: buttons unchanged`);
+    assert.equal(lab.sent().length, callsBefore, `${item.id}: nothing was called`);
+  }
+});

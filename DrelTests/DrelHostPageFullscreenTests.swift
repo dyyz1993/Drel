@@ -207,9 +207,13 @@ final class DrelHostPageFullscreenTests: XCTestCase {
         XCTAssertFalse(controller.runtimeFullscreenEnabled)
     }
 
-    func testDraggingTheHeaderBackAfterRevealingItEndsAtTheSheet() throws {
+    /// The container decides: dragged off the full detent, the page's
+    /// fullscreen ends with it and the page is told once, by the host.
+    func testDraggingTheHeaderBackAfterRevealingItEndsThePagesFullscreen() throws {
         defer { UIView.setAnimationsEnabled(true) }
         let controller = makeController()
+        var told: [Bool] = []
+        controller.onHostFullscreenChange = { told.append($0) }
         switchFullscreen(controller, true)
         controller.view.layoutIfNeeded()
         controller.revealHeaderButton.sendActions(for: .touchUpInside)
@@ -221,7 +225,60 @@ final class DrelHostPageFullscreenTests: XCTestCase {
 
         XCTAssertEqual(controller.presentation, .sheet, "a revealed header still drags")
         XCTAssertFalse(controller.prefersStatusBarHidden, "the status bar is back on the sheet")
-        XCTAssertTrue(controller.runtimeFullscreenEnabled, "and the page has not been told otherwise")
+        XCTAssertFalse(controller.runtimeFullscreenEnabled, "the container left fullscreen, so the page's fullscreen ends with it")
+        XCTAssertFalse(controller.header.isHidden, "and the header is there on the sheet")
+        XCTAssertEqual(told, [false], "the page is told once, by the host")
+    }
+
+    /// The framework announces the page's own call with `source: "page"`;
+    /// the host must not repeat it.
+    func testThePagesOwnCallsAreNotRepeatedByTheHost() {
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController()
+        var told: [Bool] = []
+        controller.onHostFullscreenChange = { told.append($0) }
+
+        switchFullscreen(controller, true)
+        controller.view.layoutIfNeeded()
+        switchFullscreen(controller, false)
+        controller.view.layoutIfNeeded()
+
+        XCTAssertEqual(told, [], "entering and leaving by the page's own calls announce nothing from the host")
+    }
+
+    func testClosingAFullscreenPanelTellsThePageBeforeItGoes() {
+        defer { UIView.setAnimationsEnabled(true) }
+        var dismissed = false
+        let controller = makeController(onDismiss: { dismissed = true })
+        var told: [Bool] = []
+        controller.onHostFullscreenChange = { told.append($0) }
+        controller.dismissForTesting = { done in done() }
+        controller.didPresent()
+        switchFullscreen(controller, true)
+        controller.view.layoutIfNeeded()
+
+        controller.closePanel()
+
+        XCTAssertTrue(dismissed)
+        XCTAssertEqual(told, [false], "a page in fullscreen hears that it is over")
+    }
+
+    /// Putting the header back does not end the fullscreen: the panel is
+    /// still on the full detent, so the page is told nothing.
+    func testRevealingTheHeaderAloneTellsThePageNothing() {
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController()
+        var told: [Bool] = []
+        controller.onHostFullscreenChange = { told.append($0) }
+        switchFullscreen(controller, true)
+        controller.view.layoutIfNeeded()
+
+        controller.revealHeaderButton.sendActions(for: .touchUpInside)
+        controller.view.layoutIfNeeded()
+
+        XCTAssertTrue(controller.runtimeFullscreenEnabled)
+        XCTAssertEqual(controller.presentation, .fullscreen)
+        XCTAssertEqual(told, [])
     }
 
     func testClosingWhileFullscreenStillStopsTheStreamsAndDismisses() {

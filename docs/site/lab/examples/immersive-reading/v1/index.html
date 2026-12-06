@@ -162,6 +162,16 @@ body.is-fullscreen .article p { font-size: 18px; line-height: 1.9; }
     toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
+  // 容器自己动了（标题栏被拖回半屏、「恢复半屏」、面板关闭）也会说一声，
+  // 页面跟着改文案；页面自己的调用由回执负责，这里不重复处理。
+  window.addEventListener('bark_onFullscreenChange', function (event) {
+    var detail = event && event.detail;
+    if (!detail || detail.source !== 'host') return;
+    if (pending) return;
+    setFullscreen(detail.enabled === true);
+    say(fullscreen ? '面板已回到全屏。' : '面板已回到半屏，标题栏回来了。');
+  });
+
   toggle.addEventListener('click', function () {
     var bark = bridge();
     if (!bark) { needHost(); return; }

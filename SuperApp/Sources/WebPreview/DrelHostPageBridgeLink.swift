@@ -15,6 +15,8 @@ final class DrelHostPageBridgeLink {
     private let webView: WKWebView
     private let bridge: WebJavaScriptBridge
     private var gestureInterceptor: WebGestureInterceptor?
+    /// The page's bridge, for telling it something the host did.
+    var javascriptBridge: WebJavaScriptBridge { bridge }
     /// Observes the teardown so a test can prove a close stops the streams.
     var onStreamsStopped: (() -> Void)?
     var onRecycled: (() -> Void)?

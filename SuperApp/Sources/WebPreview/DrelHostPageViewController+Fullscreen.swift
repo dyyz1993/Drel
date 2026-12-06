@@ -3,7 +3,7 @@ import WebBridgeKit
 
 // MARK: - Runtime fullscreen (the `fullscreen` action)
 //
-// The framework's fullscreen handler only posts
+// The framework's fullscreen handler posts
 // `webBridgeKitFullscreenChanged` for the web view that asked. Its own
 // browser controller answers by hiding its navigation bar and the status
 // bar; this panel is not that controller, so it answers the same way for its
@@ -11,6 +11,13 @@ import WebBridgeKit
 // whole screen. Off: both come back and the panel returns to the detent it
 // had before. One edge control stays throughout, so closing the example
 // never depends on the page behaving.
+//
+// The other direction matters too: when the host moves the panel off the
+// full detent (a drag, the 恢复半屏 action, the panel closing) the page is
+// told with `onFullscreenChange { enabled: false, source: "host" }`, so its
+// own controls follow the container instead of waiting for a
+// `fullscreen({ enabled: false })` that never comes. The page's own calls
+// are announced by the framework with `source: "page"` and are not repeated.
 
 extension DrelHostPageViewController {
     static let revealHeaderAccessibilityIdentifier = "DrelHostPage.revealHeader"
@@ -90,6 +97,25 @@ extension DrelHostPageViewController {
         setHeaderHidden(false)
         view.layoutIfNeeded()
         UIAccessibility.post(notification: .layoutChanged, argument: header)
+    }
+
+    /// The host brought a fullscreen page off the full detent. The container
+    /// is what decides: the page's fullscreen ends with it.
+    func runtimeFullscreenEndedByHost() {
+        runtimeFullscreenEnabled = false
+        detentBeforeRuntimeFullscreen = nil
+        setHeaderHidden(false)
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
+        announceFullscreenChange(enabled: false)
+    }
+
+    /// Tells the page. The status bar was already asked about by `settle`.
+    func announceFullscreenChange(enabled: Bool) {
+        if let onHostFullscreenChange {
+            onHostFullscreenChange(enabled)
+            return
+        }
+        pageBridge?.sendFullscreenChange(enabled: enabled, source: .host)
     }
 
     /// `true`: the header leaves the layout and the page starts at the safe

@@ -62,6 +62,11 @@ final class DrelHostPageViewController: UIViewController {
 
     /// Owns the bridge for this page and stops its streams on dismissal.
     private var bridgeLink: DrelHostPageBridgeLink?
+    /// The page's bridge: the panel tells it when it moved the container.
+    var pageBridge: WebJavaScriptBridge? { bridgeLink?.javascriptBridge }
+    /// Set by a test to see what the panel tells the page about a change of
+    /// its own.
+    var onHostFullscreenChange: ((Bool) -> Void)?
     /// Set when a close stopped the page's streams and handed the bridge back.
     private(set) var streamsWereStopped = false
     private(set) var bridgeWasRecycled = false
@@ -268,6 +273,10 @@ final class DrelHostPageViewController: UIViewController {
         expandButton.isHidden = expanded
         updateHeaderAccessibilityActions()
         refreshStatusBarAppearance()
+        // Off the full detent while the page believed it was fullscreen: the
+        // host moved the panel (a drag, the 恢复半屏 action), so the page is
+        // told it is no longer fullscreen.
+        if runtimeFullscreenEnabled, !expanded { runtimeFullscreenEndedByHost() }
         let distance = abs(panelTopConstant - target)
         let movesUp = panelTopConstant > target
         let assists = (movesUp && releaseVelocityY < 0) || (!movesUp && releaseVelocityY > 0)
@@ -333,6 +342,8 @@ final class DrelHostPageViewController: UIViewController {
     func finish() {
         guard !pendingDismissal else { return }
         pendingDismissal = true
+        // A page in fullscreen hears that it is over before the panel goes.
+        if runtimeFullscreenEnabled { announceFullscreenChange(enabled: false) }
         webView?.stopLoading()
         bridgeLink?.stopStreamsAndRecycle()
         if presentationFinished { dismissPanel() }
