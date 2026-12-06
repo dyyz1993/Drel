@@ -72,5 +72,19 @@ icons. WebBridgeKit 1.5.7.
   user asked for the load guard to be bypassed; timings are not a baseline).
 - Framework on 1.5.7: `WebBridgePoolTests` 14/14,
   `WebJavaScriptBridgeHostOwnedPageTests` 13/13, `LucideCatalogTests` 3/3.
-- Device pass on 181: pending — 开始充能 must start the gyroscope stream
-  from inside the panel, and a lab `sensors` call must run with no panel.
+- End-to-end on the simulator (the build-182 branch, same WebBridgeKit 1.5.7),
+  `SDKLabNavigationTests` 5/5:
+  - `testTheExampleInThePanelCanCallTheBridge` ✓ — inside the 80% panel,
+    开始充能 gets a real answer from the bridge. The page's own text decides:
+    on the simulator (no gyroscope) it reads「未能启动陀螺仪：Gyroscope not
+    available」; on 180 it read「这个页面要在 Drel 里打开」. On a device the
+    button turns into 充能中…转动手机.
+  - `testGrantBasedActionRunsOnTheLabPageWithoutAsking` ✓ — `sensors` on the
+    lab page reaches the handler with no consent panel.
+  - `testCaptureScreenshotRunsThroughConsentAndTheAnnotationEditor` ✓ — the
+    lab page goes straight to the annotation editor.
+  - the 80% panel opens, drags, closes ✓.
+- Device pass on 181: the phone went `unavailable` to Xcode right after the
+  upload; the device half of the evidence is the 180 pass for the panel and
+  the 179 pass for the pickers. The example page inside the panel still has
+  to be tapped on hardware.
