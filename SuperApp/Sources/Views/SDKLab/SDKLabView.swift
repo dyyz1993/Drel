@@ -386,19 +386,7 @@ private struct SDKLabInterfaceView: View {
                 VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
                     Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle)).foregroundColor(Color.appText)
                     Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
-                    HStack(spacing: ThemeTokens.Spacing.sm) {
-                        Button {
-                            SDKLabExampleAppOpener.open(app)
-                        } label: {
-                            Label("原生半屏打开", systemImage: "rectangle.bottomhalf.inset.filled")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        Link(destination: app.url) {
-                            Label("文档", systemImage: "book")
-                                .font(.caption)
-                        }
-                    }
+                    SDKLabExampleButtons(app: app)
                 }
                 .padding(.vertical, ThemeTokens.Spacing.xs)
             }
@@ -612,22 +600,45 @@ private struct SDKLabExamplesView: View {
                 VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
                     Text(app.name).font(Font.app(ThemeTokens.Typography.rowTitle))
                     Text(app.summary).font(.caption).foregroundColor(Color.appTextSecondary)
-                    Button {
-                        SDKLabExampleAppOpener.open(app)
-                    } label: {
-                        Label("原生半屏打开", systemImage: "rectangle.bottomhalf.inset.filled")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.bordered)
-                    Link(destination: app.url) {
-                        Label("文档", systemImage: "book").font(.caption)
-                    }
+                    SDKLabExampleButtons(app: app)
                 }
                 .padding(.vertical, ThemeTokens.Spacing.xs)
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("示例应用")
+    }
+}
+
+/// The ways to try one example: the 80% sheet that drags up to full screen,
+/// full screen from the start, or the page's own documentation.
+private struct SDKLabExampleButtons: View {
+    let app: SDKLabExampleApp
+
+    var body: some View {
+        HStack(spacing: ThemeTokens.Spacing.sm) {
+            Button {
+                SDKLabExampleAppOpener.open(app, as: .sheet)
+            } label: {
+                Label("半屏体验", systemImage: "rectangle.bottomthird.inset.filled")
+                    .font(.caption)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("sdkLab.example.sheet.\(app.id)")
+
+            Button {
+                SDKLabExampleAppOpener.open(app, as: .fullscreen)
+            } label: {
+                Label("全屏体验", systemImage: "arrow.up.left.and.arrow.down.right")
+                    .font(.caption)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("sdkLab.example.fullscreen.\(app.id)")
+
+            Link(destination: app.url) {
+                Label("文档", systemImage: "book").font(.caption)
+            }
+        }
     }
 }
 
