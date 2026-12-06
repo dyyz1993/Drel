@@ -122,6 +122,12 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         // the same `window.DrelRuntime` and user agent the runtime contract
         // installs, otherwise the `runtime` entry reads an empty object.
         DrelWebRuntimeContract.install(on: configuration)
+        // `pickImage` and `captureScreenshot` hand the page a `wbk-blob://`
+        // address. This configuration is built here, so the handler has to be
+        // registered here too — the example panel under
+        // `DrelHostPageViewController` does the same. Without it the card drew
+        // a grey box where the picture belonged (post-deploy check of #100).
+        configuration.setURLSchemeHandler(WebBlobURLSchemeHandler(), forURLScheme: WebBlobURLSchemeHandler.scheme)
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = .clear
