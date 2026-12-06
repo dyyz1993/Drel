@@ -7,19 +7,14 @@
 ## 图标
 
 图标是 Lucide id，必须是框架图标目录里真实存在的资源
-（`WebBridgeKit-Framework/Sources/Theme/icons.xcassets`，当前受版本控制的共 **73 个**，
-不是 AGENTS.md 里写的 1703 个——Lucide 全集有 1703 个，仓库只收录了 73 个）。
+（`WebBridgeKit-Framework/Sources/Theme/icons.xcassets`，1.5.5 起共 **78 个**，
+不是 AGENTS.md 里写的 1703 个——Lucide 全集有 1703 个，仓库只收录了其中一部分）。
 `SDKLabLogTests.testEveryEntryAndCategoryHasARealIcon` 对 23 个接口和 6 个分类逐个断言
 `UIImage(lucideId:)` 非 nil，并断言图标表的键集合恰好等于接口 id 集合。
 
-因为只有 73 个可用，有三处的图标是近义替代而不是最贴切的：
-
-| 接口 | 现用 | 想用（目录里没有） |
-|---|---|---|
-| `getLocation` | `pin` | `map-pin` |
-| `vibrate` | `gauge` | `vibrate` |
-| `haptic` | `volume-2` | `hand` 或 `zap` |
-| `app-link` | `link` | `external-link` |
+图标目录原有 73 个资源，其中 4 个是近义替代；WebBridgeKit 1.5.5（`tools/add-lucide-icons.py`，来源
+`lucide-static@1.88.0`）补上了最贴切的 5 个（`map-pin` `vibrate` `hand` `zap` `external-link`），共 78 个，
+体验室已换用：`getLocation`→`map-pin`、`vibrate`→`vibrate`、`haptic`→`hand`、`app-link`→`external-link`。
 
 `route` 用 `arrow-right`、`app-link` 用 `link`，两者语义相近但可区分。
 
@@ -49,9 +44,9 @@
 | 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10）| 有（陀螺仪）| 有：陀螺充能、旋转指针 |
 | 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13）| 有 | 无 |
 | 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11）| 有（Store 未开放）| 无 |
-| 4 | `getLocation` | 设备与传感器 | `pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有 | 无 |
-| 5 | `vibrate` | 界面与交互 | `gauge` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
-| 6 | `haptic` | 界面与交互 | `volume-2` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
+| 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有 | 无 |
+| 5 | `vibrate` | 界面与交互 | `vibrate` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
+| 6 | `haptic` | 界面与交互 | `hand` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
 | 7 | `share` | 界面与交互 | `share-2` | FW `WebShareHandlerTests`（8）| 有 | 无 |
 | 8 | `fullscreen` | 界面与交互 | `square-pen` | FW `WebLayoutHandlerTests`（13）、`LayoutHandlerTests`（5）、`WebBrowserParamsTests`（42） | 有 | 无 |
 | 9 | `clipboard` | 界面与交互 | `clipboard` | FW `WebClipboardHandlerTests`（10）、`NavigationModalClipboardTests`（21） | 有 | 无 |
@@ -64,7 +59,7 @@
 | 16 | `approval-status` | 推送与审批 | `clock` | Worker `approval-loop.test.js`（2）| **无**（服务端接口）| 无 |
 | 17 | `approval-response` | 推送与审批 | `circle-check` | Worker `approval-loop.test.js`（2）| **无**（服务端接口）| 无 |
 | 18 | `route` | 应用路由与离线 | `arrow-right` | FW `HTMLAppRuntimeModelsTests`（3 条 route 用例）、Worker `html-app-route.test.js`（2）；Drel `DrelAppOpenFallbackTests`、`HTMLAppLaunchSlotTests` | **无**（宿主协议）| 无 |
-| 19 | `app-link` | 应用路由与离线 | `link` | FW `DrelExternalAppLinkTests`；Drel `DrelTrustedAppLinkOpenerTests`（7）、`DrelUniversalLinkTests` | **无**（外部链接）| 无 |
+| 19 | `app-link` | 应用路由与离线 | `external-link` | FW `DrelExternalAppLinkTests`；Drel `DrelTrustedAppLinkOpenerTests`（7）、`DrelUniversalLinkTests` | **无**（外部链接）| 无 |
 | 20 | `offline` | 应用路由与离线 | `archive` | FW `HTMLAppOfflinePackageInstallerTests`（19）、`HTMLAppOfflineStaleFallbackTests`（18）、`WebPageOfflineCacheManagerTests`（12）；Drel `HTMLAppOfflineEndToEndTests` | **无**（宿主协议）| 无 |
 | 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureTests`（18）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏）| 有 | 无 |
 | 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17）| 有 | 无 |
