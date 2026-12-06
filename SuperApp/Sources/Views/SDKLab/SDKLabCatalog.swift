@@ -199,7 +199,7 @@ enum SDKLabCatalog {
     static let icons: [String: String] = [
         "sensors": "compass",
         "audioLevel": "mic",
-        "bluetooth": "wifi",
+        "bluetooth": "bluetooth",
         "getLocation": "map-pin",
         "vibrate": "vibrate",
         "haptic": "hand",
@@ -492,7 +492,7 @@ enum SDKLabCatalog {
             .init(name: "accuracy", type: "number", required: true, defaultValue: nil, description: "精度（米）", options: nil)
         ],
         "vibrate": [
-            .init(name: "duration", type: "integer", required: true, defaultValue: nil, description: "振动时长（毫秒）", options: nil)
+            .init(name: "duration", type: "integer", required: true, defaultValue: nil, description: "实际执行的振动时长（毫秒，最多 10000）", options: nil)
         ],
         "haptic": [
             .init(name: "style", type: "string", required: true, defaultValue: nil, description: "触感类型", options: ["light", "medium", "heavy", "success", "warning", "error", "selection"])
