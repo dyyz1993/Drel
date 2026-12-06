@@ -36,38 +36,38 @@
 - **单元测试**：针对该动作的专属测试文件。`FW` = WebBridgeKit-Framework 的 `Tests/`，
   `Drel` = 本仓库 `DrelTests/`，`Worker` = `infra/cloudflare/drel-api-proxy/test/`。
   只写真正断言该动作行为的文件；提到该动作名字但测的是别的东西的文件不算。
-- **设备体验**：体验室详情页有没有「调用」按钮（`demo`）。
+- **设备体验**：体验室详情页的调试按钮，括号里是形态（`SDKLabPresentation`）。
 - **示例应用**：`SDKLabExampleApps.apps(for:)` 有没有以它为主的示例页。
+
+
+23 个接口**全部**有调试按钮（PR #90 之前有 8 个没有）。UI 测试 `SDKLabNavigationTests`
+覆盖其中四条端到端路径：示例面板调到 Bridge、免授权调用、截图进标注编辑器、80% 面板拖拽。
 
 | # | 接口 | 分类 | 图标 | 单元测试 | 设备体验 | 示例应用 |
 |---|---|---|---|---|---|---|
-| 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10）| 有（陀螺仪）| 有：陀螺充能、旋转指针 |
-| 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13）| 有 | 无 |
-| 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11）| 有（Store 未开放）| 无 |
-| 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有 | 无 |
+| 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10） | 有（自动开始，三轴曲线） | 有：陀螺充能、旋转指针 |
+| 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13） | 有（按住录音 + 波形） | 无 |
+| 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11） | 有（Store 未开放） | 无 |
+| 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有（读取位置 + 复制坐标） | 无 |
 | 5 | `vibrate` | 界面与交互 | `vibrate` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
 | 6 | `haptic` | 界面与交互 | `hand` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
-| 7 | `share` | 界面与交互 | `share-2` | FW `WebShareHandlerTests`（8）| 有 | 无 |
+| 7 | `share` | 界面与交互 | `share-2` | FW `WebShareHandlerTests`（8） | 有 | 无 |
 | 8 | `fullscreen` | 界面与交互 | `square-pen` | FW `WebLayoutHandlerTests`（13）、`LayoutHandlerTests`（5）、`WebBrowserParamsTests`（42） | 有 | 无 |
-| 9 | `clipboard` | 界面与交互 | `clipboard` | FW `WebClipboardHandlerTests`（10）、`NavigationModalClipboardTests`（21） | 有 | 无 |
+| 9 | `clipboard` | 界面与交互 | `clipboard` | FW `WebClipboardHandlerTests`（10）、`NavigationModalClipboardTests`（21） | 有（读取 / 写入） | 无 |
 | 10 | `addToHomeScreen` | 界面与交互 | `layout-grid` | Drel `DrelHomeScreenScopeTests`（归属判定，12）；**动作本身无** | 有 | 无 |
-| 11 | `open-web-preview` | 图片与网页 | `app-window` | Drel `DrelWebPreviewPolicyTests`（5）、`DrelWebPreviewHeaderDragTests`（4）| **无**（多步流程）| 无 |
-| 12 | `runtime` | 运行环境 | `info` | Drel `SDKLabLogTests.testHostInstallsTheRuntimeContract`（仅体验室安装）| 有（读取）| 无 |
-| 13 | `getCapabilities` | 运行环境 | `list-checks` | FW `WebJavaScriptBridgeTests`（37，其中 5 处断言 getCapabilities）、`SkillRegistryTests`（19）| 有 | 无 |
-| 14 | `push` | 推送与审批 | `send` | Worker `official-push.test.js`（29）、`gateway-push-policy.test.js`（25）；FW `PushCipherContractTests`（9）| **无**（服务端接口）| 无 |
-| 15 | `bark-push` | 推送与审批 | `bell` | 无专属；`gateway-push-policy.test.js` 覆盖 Bark 兼容路径 | **无**（服务端接口）| 无 |
-| 16 | `approval-status` | 推送与审批 | `clock` | Worker `approval-loop.test.js`（2）| **无**（服务端接口）| 无 |
-| 17 | `approval-response` | 推送与审批 | `circle-check` | Worker `approval-loop.test.js`（2）| **无**（服务端接口）| 无 |
-| 18 | `route` | 应用路由与离线 | `arrow-right` | FW `HTMLAppRuntimeModelsTests`（3 条 route 用例）、Worker `html-app-route.test.js`（2）；Drel `DrelAppOpenFallbackTests`、`HTMLAppLaunchSlotTests` | **无**（宿主协议）| 无 |
-| 19 | `app-link` | 应用路由与离线 | `external-link` | FW `DrelExternalAppLinkTests`；Drel `DrelTrustedAppLinkOpenerTests`（7）、`DrelUniversalLinkTests` | **无**（外部链接）| 无 |
-| 20 | `offline` | 应用路由与离线 | `archive` | FW `HTMLAppOfflinePackageInstallerTests`（19）、`HTMLAppOfflineStaleFallbackTests`（18）、`WebPageOfflineCacheManagerTests`（12）；Drel `HTMLAppOfflineEndToEndTests` | **无**（宿主协议）| 无 |
-| 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureTests`（18）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏）| 有 | 无 |
-| 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17）| 有 | 无 |
-| 23 | `pickVideo` | 图片与网页 | `camera` | FW `WebVideoPickTests`（5 条**本地是红的**，见下）| 有 | 无 |
-
-UI 测试（`SuperAppUITests`）里跟体验室直接相关的只有 `SDKLabNavigationTests`（3 条：
-vibrate 调用、sensors 的授权面板、captureScreenshot 走完授权和标注编辑器）和
-`GyroDebugTests`（合成倾斜驱动陀螺游戏）。
+| 11 | `open-web-preview` | 图片与网页 | `app-window` | Drel `DrelWebPreviewPolicyTests`（5）、`DrelWebPreviewHeaderDragTests`（4） | 有（半屏打开示例页 + SDK 调用序列） | 有（经示例面板） |
+| 12 | `runtime` | 运行环境 | `info` | Drel `SDKLabLogTests.testHostInstallsTheRuntimeContract`（仅体验室安装） | 有（读取） | 无 |
+| 13 | `getCapabilities` | 运行环境 | `list-checks` | FW `WebJavaScriptBridgeTests`（37，其中 5 处断言 getCapabilities）、`SkillRegistryTests`（19） | 有 | 无 |
+| 14 | `push` | 推送与审批 | `send` | Worker `official-push.test.js`（29）、`gateway-push-policy.test.js`（25）；FW `PushCipherContractTests`（9） | 有（发送测试推送，用本机推送密钥） | 无 |
+| 15 | `bark-push` | 推送与审批 | `bell` | 无专属；`gateway-push-policy.test.js` 覆盖 Bark 兼容路径 | 有（用 Bark 地址发送） | 无 |
+| 16 | `approval-status` | 推送与审批 | `clock` | Worker `approval-loop.test.js`（2） | 有（查询审批状态） | 无 |
+| 17 | `approval-response` | 推送与审批 | `circle-check` | Worker `approval-loop.test.js`（2） | 有（提交审批响应） | 无 |
+| 18 | `route` | 应用路由与离线 | `arrow-right` | FW `HTMLAppRuntimeModelsTests`（3 条 route 用例）、Worker `html-app-route.test.js`（2）；Drel `DrelAppOpenFallbackTests`、`HTMLAppLaunchSlotTests` | 有（在 Drel 里打开） | 无 |
+| 19 | `app-link` | 应用路由与离线 | `external-link` | FW `DrelExternalAppLinkTests`；Drel `DrelTrustedAppLinkOpenerTests`（7）、`DrelUniversalLinkTests` | 有（在 Drel 里打开） | 无 |
+| 20 | `offline` | 应用路由与离线 | `archive` | FW `HTMLAppOfflinePackageInstallerTests`（19）、`HTMLAppOfflineStaleFallbackTests`（18）、`WebPageOfflineCacheManagerTests`（12）；Drel `HTMLAppOfflineEndToEndTests` | 有（离线打开所选应用） | 无 |
+| 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureTests`（18）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏） | 有（截图并标注） | 无 |
+| 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17） | 有（选择图片） | 无 |
+| 23 | `pickVideo` | 图片与网页 | `camera` | FW `WebVideoPickTests`（5 条**本地是红的**，见下） | 有（选择视频） | 无 |
 
 ## 缺口
 
@@ -84,17 +84,13 @@ vibrate 调用、sensors 的授权面板、captureScreenshot 走完授权和标�
   `docs/sdk/drel-web-preview.v1.js`（能力协商、`open`/`close`/`ready` 回调语义）
   没有自动化测试；VOT 会话当时是用 Chromium 模拟宿主手测的。
 
-### 没有设备体验按钮的 8 个（已在一页写明触发方式，非遗漏）
+### 没有调试按钮的接口
 
-`push`、`bark-push`、`approval-status`、`approval-response`（服务端接口）、
-`route`、`offline`、`app-link`（宿主协议 / 外部链接）、`open-web-preview`（多步流程）。
-这 8 个由 `SDKLabVerdictTests.testCatalogueEntriesAreWellFormed` 钉死名单。
+无（PR #90 起 23/23）。服务端接口用本机推送密钥真发、宿主协议用 `drel://app` 真跳、网页预览
+打开示例面板并打印 SDK 调用序列。两处待验：`drel://` 在体验室 WKWebView 里的跳转、
+`push` 跨域预检的 CORS——都在修。
 
-其中 `push` 其实**可以**做按钮：体验室用页面的 `fetch` 调 `https://api.drel.app/push`
-是服务端调用，不需要设备能力，只缺一个测试用的 device key。`app-link` 也可以用
-`window.location = 'drel://…'` 试。这两个是下一步补按钮的候选。
-
-### 没有示例应用的 21 个
+### 没有示例应用的 21 个（仍是最大缺口）
 
 只有 `sensors` 有示例页（陀螺充能、旋转指针）。按「用户能立刻感知效果」排序，建议补：
 

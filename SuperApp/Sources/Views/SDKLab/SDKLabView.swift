@@ -284,32 +284,18 @@ private struct SDKLabInterfaceView: View {
                 .padding(ThemeTokens.Spacing.md)
                 .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
             if let copied { Text(copied).font(.caption).foregroundColor(Color.appTextSecondary) }
-            // Interfaces that are not page-initiated calls (an HTTP endpoint
-            // a server hits, or a host protocol the system triggers) have no
-            // "调用" button by design. Say so instead of leaving a page that
-            // looks like it is missing one.
-            if interface.demo == nil, let how = interface.howItIsTriggered {
-                HStack(alignment: .top, spacing: ThemeTokens.Spacing.sm) {
-                    Image(uiImage: LucideIcon.info.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage())
-                        .renderingMode(.template)
-                        .foregroundColor(Color.appTextSecondary)
-                    Text(how)
-                        .font(.caption)
-                        .foregroundColor(Color.appTextSecondary)
-                }
-                .padding(ThemeTokens.Spacing.sm)
-                .background(Color(ThemeTokens.Color.surfaceElevated), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
-                .accessibilityIdentifier("sdkLab.howTriggered")
-            }
         }
     }
 
     private var deviceCard: some View {
         card {
-            Text("设备体验")
+            Text(interface.presentation.cardTitle)
                 .font(Font.app(ThemeTokens.Typography.sectionTitle))
                 .foregroundColor(Color.appText)
-            if !interface.parameters.isEmpty {
+            // The video, microphone, motion and clipboard shapes carry their
+            // own controls on the page; a parameter form above them would be
+            // a second way to say the same thing.
+            if !interface.parameters.isEmpty && interface.presentation.showsParameterForm {
                 Text("调用参数")
                     .font(.caption)
                     .foregroundColor(Color.appTextSecondary)
@@ -318,16 +304,25 @@ private struct SDKLabInterfaceView: View {
                         viewModel.parametersEdited(text)
                     }
             }
-            // The real WKWebView: only its call button is visible, so the tap
-            // that runs the call is a genuine gesture on the page.
-            SDKLabCallButton(host: viewModel.host)
-                .frame(height: 44)
-                .accessibilityIdentifier("sdkLab.call")
-                .overlay {
-                    if viewModel.host.loadState != .ready {
-                        SDKLabLoadStateView(state: viewModel.host.loadState, retry: viewModel.host.load)
+            // The web-preview flow needs a one-time URL a page cannot mint;
+            // its card opens a lab example in the host panel instead and
+            // prints the sequence the page would run.
+            if interface.demo == "openPreview" {
+                SDKLabPreviewFlowCard()
+            } else {
+                // The real WKWebView. The tap that runs a call is a genuine
+                // gesture on the page; the view's height follows the shape so
+                // a video can show a picture and a sensor can draw its stream.
+                SDKLabCallButton(host: viewModel.host)
+                    .frame(height: viewModel.pageHeight)
+                    .accessibilityIdentifier("sdkLab.call")
+                    .accessibilityLabel(interface.presentation.accessibilityLabel)
+                    .overlay {
+                        if viewModel.host.loadState != .ready {
+                            SDKLabLoadStateView(state: viewModel.host.loadState, retry: viewModel.host.load)
+                        }
                     }
-                }
+            }
             HStack(spacing: ThemeTokens.Spacing.xs) {
                 if viewModel.deviceBusy { ProgressView() }
                 Text(viewModel.deviceStatus)

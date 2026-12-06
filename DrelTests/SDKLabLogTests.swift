@@ -1,5 +1,6 @@
 import CryptoKit
 import XCTest
+import WebKit
 import WebBridgeKit
 @testable import Drel
 
@@ -192,6 +193,62 @@ final class SDKLabBridgeHostTests: XCTestCase {
         XCTAssertTrue(configuration.applicationNameForUserAgent?.contains("Drel/") == true,
                       "the lab page must see the Drel user agent")
     }
+
+    // MARK: - Navigation out of the lab page
+
+    private func policy(_ urlString: String) -> (policy: WKNavigationActionPolicy, opensExternally: Bool) {
+        SDKLabBridgeHost.LabSite.navigationPolicy(for: URL(string: urlString))
+    }
+
+    /// The lab's own pages load in place; nothing else is loaded by the web
+    /// view.
+    func testLabPagesLoadInPlaceAndForeignPagesDoNot() {
+        XCTAssertEqual(policy("https://drel.app/lab/v1/").policy, .allow)
+        XCTAssertFalse(policy("https://drel.app/lab/v1/").opensExternally)
+        XCTAssertEqual(policy("https://drel.app/lab/examples/gyro-charge/v1/index.html").policy, .allow)
+
+        let foreign = policy("https://evil.example/lab/v1/")
+        XCTAssertEqual(foreign.policy, .cancel)
+        XCTAssertFalse(foreign.opensExternally, "a foreign page is simply not loaded")
+        let lookalike = policy("https://drel.app.evil.example/lab/v1/")
+        XCTAssertEqual(lookalike.policy, .cancel)
+        XCTAssertFalse(lookalike.opensExternally)
+    }
+
+    /// `route` / `app-link` / `offline` open a registered app with
+    /// `drel://app?app_id=…`. The web view must hand that to the system —
+    /// Drel receives it in `application(_:open:)` and runs the registered-app
+    /// check — instead of cancelling it (which is what happened first: the
+    /// button did nothing).
+    func testDrelAppLinkIsHandedToTheSystemNotLoaded() {
+        let verdict = policy("drel://app?app_id=dev.drel.action-demo&route=%2F")
+        XCTAssertEqual(verdict.policy, .cancel, "the web view never loads a custom scheme")
+        XCTAssertTrue(verdict.opensExternally, "a drel://app link goes to UIApplication")
+    }
+
+    /// Only `drel://app` leaves the page. Other `drel` hosts, look-alike
+    /// schemes, credentials in the URL and other custom schemes are cancelled
+    /// without opening anything.
+    func testOnlyTheDrelAppLinkLeavesThePage() {
+        for urlString in [
+            "drel://open?url=https%3A%2F%2Fevil.example",
+            "drel://self-hosted-push?x=1",
+            "drels://app?app_id=x",
+            "DRELX://app?app_id=x",
+            "drel://evil.example?app_id=x",
+            "drel://app.evil.example?app_id=x",
+            "itms-apps://apps.apple.com/app/id123",
+            "tel:+8613800000000",
+            "javascript:alert(1)",
+            "about:blank",
+            ""
+        ] {
+            let verdict = policy(urlString)
+            XCTAssertEqual(verdict.policy, .cancel, urlString)
+            XCTAssertFalse(verdict.opensExternally, "\(urlString) must not be opened")
+        }
+        XCTAssertFalse(SDKLabBridgeHost.LabSite.navigationPolicy(for: nil).opensExternally)
+    }
 }
 
 @MainActor
@@ -252,18 +309,33 @@ final class SDKLabVerdictTests: XCTestCase {
                        Set(WebVideoTranscodeOptions.Preset.allCases.map(\.rawValue)),
                        "pickVideo.preset options must match the framework contract")
         XCTAssertEqual(preset.defaultValue, "p1080")
+        // Every interface has a button. The eight that used to be explained
+        // away (server endpoints, host protocols, the multi-step preview flow)
+        // now run from the lab: the server ones with the device's own push
+        // key, the host ones through drel://app, the preview through the
+        // host panel.
+        let withoutButton = interfaces.filter { $0.demo == nil }
+        XCTAssertEqual(withoutButton.map(\.id), [], "every interface must have a demo button")
         let demos = Set(interfaces.compactMap(\.demo))
         XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture",
                                "pickImage", "pickVideo", "getLocation", "share", "fullscreen", "clipboard",
-                               "addToHomeScreen", "runtime", "getCapabilities"])
-        // Every interface a page can exercise must have a 调用 button; only the
-        // ones explained by `howItIsTriggered` (server / host initiated) may go
-        // without. A new entry that ships neither is the "no button" regression.
-        let withoutButton = interfaces.filter { $0.demo == nil && $0.howItIsTriggered == nil }
-        XCTAssertEqual(withoutButton.map(\.id), [], "these entries have neither a demo button nor an explanation")
-        let explained = interfaces.filter { $0.demo == nil && $0.howItIsTriggered != nil }.map(\.id).sorted()
-        XCTAssertEqual(explained, ["app-link", "approval-response", "approval-status", "bark-push", "offline", "open-web-preview", "push", "route"],
-                       "exactly the server/host-initiated or multi-step interfaces go without a button")
+                               "addToHomeScreen", "runtime", "getCapabilities",
+                               "push", "barkPush", "approvalStatus", "approvalResponse",
+                               "route", "appLink", "offline", "openPreview"])
+        // A new entry must say how its device card looks; `interface(_:)`
+        // falls back to `.action`, so pin the table to the catalogue.
+        XCTAssertEqual(Set(SDKLabPresentation.byInterface.keys), Set(interfaces.map(\.id)),
+                       "every interface has a presentation, and the table names no entry that is gone")
+        for interface in interfaces {
+            XCTAssertEqual(interface.presentation, SDKLabPresentation.byInterface[interface.id], interface.id)
+            XCTAssertGreaterThan(interface.presentation.pageHeight, 0, interface.id)
+            XCTAssertFalse(interface.presentation.cardTitle.isEmpty, interface.id)
+        }
+        // The shapes that draw their own controls keep the page's web view
+        // tall enough to show something; a plain call stays a single button.
+        XCTAssertGreaterThan(SDKLabPresentation.video.pageHeight, SDKLabPresentation.action.pageHeight)
+        XCTAssertFalse(SDKLabPresentation.video.showsParameterForm)
+        XCTAssertTrue(SDKLabPresentation.action.showsParameterForm)
     }
 
     /// Every catalogue entry and every category carries an icon, and every
