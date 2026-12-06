@@ -7,7 +7,8 @@
 <style>
 body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
 @media (prefers-color-scheme: dark) { body { background:#15161c; color:#eceef4; } p, .tip { color:#9aa0b4 !important; } .bar { background:#2a2d38 !important; } }
-.wrap { padding:24px 20px calc(24px + env(safe-area-inset-bottom)); }
+/* Top 60px: runtime fullscreen starts the page at the panel's top edge, under the host's 44pt「显示标题栏」button (8pt down); the page cannot tell that state from the sheet. */
+.wrap { padding:60px 20px calc(24px + env(safe-area-inset-bottom)); }
 h1 { font-size:24px; margin:0 0 8px; }
 p { margin:0 0 16px; color:#61667e; line-height:1.5; }
 .bar { height:10px; background:#e7e9f4; border-radius:6px; overflow:hidden; }
