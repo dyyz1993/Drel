@@ -41,13 +41,14 @@
 
 
 23 个接口**全部**有调试按钮（PR #90 之前有 8 个没有）。UI 测试 `SDKLabNavigationTests`
-覆盖其中四条端到端路径：示例面板调到 Bridge、免授权调用、截图进标注编辑器、80% 面板拖拽。
+覆盖其中五条端到端路径：示例面板调到 Bridge、免授权调用、截图进标注编辑器、80% 面板拖拽、
+蓝牙读到适配器状态。
 
 | # | 接口 | 分类 | 图标 | 单元测试 | 设备体验 | 示例应用 |
 |---|---|---|---|---|---|---|
 | 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10） | 有（自动开始，三轴曲线） | 有：陀螺充能、旋转指针 |
 | 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13） | 有（按住录音 + 波形） | 无 |
-| 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11） | 有（Store 未开放） | 无 |
+| 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11）、Drel `SDKLabBluetoothTests`（6）、`SDKLabBluetoothGateTests`（4，经真实 Bridge 的门禁） | 有（`bluetooth` 形态：一次点击 getState → startScan，按信号强度列出设备；Store 1.5.9 build 183 起开放，要真机才能扫描） | 无 |
 | 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有（读取位置 + 复制坐标） | 无 |
 | 5 | `vibrate` | 界面与交互 | `vibrate` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
 | 6 | `haptic` | 界面与交互 | `hand` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 无 |

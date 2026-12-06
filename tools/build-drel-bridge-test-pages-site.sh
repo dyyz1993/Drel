@@ -13,6 +13,9 @@ set -euo pipefail
 # actions the 1.5 store build allows. Publishing them under an explicit
 # version path keeps the historical contract inspectable without implying
 # that the current store build can run them.
+# One row moved with the contract: the Bluetooth buttons of bridge-device
+# list the three sub-actions Drel 1.5.9 build 183 opens (getState, startScan,
+# stopScan), and the shared script logs the native events they produce.
 #
 # The pages live under `docs/site/test/bridge/v1/`. They used to sit in
 # `SuperApp/Resources/`, but nothing in the app ever loaded them from the

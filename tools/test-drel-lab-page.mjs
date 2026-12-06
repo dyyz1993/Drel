@@ -1,0 +1,627 @@
+#!/usr/bin/env node
+// Behaviour regression for the SDK Lab page (docs/site/lab/v1/index.html).
+//
+// The app loads the lab page from https://drel.app/lab/v1/ and its web view
+// accepts no other address, so the page cannot be pointed at a local copy
+// before the site ships it. This harness runs the page's real inline script
+// in a minimal fake DOM with a scripted host standing in for WKWebView, and
+// checks what the page sends and what it draws. No browser and no simulator:
+//
+//   node --test tools/test-drel-lab-page.mjs
+//
+// What it cannot show is rendering: layout, dark mode and the native frame
+// around the page still need the site deploy plus a look in the app.
+
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const html = await readFile(new URL('../docs/site/lab/v1/index.html', import.meta.url), 'utf8');
+const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+assert.equal(scripts.length, 1, 'the lab page carries exactly one inline script');
+const pageSource = scripts[0];
+
+class ClassList {
+  constructor(node) {
+    this.node = node;
+    this.values = new Set();
+  }
+
+  write() {
+    this.node.attributes.class = [...this.values].join(' ');
+  }
+
+  add(...names) {
+    names.forEach((name) => this.values.add(name));
+    this.write();
+  }
+
+  remove(...names) {
+    names.forEach((name) => this.values.delete(name));
+    this.write();
+  }
+
+  contains(name) {
+    return this.values.has(name);
+  }
+
+  toggle(name, force) {
+    const on = force === undefined ? !this.values.has(name) : Boolean(force);
+    if (on) this.values.add(name);
+    else this.values.delete(name);
+    this.write();
+    return on;
+  }
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.attributes = {};
+    this.listeners = new Map();
+    this.style = {};
+    this.disabled = false;
+    this.ownText = '';
+    this.classList = new ClassList(this);
+  }
+
+  get className() {
+    return this.attributes.class || '';
+  }
+
+  set className(value) {
+    this.attributes.class = value;
+    this.classList.values = new Set(String(value).split(/\s+/).filter(Boolean));
+  }
+
+  get textContent() {
+    return this.ownText + this.children.map((child) => child.textContent).join('');
+  }
+
+  set textContent(value) {
+    this.children = [];
+    this.ownText = String(value);
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+    if (name === 'class') this.className = String(value);
+    if (name === 'id') this.id = String(value);
+    if (name === 'style') {
+      String(value).split(';').forEach((declaration) => {
+        const [property, propertyValue] = declaration.split(':');
+        if (property && propertyValue) this.style[property.trim()] = propertyValue.trim();
+      });
+    }
+  }
+
+  getAttribute(name) {
+    return this.attributes[name];
+  }
+
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.children.splice(child.parentNode.children.indexOf(child), 1);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+
+  addEventListener(type, listener) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(listener);
+  }
+
+  removeEventListener(type, listener) {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  dispatch(type, event = {}) {
+    event.type = type;
+    for (const listener of [...(this.listeners.get(type) || [])]) listener(event);
+  }
+
+  matches(selector) {
+    if (selector.startsWith('.')) return this.classList.contains(selector.slice(1));
+    if (selector.startsWith('#')) return this.id === selector.slice(1);
+    return this.tagName === selector.toUpperCase();
+  }
+
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (child.matches(selector)) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector) {
+    const found = [];
+    for (const child of this.children) {
+      if (child.matches(selector)) found.push(child);
+      found.push(...child.querySelectorAll(selector));
+    }
+    return found;
+  }
+
+  click() {
+    if (this.disabled) return false;
+    this.dispatch('click');
+    return true;
+  }
+}
+
+// Lets every promise chain the page started run to completion. A host reply
+// is one microtask, so a few event-loop turns cover a whole tap.
+async function settle() {
+  for (let turn = 0; turn < 6; turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * The page in a box. `answer(message, lab)` plays the native side of one
+ * bridge call: it returns the reply, or a promise of one (hold it to test a
+ * reply that arrives late), and may emit events through `lab.emit`.
+ */
+function createLab(answer = async () => ({success: true, data: {}})) {
+  const taps = [];
+  const calls = [];
+  const timers = new Map();
+  let timerSequence = 0;
+  const root = new FakeNode('div');
+  root.id = 'root';
+  const document = {
+    hidden: false,
+    body: new FakeNode('body'),
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => {
+      const node = new FakeNode('#text');
+      node.textContent = text;
+      return node;
+    },
+    getElementById: (id) => (id === 'root' ? root : null),
+  };
+  document.body.appendChild(root);
+  const windowTarget = new FakeNode('window');
+  const sandbox = {
+    console,
+    document,
+    navigator: {userAgent: 'drel-lab-page-harness'},
+    CustomEvent: class {
+      constructor(type, init) {
+        this.type = type;
+        this.detail = init && init.detail;
+      }
+    },
+    setTimeout(callback, delay) {
+      timerSequence += 1;
+      timers.set(timerSequence, {callback, ms: delay});
+      return timerSequence;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.addEventListener = windowTarget.addEventListener.bind(windowTarget);
+  sandbox.removeEventListener = windowTarget.removeEventListener.bind(windowTarget);
+  sandbox.dispatchEvent = (event) => windowTarget.dispatch(event.type, event);
+  sandbox.webkit = {
+    messageHandlers: {
+      barkBridge: {
+        postMessage(message) {
+          calls.push(message);
+          Promise.resolve()
+            .then(() => answer(message, lab))
+            .then(
+              // The bridge stamps the callback id twice (`messageId` is the
+              // legacy name) and answers a rejection with its code.
+              (reply) => sandbox.BarkBridge.receiveResult({
+                callbackId: message.callbackId,
+                messageId: message.callbackId,
+                ...(reply.success === false && reply.code === undefined ? {code: 500} : {}),
+                ...reply,
+              }),
+              () => sandbox.BarkBridge.receiveResult({
+                callbackId: message.callbackId,
+                messageId: message.callbackId,
+                code: 500,
+                success: false,
+                error: 'harness: the scripted host threw',
+              }),
+            );
+        },
+      },
+      DrelSDKLabet: {
+        postMessage(message) {
+          taps.push({...message, payload: JSON.parse(message.payload)});
+        },
+      },
+    },
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(pageSource, sandbox, {filename: 'lab/v1/index.html'});
+
+  const lab = {
+    calls,
+    taps,
+    timers,
+    document,
+    /** Bridge sub-actions in the order the page sent them. */
+    actions: () => calls.map((call) => `${call.action}:${call.params.action}`),
+    /** Tap records other than the page's own `ready`. */
+    records: () => taps.filter((tap) => tap.kind !== 'ready').map((tap) => ({
+      kind: tap.kind,
+      action: tap.action,
+      payload: tap.payload,
+    })),
+    openBluetooth() {
+      sandbox.drelLab.prepare('bluetooth', '{"action":"getState"}', '蓝牙', 'bluetooth', '{}');
+    },
+    /** The next catalogue entry: the one-button shape every plain call uses. */
+    prepareVibrate() {
+      sandbox.drelLab.prepare('vibrate', '{"duration":100}', '振动', 'action', '{}');
+    },
+    prepareEntry(action, params, label, layout) {
+      sandbox.drelLab.prepare(action, params, label, layout, '{}');
+    },
+    node(selector) {
+      return root.querySelector(selector);
+    },
+    text(selector) {
+      return root.querySelector(selector)?.textContent ?? null;
+    },
+    buttonTexts() {
+      return root.querySelectorAll('button').map((node) => node.textContent);
+    },
+    button() {
+      return root.querySelector('#call');
+    },
+    /** Taps the page's button; false when the button is disabled. */
+    clickButton() {
+      return lab.button().click();
+    },
+    rows() {
+      return (root.querySelector('.devices')?.children ?? []).map((row) => row.children.map((cell) => cell.textContent));
+    },
+    emit(event, detail) {
+      sandbox.BarkBridge.receiveEvent(event, detail);
+    },
+    /** A window event that is not a bridge event (pagehide, visibilitychange). */
+    windowEvent(type) {
+      windowTarget.dispatch(type);
+    },
+    fireTimers() {
+      for (const [id, timer] of [...timers]) {
+        timers.delete(id);
+        timer.callback();
+      }
+    },
+  };
+  return lab;
+}
+
+const scanAnswers = (message) => {
+  const action = message.params.action;
+  if (action === 'getState') return {success: true, data: {available: true, state: 'poweredOn'}};
+  if (action === 'startScan') return {success: true, data: {status: 'scanning'}};
+  if (action === 'stopScan') return {success: true, data: {status: 'stopped'}};
+  throw new Error(`unexpected action ${action}`);
+};
+
+/** What the bridge hands the page: the reply plus the callback id, twice. */
+const nativeReply = (callbackId, reply) => ({callbackId: String(callbackId), messageId: String(callbackId), ...reply});
+
+async function startScanning(lab) {
+  lab.openBluetooth();
+  lab.clickButton();
+  await settle();
+}
+
+test('the page announces its version and draws the bluetooth shape with one button', async (t) => {
+  const lab = createLab();
+  lab.openBluetooth();
+  const ready = lab.taps.find((tap) => tap.kind === 'ready');
+  assert.equal(ready.action, 'lab');
+  assert.equal(ready.payload.protocol, 1);
+  // Bump with the page: the app shows this version next to the lab.
+  assert.equal(ready.payload.pageVersion, '2.1.0');
+  assert.equal(lab.text('.coords'), '—');
+  assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
+  assert.equal(lab.button().textContent, '扫描附近设备');
+  assert.equal(lab.button().disabled, false);
+  assert.equal(lab.calls.length, 0, 'nothing is called before the tap');
+  t.diagnostic(`pageVersion ${ready.payload.pageVersion}, protocol ${ready.payload.protocol}`);
+});
+
+test('simulator: getState answers unsupported, the page explains and never scans', async (t) => {
+  const lab = createLab(async () => ({success: true, data: {available: false, state: 'unsupported'}}));
+  lab.openBluetooth();
+  lab.clickButton();
+  assert.equal(lab.button().disabled, true, 'the button waits for the reply');
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState']);
+  assert.deepEqual(lab.records(), [
+    {kind: 'request', action: 'bluetooth', payload: {action: 'getState'}},
+    {
+      kind: 'response',
+      action: 'bluetooth',
+      payload: nativeReply(1, {success: true, data: {available: false, state: 'unsupported'}}),
+    },
+  ]);
+  assert.equal(lab.text('.coords'), '不支持');
+  assert.equal(lab.node('.warn').style.display, 'block');
+  assert.equal(lab.text('.warn'), '当前设备不支持蓝牙（模拟器就是这样），请用真机体验。');
+  assert.equal(lab.text('.acc'), '蓝牙不支持');
+  assert.equal(lab.button().disabled, false, 'the button is usable again');
+  assert.equal(lab.button().textContent, '扫描附近设备');
+  t.diagnostic(`calls ${lab.actions().join(' → ')}`);
+});
+
+test('device: an unknown first answer waits for the state event, then scans from the same tap', async (t) => {
+  const lab = createLab(async (message) => (message.params.action === 'getState'
+    ? {success: true, data: {available: false, state: 'unknown'}}
+    : scanAnswers(message)));
+  await startScanning(lab);
+  assert.deepEqual(lab.actions(), ['bluetooth:getState'], 'no scan is started on an unknown state');
+  assert.equal(lab.button().disabled, true);
+  assert.equal(lab.text('.coords'), '未知');
+  assert.equal(lab.text('.acc'), '正在读取蓝牙状态…');
+  assert.equal(lab.timers.size, 1);
+  assert.equal([...lab.timers.values()][0].ms, 8000);
+
+  lab.emit('onBluetoothStateChange', {state: 5});
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan']);
+  assert.equal(lab.text('.coords'), '已开启');
+  assert.equal(lab.node('.warn').style.display, 'none');
+  assert.equal(lab.button().textContent, '停止扫描');
+  assert.equal(lab.button().disabled, false);
+  assert.equal(lab.text('.acc'), '正在扫描，已发现 0 个设备');
+  assert.equal(lab.timers.size, 0, 'the wait is cancelled once the state arrives');
+
+  // CoreBluetooth identifies a peripheral by its UUID string.
+  lab.emit('onBluetoothDeviceFound', {id: '11111111-AAAA-4AAA-8AAA-11111111AAAA', name: 'Watch', rssi: -55, localName: ''});
+  lab.emit('onBluetoothDeviceFound', {id: '22222222-BBBB-4BBB-8BBB-22222222BBBB', name: 'Unknown Device', rssi: -42, localName: 'Beacon'});
+  lab.emit('onBluetoothDeviceFound', {id: '33333333-CCCC-4CCC-8CCC-33333333CAFE', name: 'Unknown Device', rssi: -70, localName: ''});
+  lab.emit('onBluetoothDeviceFound', {rssi: -1});
+  assert.deepEqual(lab.rows(), [
+    ['Beacon', '-42 dBm'],
+    ['Watch', '-55 dBm'],
+    ['设备 33CAFE', '-70 dBm'],
+  ], 'strongest first; a device without a name shows the tail of its id; a device without an id is dropped');
+  assert.equal(lab.text('.acc'), '正在扫描，已发现 3 个设备');
+  lab.emit('onBluetoothDeviceFound', {id: '11111111-AAAA-4AAA-8AAA-11111111AAAA', name: 'Unknown Device', rssi: -30, localName: ''});
+  assert.deepEqual(lab.rows(), [
+    ['Watch', '-30 dBm'],
+    ['Beacon', '-42 dBm'],
+    ['设备 33CAFE', '-70 dBm'],
+  ], 'a later advertisement updates the row and keeps the name seen earlier');
+
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan', 'bluetooth:stopScan']);
+  assert.equal(lab.button().textContent, '扫描附近设备');
+  assert.equal(lab.text('.acc'), '已发现 3 个设备');
+
+  lab.clickButton();
+  await settle();
+  // The adapter state is known by now, so the stale "unknown" this script
+  // still answers is corrected from the last state event: no second wait.
+  assert.deepEqual(lab.actions().slice(-2), ['bluetooth:getState', 'bluetooth:startScan'],
+    'a new tap reads the state again and goes on without waiting');
+  t.diagnostic(`calls ${['bluetooth:getState', 'bluetooth:startScan', '…', 'bluetooth:stopScan', 'bluetooth:getState'].join(' → ')}`);
+});
+
+test('a state event that lands before the getState reply still finishes the tap', async () => {
+  const lab = createLab(async (message, current) => {
+    if (message.params.action === 'getState') {
+      current.emit('onBluetoothStateChange', {state: 5});
+      return {success: true, data: {available: false, state: 'unknown'}};
+    }
+    return scanAnswers(message);
+  });
+  await startScanning(lab);
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan']);
+  assert.equal(lab.text('.coords'), '已开启');
+  assert.equal(lab.button().textContent, '停止扫描');
+});
+
+test('simulator, first answer unknown: the state event 2 ends on 不支持 with the same note', async (t) => {
+  // Measured on the Simulator (iOS 18.3, `SDKLabBluetoothGateTests`): the
+  // first getState answers `unknown`, and the state event right after
+  // carries 2 (unsupported).
+  const lab = createLab(async (message) => (message.params.action === 'getState'
+    ? {success: true, data: {available: false, state: 'unknown'}}
+    : scanAnswers(message)));
+  await startScanning(lab);
+  lab.emit('onBluetoothStateChange', {state: 2});
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState'], 'unsupported never scans');
+  assert.equal(lab.text('.coords'), '不支持');
+  assert.equal(lab.text('.warn'), '当前设备不支持蓝牙（模拟器就是这样），请用真机体验。');
+  assert.equal(lab.text('.acc'), '蓝牙不支持');
+  assert.equal(lab.button().disabled, false);
+  assert.equal(lab.timers.size, 0);
+  t.diagnostic('unknown → state event 2 → 不支持, no scan');
+});
+
+test('a powered-on answer scans at once', async () => {
+  const lab = createLab(scanAnswers);
+  await startScanning(lab);
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan']);
+  assert.equal(lab.node('.warn').style.display, 'none');
+  assert.equal(lab.text('.coords'), '已开启');
+  assert.equal(lab.button().textContent, '停止扫描');
+  assert.equal(lab.button().disabled, false);
+});
+
+test('a switched-off or unauthorized adapter is explained and never scanned', async (t) => {
+  const cases = [
+    ['poweredOff', '蓝牙未开启：在控制中心或设置里打开蓝牙后再点一次。', '已关闭'],
+    ['unauthorized', '蓝牙权限未授权：在「设置 → 隐私与安全性 → 蓝牙」里允许 Drel。', '未授权'],
+  ];
+  for (const [state, reason, label] of cases) {
+    const lab = createLab(async () => ({success: true, data: {available: false, state}}));
+    lab.openBluetooth();
+    lab.clickButton();
+    await settle();
+    assert.deepEqual(lab.actions(), ['bluetooth:getState'], state);
+    assert.equal(lab.text('.coords'), label);
+    assert.equal(lab.node('.warn').style.display, 'block');
+    assert.equal(lab.text('.warn'), reason);
+    assert.equal(lab.button().disabled, false);
+    t.diagnostic(`${state} → ${label}: ${reason}`);
+  }
+});
+
+test('no state event: the wait gives up and asks for one more tap', async () => {
+  const lab = createLab(async (message) => (message.params.action === 'getState'
+    ? {success: true, data: {available: false, state: 'unknown'}}
+    : scanAnswers(message)));
+  await startScanning(lab);
+  lab.fireTimers();
+  await settle();
+  assert.equal(lab.button().disabled, false);
+  assert.equal(lab.text('.acc'), '还没读到蓝牙状态，请再点一次');
+  lab.emit('onBluetoothStateChange', {state: 2});
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState'], 'a late event does not start anything on its own');
+  assert.equal(lab.text('.coords'), '不支持');
+});
+
+test('leaving the page stops a running scan once', async () => {
+  const lab = createLab(scanAnswers);
+  await startScanning(lab);
+  lab.windowEvent('pagehide');
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan', 'bluetooth:stopScan']);
+  assert.equal(lab.button().textContent, '扫描附近设备');
+  lab.windowEvent('pagehide');
+  await settle();
+  assert.equal(lab.calls.length, 3, 'a second pagehide sends nothing');
+});
+
+test('the page going hidden stops the scan; coming back does not', async () => {
+  const lab = createLab(scanAnswers);
+  await startScanning(lab);
+  lab.document.hidden = false;
+  lab.windowEvent('visibilitychange');
+  await settle();
+  assert.equal(lab.calls.length, 2);
+  lab.document.hidden = true;
+  lab.windowEvent('visibilitychange');
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan', 'bluetooth:stopScan']);
+});
+
+test('el() appends children passed inside the attributes, so the other shapes keep their buttons', async (t) => {
+  // The rows of the location and clipboard shapes, the legend of the sensor
+  // shape and the device rows of the Bluetooth shape all pass `children`
+  // inside the attribute object. Treated as an attribute that drew nothing:
+  // both cards came up without a single button.
+  const lab = createLab();
+  lab.prepareEntry('getLocation', '{"accuracy":"best"}', '定位', 'location');
+  assert.deepEqual(lab.buttonTexts(), ['读取位置', '复制坐标']);
+  assert.equal(lab.node('.row').children.length, 2);
+  assert.equal(lab.node('.row').getAttribute('children'), undefined);
+  lab.prepareEntry('clipboard', '{"action":"read"}', '剪贴板', 'clipboard');
+  assert.deepEqual(lab.buttonTexts(), ['读取', '写入']);
+  lab.prepareEntry('sensors', '{"action":"startGyroscope","interval":0.1}', '实时数据', 'sensor');
+  assert.equal(lab.text('.legend'), 'xyz', 'a bare string becomes a text node');
+  assert.equal(lab.node('.legend').children[0].children[0].style.background, '#ef4444');
+  assert.equal(lab.calls.length, 0, 'drawing a shape calls nothing on its own');
+  t.diagnostic('location → 读取位置 / 复制坐标; clipboard → 读取 / 写入; sensor legend → x y z');
+});
+
+test('switching to another entry stops the scan and detaches the page listeners', async (t) => {
+  const lab = createLab(scanAnswers);
+  await startScanning(lab);
+  lab.emit('onBluetoothDeviceFound', {id: '44444444-DDDD-4DDD', name: 'Band', rssi: -60, localName: ''});
+  assert.equal(lab.rows().length, 1);
+
+  // The lab redraws the page in place for the next entry; nothing navigates.
+  lab.calls.length = 0;
+  lab.prepareVibrate();
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:stopScan'], 'the scan ends with the entry');
+  assert.equal(lab.text('#call'), '振动', 'the next shape is on screen');
+  lab.emit('onBluetoothDeviceFound', {id: '55555555-EEEE-4EEE', name: 'Late', rssi: -10, localName: ''});
+  lab.emit('onBluetoothStateChange', {state: 4});
+  await settle();
+  assert.equal(lab.calls.length, 1, 'detached listeners forward nothing');
+  assert.equal(lab.text('#call'), '振动');
+  t.diagnostic('prepare(vibrate) while scanning → bluetooth:stopScan');
+});
+
+test('a scan whose reply lands after the entry was switched is stopped at once', async () => {
+  let releaseScan;
+  const lab = createLab(async (message) => {
+    if (message.params.action === 'startScan') {
+      return new Promise((resolve) => {
+        releaseScan = () => resolve({success: true, data: {status: 'scanning'}});
+      });
+    }
+    return scanAnswers(message);
+  });
+  lab.openBluetooth();
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan']);
+
+  lab.calls.length = 0;
+  lab.prepareVibrate();
+  await settle();
+  assert.deepEqual(lab.actions(), [], 'nothing to stop yet');
+  releaseScan();
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:stopScan'], 'a scan nothing on screen can stop is stopped here');
+});
+
+test('a host rejection is reported and leaves the button usable', async (t) => {
+  const policy = 'Action is not enabled by the host policy';
+  const lab = createLab(async () => ({success: false, error: policy}));
+  lab.openBluetooth();
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState']);
+  assert.deepEqual(lab.records(), [
+    {kind: 'request', action: 'bluetooth', payload: {action: 'getState'}},
+    {kind: 'error', action: 'bluetooth', payload: {error: policy}},
+  ]);
+  assert.equal(lab.text('.status'), `失败：${policy}`);
+  assert.equal(lab.node('.status').classList.contains('failed'), true);
+  assert.equal(lab.button().disabled, false);
+  t.diagnostic(`403 from the host → status "${lab.text('.status')}"`);
+});
+
+test('a rejected startScan (Bluetooth switched off in between) ends as a failed status', async () => {
+  const reason = 'Bluetooth is not powered on (State: 4)';
+  const lab = createLab(async (message) => (message.params.action === 'startScan'
+    ? {success: false, error: reason}
+    : scanAnswers(message)));
+  await startScanning(lab);
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan']);
+  assert.equal(lab.text('.status'), `失败：${reason}`);
+  assert.equal(lab.button().textContent, '扫描附近设备');
+  assert.equal(lab.button().disabled, false);
+  assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
+});
+
+test('Bluetooth switched off under a running scan ends the scan with an explanation', async (t) => {
+  const lab = createLab(scanAnswers);
+  await startScanning(lab);
+  lab.emit('onBluetoothStateChange', {state: 4});
+  await settle();
+  assert.deepEqual(lab.actions(), ['bluetooth:getState', 'bluetooth:startScan', 'bluetooth:stopScan']);
+  assert.equal(lab.text('.coords'), '已关闭');
+  assert.equal(lab.node('.warn').style.display, 'block');
+  assert.equal(lab.text('.warn'), '蓝牙未开启：在控制中心或设置里打开蓝牙后再点一次。');
+  assert.equal(lab.button().textContent, '扫描附近设备');
+  t.diagnostic('state event 4 (poweredOff) during a scan → stopScan + explanation');
+});

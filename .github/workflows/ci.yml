@@ -528,6 +528,11 @@ jobs:
           DREL_SKIP_DIAGRAMS: "1"
         run: bash tools/build-drel-site.sh
 
+      # The lab page is loaded from the site, so its behaviour is checked by
+      # running its real script against a scripted host: no browser needed.
+      - name: SDK Lab page behaviour (Node, no browser)
+        run: node --test tools/test-drel-lab-page.mjs
+
       - name: Website links, demos and asset digests
         run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
 

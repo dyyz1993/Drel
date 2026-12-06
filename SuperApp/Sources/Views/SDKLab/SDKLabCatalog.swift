@@ -273,11 +273,11 @@ enum SDKLabCatalog {
                       ], returns: "onAudioLevelChange 事件，level 为 0–1；离开时用 action: stop。",
                       usage: call("audioLevel", "{ action: 'start', fps: 30 }"), demo: "startAudio")),
             interface(.init(id: "bluetooth", kind: .javascript, category: .device, name: "蓝牙", symbol: "bluetooth",
-                      summary: "读取系统蓝牙状态。",
-                      version: "Bridge 1.0", hostSupport: "Drel Store 未开放",
-                      support: .unavailable(reason: "宿主未开放"), parameters: [
+                      summary: "读取系统蓝牙状态，扫描附近的低功耗设备。",
+                      version: "Bridge 1.0", hostSupport: "Drel 1.5.9 (183) 起",
+                      support: bluetoothSupport, parameters: [
                           parameter("action", .enumeration(["getState", "startScan", "stopScan"]), required: true, description: "要执行的子操作")
-                      ], returns: "data.available · data.state",
+                      ], returns: "data.available · data.state；扫描时收到 onBluetoothDeviceFound（name · rssi · id）",
                       usage: call("bluetooth", "{ action: 'getState' }"), demo: "bluetoothState")),
             interface(.init(id: "getLocation", kind: .javascript, category: .device, name: "定位", symbol: "getLocation",
                       summary: "获取当前位置。",
