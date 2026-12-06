@@ -518,7 +518,7 @@ job 与 `tools/run-release-gate.sh` 上。改了文档、CHANGELOG、官网或�
 |--------|---------|-------------|-------------|
 | `python3 tools/verify-docs-links.py` | 仓库内 Markdown 内部链接可达性 | `Summary: all checks passed.` | 任何改文档/改名/移动文件之后 |
 | `python3 tools/verify-release-notes.py` | CHANGELOG 与 `docs/release/<version>/` 双向一致；每条变更须有 Scope/Verified/Evidence；Security/Bridge 条目证据文件必须存在 | `Summary: all checks passed.` | 改 CHANGELOG、改发布材料、改 `project.yml` 版本号之后 |
-| `python3 tools/verify-release-identity.py --marketing <ver>` | 版本身份可追溯：store 配置版本号唯一、待发版本有 CHANGELOG 段与发布材料、对外文案不宣称未开放能力、工作树已提交 | `Summary: all checks passed.` | 发版前（`publish-drel-testflight.sh` 会自动调用） |
+| `python3 tools/verify-release-identity.py --marketing <ver>` | 版本身份可追溯：store 配置版本号唯一、待发版本有 CHANGELOG 段与发布材料、对外文案不宣称未开放能力、工作树已提交。`bluetooth` 由 `DrelBluetoothAction.allowlistIfEnabled()` 加入，只在出货配置编译了该 flag、且 AppDelegate 的出货分支在白名单赋值之后调用了它时才计入；`python3 tools/test-verify-release-identity.py` 证明这些判定（改门禁后跑） | `Summary: all checks passed.` | 发版前（`publish-drel-testflight.sh` 会自动调用） |
 | `python3 tools/verify-repo-hygiene.py` | 单文件 ≤20MB、无凭证形态（APNs `.p8`、admin key）、必需文件齐全 | `Summary: all checks passed.` | 每次提交前；CI 跑 `--check-history` |
 | `python3 tools/verify-drel-site.py --dir build/drel-site-staging` | 官网链接可达、每个 demo 目录四件套齐全、离线包 SHA-256 与实际字节一致、`_headers` MIME 规则覆盖 | `Summary: all checks passed.` | 改官网、改 demo、改构建脚本之后 |
 | `python3 tools/serve-drel-site.py --port 8788` | 本地预览官网，**复现 Cloudflare Pages 的 `_headers` 规则**（manifest MIME、不可变缓存） | 页面 200 且 manifest 为 `application/manifest+json` | 本地验收官网；**不要**用 `python3 -m http.server` 预览，它不解析 `_headers`，会导致离线包装不上 |
