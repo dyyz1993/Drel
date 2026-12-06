@@ -36,6 +36,13 @@
   .status.failed { color: #ef4444; }
   .http { font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; padding: 10px; border-radius: 10px; background: #eceef4; max-height: 160px; overflow: auto; }
   .code { font-size: 12px; color: #6b7280; white-space: pre-wrap; word-break: break-all; }
+  /* 使用前须知 — the same notice as the native callout (warning / warningSoft tokens). */
+  .preconditions { margin-bottom: 8px; padding: 10px 12px 10px 11px; border-left: 3px solid #D97706; border-radius: 12px; background: #FFF4E5; color: #1A1D2E; font-size: 12px; line-height: 1.5; }
+  .preconditions-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+  .preconditions-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; }
+  /* The icon follows the text colour; the warning hue is only 2.9:1 on this tint. */
+  .preconditions svg { flex: none; width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .preconditions-row svg { margin-top: 2px; }
   @media (prefers-dark-scheme: dark), (prefers-color-scheme: dark) {
     body { color: #eceef4; }
     .secondary { border-color: #3a3f4d; color: #eceef4; }
@@ -45,6 +52,7 @@
     .hint, .legend, .acc { color: #9aa0b4; }
     .devices li { border-color: #2a2d38; }
     .warn { background: #3a2e0b; color: #ffd666; }
+    .preconditions { background: rgba(251,191,36,.14); color: #FBBF24; border-left-color: #FBBF24; }
   }
 </style>
 </head>
@@ -54,7 +62,9 @@
 (function () {
   // Page/host contract version. The app loads /lab/v1/ and speaks protocol 1;
   // a change to the message shapes below ships as /lab/v2/.
-  var PAGE_VERSION = '2.1.0';
+  // 2.1.0: the bluetooth scan shape. 2.2.0: `prepare`'s context may carry
+  // `preconditions` (see renderPreconditions).
+  var PAGE_VERSION = '2.2.0';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -666,6 +676,43 @@
     tap('response', 'runtime', window.DrelRuntime || {}, { durationMs: Date.now() - started });
   }
 
+  // The Lucide `triangle-alert` outline, inlined so the notice needs no asset.
+  function alertIcon() {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    [['m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z'],
+     ['M12 9v4'], ['M12 17h.01']].forEach(function (points) {
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', points[0]);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+
+  // `list` is what the host passed in `context.preconditions`:
+  // [{ kind, value, title, detail }]. An empty or missing list draws nothing.
+  // Returns null so a caller can skip it.
+  function renderPreconditions(list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    var box = el('div', { 'class': 'preconditions', role: 'note', 'aria-label': '使用前须知', 'data-lab-preconditions': '' });
+    var title = el('div', { 'class': 'preconditions-title' });
+    title.appendChild(alertIcon());
+    title.appendChild(document.createTextNode('使用前须知'));
+    box.appendChild(title);
+    list.forEach(function (item) {
+      if (!item || !item.title) return;
+      var row = el('div', { 'class': 'preconditions-row' });
+      row.appendChild(alertIcon());
+      var text = el('span');
+      text.appendChild(el('strong', { text: item.title }));
+      text.appendChild(document.createTextNode(item.detail ? ' ' + item.detail : ''));
+      row.appendChild(text);
+      box.appendChild(row);
+    });
+    return box.children.length > 1 ? box : null;
+  }
+
   function render() {
     if (teardown) { var quit = teardown; teardown = null; quit(); }
     root.textContent = '';
@@ -675,6 +722,13 @@
     catch (e) {
       root.appendChild(el('div', { 'class': 'hint', text: '参数不是合法 JSON：' + e.message }));
       return;
+    }
+    // The native detail page draws the callout itself above this card and
+    // says so with `preconditionsSurface: "native"`; any other host gets the
+    // same notice at the top of the card.
+    if (context.preconditionsSurface !== 'native') {
+      var notice = renderPreconditions(context.preconditions);
+      if (notice) root.appendChild(notice);
     }
     var shape = Object.assign({}, pending, { params: params });
     if (pending.kind === 'read') { shapes.action(Object.assign(shape, { label: '读取 运行环境' })); return; }
