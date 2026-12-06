@@ -1,11 +1,11 @@
 # Drel 1.5.9 App Review Notes
 
-Status: prepared 2026-12-05 for build 175 (TestFlight).
+Status: prepared 2026-12-06 for build 183 (TestFlight).
 
 ## What changed
 
-1.5.9 adds one user-initiated media action to the surface a trusted web app
-can use:
+1.5.9 adds one user-initiated media action and one hardware action to the
+surface a trusted web app can use, and finishes the SDK Lab:
 
 - `captureScreenshot` — takes a snapshot of the page's own content (rendered
   by WebKit in the web process; no native chrome, keyboard or other apps),
@@ -29,18 +29,39 @@ can use:
   write WebP with ImageIO, which is why the library is needed.
 - The SDK Lab (added in 1.5.8) lists the new action so the flow can be tried
   inside the app.
+- `bluetooth` (build 183) — reads the Bluetooth adapter's state and scans
+  for nearby Bluetooth low-energy devices. Three sub-actions: `getState`,
+  `startScan`, `stopScan`; the page receives `onBluetoothStateChange` and
+  `onBluetoothDeviceFound` (`name`, `rssi`, `id`). It scans and reports
+  only: it never connects to, pairs with, or reads a peripheral, and a scan
+  stops when the capability is revoked or the lab card is left. The first
+  use raises the iOS Bluetooth permission alert
+  (`NSBluetoothAlwaysUsageDescription`: 允许你授权的 PWA 扫描附近的蓝牙低功耗设备);
+  a denial is changed in Settings → Privacy & Security → Bluetooth. Before
+  build 183 Drel's action allowlist did not carry the action and a call
+  answered `Action is not enabled by the host policy`.
+- The SDK Lab (build 183): every one of its 23 interfaces states its
+  preconditions in a yellow「使用前须知」notice (a real device, an iOS
+  permission, a tap in the page, a registered app), with the same words on
+  the lab page and in the docs; seven interfaces that had no example app
+  get one (触感节拍器, 找不同, 剪贴板中转, 图片压缩对比, 我在哪, 音量条,
+  沉浸阅读), each a single offline page opened in the draggable panel; and
+  the panel can now show a picture the page received and answer the page's
+  fullscreen switch.
+- WebBridgeKit 1.5.8 (build 183): `haptic` and `vibrate` read the arguments
+  a page sends through the bridge (`style`, `duration` in milliseconds, at
+  most 10000). Before, every call ran a medium impact and a single default
+  pulse whatever the page asked for.
 
 ## Capability surface
 
-The Store build exposes 13 native actions (the 12 of 1.5.8 plus
-`captureScreenshot`):
+The Store build exposes 14 native actions (the 13 of builds 174–182 plus
+`bluetooth`):
 
 - `haptic`, `vibrate`, `share`, `fullscreen`, `addToHomeScreen` — transient,
   in-session, no standing grant
 - `clipboard`, `getLocation` — require explicit persistent, user-revocable grant
 - `sensors` — transient accelerometer/gyroscope stream, no standing grant
-- `getCapabilities` — read-only query for actions declared and granted to the
-  current trusted app
 - `audioLevel` — live microphone sound level, requires system microphone
   permission + explicit grant
 - `pickImage` — system photo picker or camera, requires the `photoLibrary` /
@@ -50,18 +71,37 @@ The Store build exposes 13 native actions (the 12 of 1.5.8 plus
   grant (persistent, user-revocable)
 - `captureScreenshot` — screenshot of the page itself, requires the
   `fileExport` capability grant (persistent, user-revocable)
+- `bluetooth` — reads the adapter state and scans for nearby low-energy
+  devices; never connects, pairs or reads a device. A third-party web app
+  reaches it through the SDK's capability flow: its signed manifest must
+  declare `bluetooth` and the user grants it in Drel's consent panel
+  (persistent, user-revocable in Drel's permission management), then iOS
+  asks for the Bluetooth permission. Drel's own lab page is host-owned and
+  runs without the panel; the iOS permission still applies.
+- `getCapabilities` — read-only query for the actions the host supports and
+  the current trusted app holds. For each of the nine managed actions it
+  reports `supported` (the host's allowlist), `declared` (the app's signed
+  manifest, or the host vouching for its own page), `appPermission`
+  (`notRequired`, `granted`, `notDetermined` or `unavailable`),
+  `systemPermission` (for `getLocation` and `audioLevel`),
+  `requiresUserGesture` and the grant `scope`; it also lists the media
+  actions (`pickImage`, `pickVideo`, `captureScreenshot`) with their
+  protocol details. It reads the permission ledger and the system status;
+  it grants nothing and changes nothing. In build 183 it does not report
+  `bluetooth`.
 
 Rows for the capabilities this release touches:
 
 | Capability | How it is triggered | What the user controls |
 |---|---|---|
+| Bluetooth | The SDK Lab's 扫描附近设备 button (`bluetooth` `getState` / `startScan` / `stopScan`); for a web app, the `bluetooth` action once its manifest declares the capability | The iOS Bluetooth permission (revocable in Settings); for third-party pages an in-app grant per app (revocable in Drel); the scan runs only while it is asked for and stops when the lab card is left; no connection, pairing or data read |
 | Screenshot (`fileExport`) | A trusted web app calls `captureScreenshot` after the user taps in the page | In-app grant per app (revocable in Drel); the consent panel precedes every capture until the user chooses "always"; the user can cancel in the editor, and nothing leaves the device through Drel |
 | Photo library | (unchanged from 1.5.8) `pickImage` (library) or `pickVideo`; the system picker opens out of process | In-app grant per app (revocable in Drel); the user selects each item |
 | Camera | (unchanged from 1.5.8) `pickImage` with the camera source | In-app grant plus the iOS camera permission (revocable in Settings) |
 
 ## Reviewer walkthrough
 
-1. Install build 174 from TestFlight and open the home screen card
+1. Install build 183 from TestFlight and open the home screen card
    "SDK 体验室".
 2. Search for `capture`, open "截图标注" and tap "调用 截图标注".
 3. The consent panel appears. Allow once. The editor opens on the screenshot
@@ -73,3 +113,14 @@ Rows for the capabilities this release touches:
    `status: cancelled` and no file is kept.
 6. Revoke the app's grant in Drel's permission management and confirm the
    same call is refused.
+7. Open the lab's 蓝牙 entry and tap the card's 扫描附近设备 button. iOS asks
+   whether Drel may use Bluetooth (the purpose string above). Allow it. The
+   card shows the adapter state and, with Bluetooth turned on, the nearby
+   devices with their signal strength. Leave the card and come back: the
+   scan has stopped.
+8. Open any other lab entry: the yellow「使用前须知」notice above the card
+   says what has to be true before the interface can be tried.
+9. In an entry that has an example app (for example 短振动 → 触感节拍器),
+   tap 半屏体验 under 示例应用: the page opens in the draggable panel, can be
+   pushed up to full screen and closes when dragged down. 全屏体验 opens the
+   same page full screen.
