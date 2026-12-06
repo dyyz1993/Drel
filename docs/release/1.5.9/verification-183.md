@@ -493,10 +493,9 @@ change sections are what the PR that made each change ran and reported
   of `HandlerTests-Part1`. The WebKit case reads the view's
   `traitCollection.displayScale` where production sizes from
   `UIScreen.main.scale`; they agree for a view on the device's main screen.
-- **Not built in this train yet**: Drel was not compiled against 1.5.9
-  while this record was written (machine load); the only symbol 1.5.9
-  renamed has no caller in Drel. The archive is the first build that
-  proves it.
+- **Built afterwards**: Drel was not compiled against 1.5.9 while this
+  section was written (machine load); the only symbol 1.5.9 renamed has no
+  caller in Drel. The archive did prove it — see [Shipped](#shipped).
 
 ## Internal
 
@@ -588,8 +587,9 @@ about 20 GB of swap in use.
   (7 passed), `verify-drel-v2-action-policy.sh`,
   `test-verify-release-identity.py` (12 cases) and `git diff --check` —
   all pass.
-- **Not built**: Drel was not compiled against 1.5.9 in this pass. The
-  archive is the first build that proves the pin.
+- **Not built in this pass**: Drel was not compiled against 1.5.9 here. The
+  archive, later the same night, is the first build on the pin — see
+  [Shipped](#shipped).
 
 ### Pass 1 — 2026-12-06, `fc5a288` → `397e8ef` → `db714af`
 
@@ -655,7 +655,146 @@ the machine was at load 13–60 and briefly above 500 (12 cores) with
   for `20d2cb9` (47679815775) had `Build`, `SwiftLint`, `📋 Repository
   Conventions` and `🔒 Release Purity` green, and `Drel Smoke Tests`,
   `Drel UI Fidelity Tests` and `🎨 Design System Lint` still queued.
-- **Not verified in this train yet**: everything that needs a build or a
-  device — the archive, signing, the Store archive gate (including its new
-  bluetooth marker assertion against a real 183 archive), the TestFlight
-  upload and the launch check. They are recorded here when they run.
+- The archive, signing, the Store archive gate (including its bluetooth
+  marker assertion against a real 183 archive), the TestFlight upload and
+  the launch check ran afterwards — [Shipped](#shipped). The device pass is
+  still open.
+
+## Shipped
+
+Archive, verification and upload of build 183, 2026-12-07 02:16–02:51 CST,
+in the release worktree (`Drel-183-release`, detached at `10bfea8` — main
+after #106, the commit the annotated tag `v1.5.9+183` points at).
+
+**Machine.** 12 cores. Swap stayed at 19.9–20.1 GB of 21.5 GB and disk at
+37–41 GB free throughout; the 1-minute load was 8–50 around the builds —
+and 170–190 for a few minutes after the simulator booted, which was the
+system's own daemons (`PerfPowerServices`, `colorsync…`, `diskimagesiod`),
+not the release train's. The load guard (`high-load-heavy-work`) was
+bypassed for the Debug build, the simulator and the archive on the release
+coordinator's instruction (`IRON_RULES_BYPASS=1`), with stop thresholds
+agreed at swap > 26 GB or disk < 25 GB; neither was reached. Under this
+load the build times below are not a baseline.
+
+**Launch survival** (LRN-20261206-007) on a private headless simulator
+`Drel 183 Launch` (iPhone 15 / iOS 18.3), created for this and deleted
+afterwards:
+
+- Debug simulator build of `10bfea8` — `xcodebuild build -workspace
+  Drel.xcworkspace -scheme Drel -configuration Debug -sdk iphonesimulator
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath
+  /tmp/wbk-dd-183 ARCHS=arm64 CODE_SIGNING_ALLOWED=NO` — 58 s, exit 0. Its
+  debug dylib carries `WebCaptureHandler.snapshotPointSize(…)` and no
+  `snapshotPixelSize`: Drel compiles and links on WebBridgeKit 1.5.9.
+- Plain launch, no arguments: PID 19791, judged by PID — **alive after
+  20 s**.
+- Home card `pwaHome.sdkLab` → directory → search `audioLevel` → the row
+  「麦克风音量、audioLevel、可用」: the detail page (its request / response
+  copy buttons, the 使用前须知 notice, the 音量条 example buttons) — the
+  same PID **alive after 20 s more**; 3 min 04 s continuous at the end,
+  RSS 376 MB. Driven with `idb` inside that simulator; its keyboard is the
+  Chinese Pinyin IME, so the typed search had to be committed with the
+  keyboard's 确认 key.
+- Screenshots `01-after-launch-20s.png`, `02-lab-directory.png`,
+  `03-audioLevel-detail.png`, `04-detail-after-20s.png` under
+  `/tmp/drel-183-bad/evidence/` on the build machine (not in the
+  repository).
+
+**Archive and export.** `WBK_MARKETING_VERSION=1.5.9
+WBK_ARCHIVE_SIGNING=project WBK_SKIP_UPLOAD=1 bash
+tools/publish-drel-testflight.sh 183` — exit 0, 02:42:19 → 02:45:14.
+
+- Pre-flight gates in the publisher pass: release identity, release notes,
+  repository hygiene, framework pin `5170e096…` (the pod's checkout is at
+  that commit), generated project (357 `.swift` files).
+- Archive `/tmp/drel-1-5-0-build-183-12-07-0242.xcarchive` — 130 MB,
+  `** ARCHIVE SUCCEEDED **`, 0 errors, 51 warnings of the usual kinds
+  (deprecated `UIButton` properties, main-actor isolation, unused
+  variables, `libtool` "no symbols"). The publisher's archive contract
+  check passes.
+- Export `/tmp/drel-183-export-12-07-0242/Drel.ipa` —
+  `** EXPORT SUCCEEDED **`, no `errSecInternalComponent`. The publisher's
+  distribution contract check passes.
+
+**Signing.** `~/.agents/tools/verify-signing.sh` ran before and after the
+build through a `SIGNING_PROFILES` override (the central table has no Drel
+entry; the override holds public identifiers only): the identity
+`A3C0DCDF6570C81A052C8A4BD0A7795382E0055E`, "Apple Distribution: xu
+yingzhou (B45VZCNYU3)", is present both times (exit 0). After the export:
+`PASS drel-ios` and `PASS drel-nse` — `codesign --verify --deep --strict`,
+identifier, team and leaf-certificate match, the embedded certificate's
+SHA-1, and the designated requirement.
+
+**Artifact** (the unzipped export, checked with the static-verification
+recipe of the signing account notes):
+
+- `Drel.app` — `com.webbridgekit.superapp`, **1.5.9 (183)**, min iOS 15.0,
+  arm64 (main binary 22,977,616 bytes, no debug dylib), Team `B45VZCNYU3`,
+  Authority "Apple Distribution: xu yingzhou (B45VZCNYU3)". Embedded
+  profile `WebBridgeKit App Store` (uuid `93acc546…`, expires 2027-08-20,
+  `get-task-allow` false, `aps-environment` production, no
+  `ProvisionedDevices`); its one developer certificate is `A3C0DCDF…`.
+  Signed entitlements: app group `group.com.webbridgekit.superapp`,
+  `applinks:drel.app`, communication and time-sensitive notifications,
+  `beta-reports-active`.
+- `PlugIns/NotificationServiceExtension.appex` —
+  `com.webbridgekit.superapp.nse`, 1.5.9 (183), profile
+  `WebBridgeKit NSE App Store` (uuid `909eb7ec…`, expires 2027-08-20), the
+  same certificate; entitlements: the app group, `get-task-allow` false.
+- Markers in the shipped binary: `drel.action.bluetooth.allowlisted` (the
+  build ≥ 183 assertion), `drel.action.audioLevel.allowlisted`,
+  `drel.action.pickImage.allowlisted`, `captureScreenshot`, `/lab/v1/`.
+- `Drel.app.dSYM` contains `snapshotPointSize` and not `snapshotPixelSize`:
+  the shipped build is on WebBridgeKit 1.5.9.
+- `tools/verify-drel-v2-store-archive.sh`, run again by hand on the archive
+  and on the exported app (distribution mode, expected build 183): `PASS:
+  signed Drel 1.5.9 (183) distribution app identity, privacy strings, and
+  fixture boundary verified.` — exit 0 both times, the privacy-surface
+  check included.
+- IPA `/tmp/drel-183-export-12-07-0242/Drel.ipa` — 25,360,075 bytes,
+  SHA-256 `834060e302139806a2399ca923f4df59e005f60fd9257a83b2f2e9028a2987d4`.
+
+**TestFlight.** `asc builds upload --app 6802806992 --ipa … --test-notes …
+--locale en-US --wait` — exit 0, 02:47:45 → 02:49:58.
+
+- Build id `db0430e2-c873-4ce2-9ec3-f1a69e0797dd`: version 183 of 1.5.9
+  (iOS), read back from the API after the upload — `processingState`
+  **VALID**, uploaded 2026-12-07 02:48:42 CST, expires 2027-03-06,
+  `internalBuildState` `IN_BETA_TESTING`, `externalBuildState`
+  `READY_FOR_BETA_SUBMISSION`, min OS 15.0.
+- The en-US What to Test note on the build (the zh-Hans one is empty):
+
+  > Drel 1.5.9 (183) — what to test. No device check was done before this
+  > upload, so these are the first device checks.
+  > • SDK 体验室 → 蓝牙: tap 扫描附近设备 and allow the iOS Bluetooth
+  > prompt. The card shows the adapter state and, with Bluetooth on, the
+  > nearby devices by signal strength. It only scans: no connection, no
+  > pairing. Leave the card and come back — the scan has stopped.
+  > • SDK 体验室 → 截图标注 and 选择图片: the picture preview shows in the
+  > card (it was a blank grey box).
+  > • SDK 体验室 → any entry: the yellow 使用前须知 notice says what has
+  > to be true first. In an entry that has an example app, tap 半屏体验:
+  > the panel opens at 80%, drag it down from its header to close it, push
+  > it up for full screen (the status bar goes away with the header).
+  > • Example 找不同: take the screenshot, circle the mistakes, send — the
+  > picture comes back into the page.
+  > • captureScreenshot from a web app: the picture now comes back at the
+  > screen's native pixel size (1179×1800 for a 393×600 pt panel on a 3×
+  > device; it used to be 3537×5400). Check that it reaches the page
+  > quickly and that memory stays reasonable.
+  > • haptic / vibrate called with style / duration run as requested
+  > (before: always a medium impact and one default pulse).
+
+**Tag.** `v1.5.9+183`, annotated, on `10bfea8`, pushed 02:51 CST. The
+release-identity gate judged against the tag passes.
+
+**CI at shipping time.** The `main` run for `20d2cb9` (47679815775) has
+`Build`, `SwiftLint`, `📋 Repository Conventions` and `🔒 Release Purity`
+green; its `Drel Smoke Tests`, `Drel UI Fidelity Tests` and `🎨 Design System
+Lint` were cancelled. The `10bfea8` run (47684119967) was cancelled to free
+the machine for the archive. Pushing the tag started two runs on the tag
+(the same commit). **There is still no complete `SDKLabExperienceTests` run
+on record.**
+
+**Still not verified.** Everything that needs a device: the build has had
+no device check. The list is the What to Test note above.
