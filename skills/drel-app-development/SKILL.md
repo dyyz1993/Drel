@@ -145,10 +145,10 @@ general JavaScript-to-native bridge. Do not invent these.
 > | `haptic` | Physical device (not the simulator) · User tap · Declared in the signed manifest |
 > | `vibrate` | Physical device (not the simulator) · User tap · Declared in the signed manifest |
 > | `share` | User tap · Declared in the signed manifest |
-> | `fullscreen` | Affects the Drel web container only · User tap · Declared in the signed manifest |
+> | `fullscreen` | Affects the Drel web container only · Demo path inside the SDK Lab · User tap · Declared in the signed manifest |
 > | `clipboard` | User tap · Declared in the signed manifest + Drel consent |
 > | `getLocation` | iOS permission: Location · Simulator: set a location first · User tap · Declared in the signed manifest + Drel consent |
-> | `addToHomeScreen` | Registered app on the device · User tap · Declared in the signed manifest |
+> | `addToHomeScreen` | Registered app on the device · Demo path inside the SDK Lab · User tap · Declared in the signed manifest |
 > | `sensors` | Physical device (not the simulator) · User tap · Declared in the signed manifest + Drel consent |
 > | `audioLevel` | iOS permission: Microphone · Foreground only · User tap · Declared in the signed manifest + Drel consent · Drel ≥ 1.5.2 (138) |
 >

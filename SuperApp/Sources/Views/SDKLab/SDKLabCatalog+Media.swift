@@ -33,7 +33,7 @@ extension SDKLabCatalog {
                             parameter("edit", .boolean, default: "true", description: "截图后进入标注界面"),
                             parameter("format", .enumeration(["webp", "jpeg", "png"]), default: "webp", description: "输出格式"),
                             parameter("quality", .number, default: "1", description: "0–1；webp/png 为 1 时无损"),
-                            parameter("maxDimension", .enumeration(["0", "1280", "1920", "2560"]), default: "0", description: "最长边像素，0 = 原始尺寸")
+                            parameter("maxDimension", .integerEnumeration([0, 1280, 1920, 2560]), default: "0", description: "最长边像素，0 = 原始尺寸")
                         ], returns: "data：临时 URL（wbk-blob://）、尺寸、大小、格式与是否无损；取消时 status: cancelled",
                         usage: call("captureScreenshot", "{ edit: true, format: 'webp', quality: 1 }"),
                         demo: "capture",
@@ -51,7 +51,7 @@ extension SDKLabCatalog {
                         support: mediaPickSupport, parameters: [
                             parameter("source", .enumeration(["library", "camera"]), default: "library", description: "来源"),
                             parameter("maxCount", .integer, default: "1", description: "相册 1–9"),
-                            parameter("maxDimension", .enumeration(["0", "1280", "1920", "2560"]), default: "1920", description: "最长边像素"),
+                            parameter("maxDimension", .integerEnumeration([0, 1280, 1920, 2560]), default: "1920", description: "最长边像素"),
                             parameter("format", .enumeration(["jpeg", "png", "heic", "webp"]), default: "jpeg", description: "输出格式")
                         ], returns: "data.files[]：临时 URL、尺寸、大小和过期时间",
                         usage: call("pickImage", "{ source: 'library', maxCount: 1, maxDimension: 1920, format: 'jpeg' }"),

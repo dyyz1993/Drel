@@ -33,16 +33,36 @@ final class SDKLabViewModel: ObservableObject {
     @Published private(set) var requestPreview: String = "{}"
     @Published private(set) var deviceStatus: String = ""
     @Published private(set) var deviceBusy = false
+    /// The lab page asked the host for fullscreen through `fullscreen`.
+    /// While it is on, the lab hides its own navigation bar and the status
+    /// bar — the host chrome the action is about.
+    @Published private(set) var pageFullscreen = false
 
     private var waitingForCapabilities = false
+    private var panelObserver: NSObjectProtocol?
+
+    /// Posted just before a panel is presented over the lab. A page that is
+    /// fullscreen underneath is no longer the current page, so its
+    /// fullscreen ends before the panel shows.
+    static let panelWillPresent = Notification.Name("DrelSDKLabPanelWillPresent")
 
     init() {
         logLimitKB = store.limitBytes / 1024
         host.onEvent = { [weak self] event in self?.handle(event) }
+        host.onFullscreen = { [weak self] enabled in self?.pageRequestedFullscreen(enabled) }
+        panelObserver = NotificationCenter.default.addObserver(
+            forName: Self.panelWillPresent, object: nil, queue: .main
+        ) { [weak self] _ in self?.pageRequestedFullscreen(false) }
         if let cached = UserDefaults.standard.data(forKey: SDKLabRemoteSkills.cacheKey),
            let skills = try? SDKLabRemoteSkills.decode(cached) {
             remoteSkills = skills
             remoteStatus = "缓存 · \(skills.count) 个"
+        }
+    }
+
+    deinit {
+        if let panelObserver {
+            NotificationCenter.default.removeObserver(panelObserver)
         }
     }
 
@@ -59,6 +79,7 @@ final class SDKLabViewModel: ObservableObject {
 
     func select(_ interface: SDKLabInterface) {
         selected = interface
+        pageFullscreen = false
         parametersJSON = interface.sampleParametersJSON
         requestPreview = interface.sampleParametersJSON
         deviceOutput = "等待调用"
@@ -98,9 +119,65 @@ final class SDKLabViewModel: ObservableObject {
     }
 
     func refreshCapabilities() {
-        guard !waitingForCapabilities else { return }
+        // A call before the page reported `ready` would never be answered,
+        // yet it used to latch `waitingForCapabilities` and swallow the
+        // refresh that follows `ready` (`onAppear` can run first on a slow
+        // network). Only ask a ready page.
+        guard !waitingForCapabilities, host.isReady else { return }
         waitingForCapabilities = true
         host.webView.evaluateJavaScript("window.drelLab && window.drelLab.callNow('getCapabilities', '{}')", completionHandler: nil)
+    }
+
+    // MARK: - Host-run demo steps
+
+    /// Registered apps the「添加到应用页」card can add, those not on the
+    /// grid yet first.
+    var addToHomeScreenCandidates: [SDKLabHostContext.App] {
+        let store = HTMLAppPushActivationStore()
+        return SDKLabAddToHomeScreenDemo.ordered(contextDependencies.registeredApps(), isOnGrid: store.contains)
+    }
+
+    /// One text parameter of the current form (the reason of a call).
+    func textParameter(_ name: String) -> String? {
+        guard let data = parametersJSON.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return object[name] as? String
+    }
+
+    /// Runs a demo step the page cannot make itself and records it exactly
+    /// like a page call, so 入参 / 出参 and the call log read the same.
+    func recordHostCall(
+        action: String, request: String, work: @escaping () async throws -> [String: Any]
+    ) {
+        guard action == selected?.id else { return }
+        handle(SDKLabTapEvent(kind: .request, action: action, payload: request, durationMs: nil, pageTruncated: false, originalChars: request.count))
+        Task { @MainActor in
+            do {
+                let payload = try await work()
+                // The envelope a Bridge answer carries: `{ success, data }`.
+                handle(Self.event(.response, action: action, payload: Self.json(["success": true, "data": payload])))
+            } catch {
+                handle(Self.event(.error, action: action, payload: Self.json(["error": error.localizedDescription])))
+            }
+        }
+    }
+
+    private static func event(_ kind: SDKLabTapEvent.Kind, action: String, payload: String) -> SDKLabTapEvent {
+        SDKLabTapEvent(kind: kind, action: action, payload: payload, durationMs: nil, pageTruncated: false, originalChars: payload.count)
+    }
+
+    private static func json(_ object: [String: Any]) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+
+    /// `fullscreen` reached the host: the lab chrome follows the page.
+    func pageRequestedFullscreen(_ enabled: Bool) {
+        guard enabled != pageFullscreen else { return }
+        pageFullscreen = enabled
+        if !enabled, selected?.id == "fullscreen" {
+            deviceStatus = "已退出全屏，导航栏和状态栏已恢复"
+        }
     }
 
     /// What the host said about this action, or the catalogue's shipped fact.

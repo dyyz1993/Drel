@@ -88,6 +88,10 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     @Published private(set) var loadState: LoadState = .loading
     @Published private(set) var pageVersion: String?
     var onEvent: ((SDKLabTapEvent) -> Void)?
+    /// The page toggled fullscreen through the `fullscreen` action. The
+    /// framework only posts a notification; a browser view controller is
+    /// what normally reacts to it, so the lab answers for its own page.
+    var onFullscreen: ((Bool) -> Void)?
 
     enum LoadState: Equatable {
         case loading
@@ -108,6 +112,7 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     private var pendingEnabled: Bool?
     /// The layout of the last `prepare`, for the replay after a reload.
     private var pendingLayout: SDKLabPresentation = .action
+    private var fullscreenObserver: NSObjectProtocol?
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -132,6 +137,13 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         configuration.userContentController.add(bridge, name: "barkBridge")
         configuration.userContentController.add(self, name: Self.tapHandlerName)
         bridge.setWebView(webView)
+        // `object: webView`: only this host's own page toggles the lab.
+        fullscreenObserver = NotificationCenter.default.addObserver(
+            forName: .webBridgeKitFullscreenChanged, object: webView, queue: .main
+        ) { [weak self] note in
+            guard let enabled = note.userInfo?["enabled"] as? Bool else { return }
+            self?.onFullscreen?(enabled)
+        }
         if let gestureHandler = bridge.getHandler(for: "gesture") as? WebGestureHandler {
             gestureHandler.setCurrentWebView(webView)
             gestureInterceptor = WebGestureInterceptor(webView: webView, gestureHandler: gestureHandler)
@@ -142,6 +154,9 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
 
     deinit {
         loadTimer?.invalidate()
+        if let fullscreenObserver {
+            NotificationCenter.default.removeObserver(fullscreenObserver)
+        }
         // WKUserContentController retains handlers strongly.
         webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.tapHandlerName)
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "barkBridge")
