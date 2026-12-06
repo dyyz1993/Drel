@@ -175,6 +175,12 @@ final class DrelHostPageViewController: UIViewController {
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         DrelWebRuntimeContract.install(on: configuration)
+        // `window.BarkBridge` is not injected by the bridge object itself:
+        // the pooled configuration carries it as a document-start script. The
+        // lab's own page defines the object inline, the example pages do not —
+        // without this line a lab example answered "open this page in Drel"
+        // while running inside Drel (device pass on build 180).
+        configuration.userContentController.addUserScript(WebBridgePool.bridgeUserScript)
         let pageWebView = WKWebView(frame: .zero, configuration: configuration)
         pageWebView.allowsBackForwardNavigationGestures = false
         pageWebView.navigationDelegate = self

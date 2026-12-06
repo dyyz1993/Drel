@@ -41,6 +41,24 @@ final class DrelHostPagePanelTests: XCTestCase {
 
     // MARK: - Dragging keeps the same web view
 
+    /// The example pages do not define `window.BarkBridge` themselves; the
+    /// panel's web view must carry the framework's document-start script, or
+    /// `sensors` cannot be called from them (device pass on build 180).
+    func testPageWebViewCarriesTheBridgeDocumentStartScript() throws {
+        let controller = makeController()
+        let webView = try XCTUnwrap(controller.pageWebView, "the panel builds its web view on load")
+        let scripts = webView.configuration.userContentController.userScripts
+        let bridge = scripts.filter {
+            $0.injectionTime == WKUserScriptInjectionTime.atDocumentStart
+                && $0.isForMainFrameOnly
+                && $0.source.contains("window.BarkBridge = {")
+                && $0.source.contains("messageHandlers.barkBridge.postMessage")
+        }
+        XCTAssertEqual(bridge.count, 1, "exactly one BarkBridge document-start script")
+        XCTAssertTrue(scripts.contains { $0.source.contains("DrelRuntime") },
+                      "the runtime contract script is still installed")
+    }
+
     func testDraggingUpExpandsWithoutReplacingTheWebView() {
         UIView.setAnimationsEnabled(false)
         defer { UIView.setAnimationsEnabled(true) }
