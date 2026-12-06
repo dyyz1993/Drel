@@ -7,6 +7,7 @@ import WebBridgeKit
 /// request/response and the example apps.
 struct SDKLabView: View {
     @StateObject private var viewModel = SDKLabViewModel()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var shareItem: SDKLabShareItem?
     @State private var feedbackMessage = ""
     @State private var path: [SDKLabRoute] = []
@@ -24,6 +25,9 @@ struct SDKLabView: View {
             Group {
                 if path.last == .detail, let interface = viewModel.selected {
                     SDKLabInterfaceView(viewModel: viewModel, interface: interface)
+                        // Leaving the page ends its fullscreen, the
+                        // interactive back swipe included.
+                        .onDisappear { viewModel.pageRequestedFullscreen(false) }
                 } else if path.last == .examples {
                     SDKLabExamplesView()
                 } else if path.last == .settings {
@@ -64,6 +68,24 @@ struct SDKLabView: View {
                     .accessibilityLabel("更多")
                 }
             }
+            // A page that asked for fullscreen hides the host chrome — the lab's
+            // own navigation bar and the status bar — and keeps one way back.
+            .navigationBarHidden(viewModel.pageFullscreen)
+            .modifier(SDKLabStatusBarHidden(hidden: viewModel.pageFullscreen))
+            .overlay(alignment: .topLeading) {
+                if viewModel.pageFullscreen {
+                    SDKLabFullscreenExitButton { viewModel.pageRequestedFullscreen(false) }
+                        .padding(ThemeTokens.Spacing.md)
+                }
+            }
+            .onChange(of: scenePhase) { phase in
+                // The background, a system alert, Control Center: the page
+                // is no longer the one on screen.
+                if phase != .active { viewModel.pageRequestedFullscreen(false) }
+            }
+            .onChange(of: path) { current in
+                if current.last != .detail { viewModel.pageRequestedFullscreen(false) }
+            }
         }
         .navigationViewStyle(.stack)
         .onAppear { viewModel.refreshCapabilities() }
@@ -96,6 +118,7 @@ private struct SDKLabDirectoryView: View {
                         } label: {
                             SDKLabInterfaceRow(interface: interface)
                         }
+                        .accessibilityIdentifier("sdkLab.interface.\(interface.id)")
                     }
                 }
             }
@@ -310,6 +333,8 @@ private struct SDKLabInterfaceView: View {
             // prints the sequence the page would run.
             if interface.demo == "openPreview" {
                 SDKLabPreviewFlowCard()
+            } else if interface.demo == "addToHomeScreen" {
+                SDKLabAddToHomeScreenCard(viewModel: viewModel)
             } else {
                 // The real WKWebView. The tap that runs a call is a genuine
                 // gesture on the page; the view's height follows the shape so
@@ -528,79 +553,6 @@ private struct SDKLabSchemaForm: View {
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         text = String(decoding: data, as: UTF8.self)
-    }
-}
-
-/// JSON Schema text for an interface, rendered from the parameter table.
-enum SDKLabSchema {
-    private static let errorFields: [SDKLabInterface.Parameter] = [
-        .init(name: "code", type: "integer", required: true, defaultValue: nil, description: "HTTP 状态码或宿主错误码", options: nil),
-        .init(name: "message", type: "string", required: true, defaultValue: nil, description: "错误说明", options: nil),
-    ]
-
-    static func text(for interface: SDKLabInterface) -> String {
-        var definitions: [String: Any] = [
-            "Error": schemaObject(for: errorFields, title: "\(interface.id)Error")
-        ]
-        definitions["Input"] = schemaObject(for: interface.parameters, title: "\(interface.id)Input")
-        definitions["Output"] = schemaObject(for: interface.outputSchemaFields, title: "\(interface.id)Output")
-        if !interface.eventSchemaFields.isEmpty {
-            definitions["Event"] = schemaObject(for: interface.eventSchemaFields, title: "\(interface.id)Event")
-        }
-
-        var rootProperties: [String: Any] = [
-            "input": ["$ref": "#/$defs/Input"],
-            "output": ["$ref": "#/$defs/Output"],
-            "error": ["$ref": "#/$defs/Error"],
-        ]
-        var rootRequired = ["input", "output", "error"]
-        if !interface.eventSchemaFields.isEmpty {
-            rootProperties["event"] = ["$ref": "#/$defs/Event"]
-            rootRequired.append("event")
-        }
-
-        let schema: [String: Any] = [
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "\(interface.id)Contract",
-            "type": "object",
-            "properties": rootProperties,
-            "required": rootRequired,
-            "additionalProperties": false,
-            "$defs": definitions,
-        ]
-        let data = (try? JSONSerialization.data(withJSONObject: schema, options: [.prettyPrinted, .sortedKeys])) ?? Data()
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private static func schemaObject(for fields: [SDKLabInterface.Parameter], title: String) -> [String: Any] {
-        var properties: [String: Any] = [:]
-        var required: [String] = []
-        for field in fields {
-            var schemaField: [String: Any] = [:]
-            if let options = field.options {
-                schemaField["type"] = "string"
-                schemaField["enum"] = options
-            } else {
-                switch field.type {
-                case "integer": schemaField["type"] = "integer"
-                case "number": schemaField["type"] = "number"
-                case "boolean": schemaField["type"] = "boolean"
-                case "array": schemaField["type"] = "array"
-                case "object": schemaField["type"] = "object"
-                default: schemaField["type"] = "string"
-                }
-            }
-            if !field.description.isEmpty { schemaField["description"] = field.description }
-            properties[field.name] = schemaField
-            if field.required { required.append(field.name) }
-        }
-        return [
-            "title": title,
-            "type": "object",
-            "properties": properties,
-            "required": required,
-            "additionalProperties": false,
-        ]
     }
 }
 

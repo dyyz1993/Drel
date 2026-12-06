@@ -202,11 +202,17 @@ enum SDKLabPreconditions {
             Self.declared,
         ],
         // `WebLayoutHandler.setFullscreen` posts BarkStatusBarVisibilityChanged;
-        // only WebViewController and WebBrowserViewController observe it.
+        // only WebViewController and WebBrowserViewController observe it. In
+        // the lab `SDKLabBridgeHost.onFullscreen` answers for the lab's own
+        // page: the lab hides its navigation bar and status bar and keeps an
+        // 退出全屏 button.
         "fullscreen": [
             .other(
                 "只影响网页容器",
                 "切换的是承载当前网页的 Drel 导航栏和状态栏，边缘保留返回控件；网页嵌在别的 App 里时没有效果。"),
+            .other(
+                "体验室里的演示路径",
+                "体验室隐藏的是自己的导航栏和状态栏，并一直保留「退出全屏」；真实网页应用里的行为以示例应用为准。"),
             Self.tapped,
             Self.declared,
         ],
@@ -217,11 +223,16 @@ enum SDKLabPreconditions {
         ],
         // `WebAddToHomeScreenHandler` needs a registered app that owns the
         // document (`homeScreenContext`), and `DrelHomeScreenScope.owner`
-        // returns nil for a host-owned document such as the lab page.
+        // returns nil for a host-owned document such as the lab page. The
+        // lab's card runs the host's own provider and presenter for a
+        // registered app the user picks (`SDKLabAddToHomeScreenDemo`).
         "addToHomeScreen": [
             .registeredApp(
                 "当前网页须属于已注册应用",
-                "只能把当前网页所属、已在本机注册的应用加到 Drel 应用页；体验室页面不属于任何应用，调用会返回「当前应用未注册」。"),
+                "只能把当前网页所属、已在本机注册的应用加到 Drel 应用页。"),
+            .other(
+                "体验室里的演示路径",
+                "体验室页面不属于任何应用：这里选一个已注册应用，以它的身份走宿主的添加流程；真实网页应用里的行为以示例应用为准。"),
             Self.tapped,
             Self.declared,
         ],

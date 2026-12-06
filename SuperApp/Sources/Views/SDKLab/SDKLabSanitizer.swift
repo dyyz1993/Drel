@@ -91,7 +91,7 @@ enum SDKLabSanitizer {
            let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
            let sanitized = try? JSONSerialization.data(
                 withJSONObject: redact(object), options: [.sortedKeys]) {
-            return String(decoding: sanitized, as: UTF8.self)
+            return SDKLabJSONNumberFormat.shortestRoundTrip(String(decoding: sanitized, as: UTF8.self))
         }
         // The key/value regex backtracks quadratically on long unbroken text,
         // so only lines that carry a quoted value and a sensitive keyword run

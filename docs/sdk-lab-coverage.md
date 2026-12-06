@@ -42,22 +42,22 @@
 
 23 个接口**全部**有调试按钮（PR #90 之前有 8 个没有）。UI 测试 `SDKLabNavigationTests`
 覆盖其中五条端到端路径：示例面板调到 Bridge、免授权调用、截图进标注编辑器、80% 面板拖拽、
-蓝牙读到适配器状态。
+蓝牙读到适配器状态。`SDKLabExperienceTests` 逐项走完 23 个接口（见下面的「体验护栏」）。
 
 | # | 接口 | 分类 | 图标 | 单元测试 | 设备体验 | 示例应用 |
 |---|---|---|---|---|---|---|
-| 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10） | 有（自动开始，三轴曲线） | 有：陀螺充能、旋转指针 |
+| 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10） | 有（点「开始」启动，三轴曲线） | 有：陀螺充能、旋转指针 |
 | 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13） | 有（按住录音 + 波形） | 无 |
 | 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11）、Drel `SDKLabBluetoothTests`（6）、`SDKLabBluetoothGateTests`（4，经真实 Bridge 的门禁） | 有（`bluetooth` 形态：一次点击 getState → startScan，按信号强度列出设备；Store 1.5.9 build 183 起开放，要真机才能扫描） | 无 |
 | 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有（读取位置 + 复制坐标） | 无 |
 | 5 | `vibrate` | 界面与交互 | `vibrate` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
 | 6 | `haptic` | 界面与交互 | `hand` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
 | 7 | `share` | 界面与交互 | `share-2` | FW `WebShareHandlerTests`（8） | 有 | 无 |
-| 8 | `fullscreen` | 界面与交互 | `square-pen` | FW `WebLayoutHandlerTests`（13）、`LayoutHandlerTests`（5）、`WebBrowserParamsTests`（42） | 有 | 无 |
+| 8 | `fullscreen` | 界面与交互 | `square-pen` | FW `WebLayoutHandlerTests`（13）、`LayoutHandlerTests`（5）、`WebBrowserParamsTests`（42） | 有（隐藏 / 恢复体验室的导航栏和状态栏，「退出全屏」一键恢复） | 无 |
 | 9 | `clipboard` | 界面与交互 | `clipboard` | FW `WebClipboardHandlerTests`（10）、`NavigationModalClipboardTests`（21） | 有（读取 / 写入） | 无 |
-| 10 | `addToHomeScreen` | 界面与交互 | `layout-grid` | Drel `DrelHomeScreenScopeTests`（归属判定，12）；**动作本身无** | 有 | 无 |
+| 10 | `addToHomeScreen` | 界面与交互 | `layout-grid` | Drel `DrelHomeScreenScopeTests`（归属判定，12）、`SDKLabHostStepTests`（体验室的宿主添加流程，4）；**Bridge 动作本身无** | 有（宿主卡片：选一个已注册应用，以它的身份走宿主添加流程） | 无 |
 | 11 | `open-web-preview` | 图片与网页 | `app-window` | Drel `DrelWebPreviewPolicyTests`（5）、`DrelWebPreviewHeaderDragTests`（4） | 有（半屏打开示例页 + SDK 调用序列） | 有（经示例面板） |
-| 12 | `runtime` | 运行环境 | `info` | Drel `SDKLabLogTests.testHostInstallsTheRuntimeContract`（仅体验室安装） | 有（读取） | 无 |
+| 12 | `runtime` | 运行环境 | `info` | Drel `SDKLabLogTests.testHostInstallsTheRuntimeContract`（仅体验室安装）、`tools/test-drel-lab-page.mjs`（页面读取，不调桥） | 有（读取） | 无 |
 | 13 | `getCapabilities` | 运行环境 | `list-checks` | FW `WebJavaScriptBridgeTests`（37，其中 5 处断言 getCapabilities）、`SkillRegistryTests`（19） | 有 | 无 |
 | 14 | `push` | 推送与审批 | `send` | Worker `official-push.test.js`（29）、`gateway-push-policy.test.js`（25）；FW `PushCipherContractTests`（9） | 有（发送测试推送，用本机推送密钥） | 无 |
 | 15 | `bark-push` | 推送与审批 | `bell` | 无专属；`gateway-push-policy.test.js` 覆盖 Bark 兼容路径 | 有（用 Bark 地址发送） | 无 |
@@ -103,6 +103,56 @@
 改表之后要跑：`python3 tools/build-drel-lab-preconditions.py && node tools/build-drel-skills-index.mjs`。
 新增 `other` 类型的标题时，要在工具的 `OTHER_SUMMARY` 里补一句英文摘要（英文文档页用），否则生成会报错。
 
+## 体验护栏
+
+`SuperAppUITests/SDKLabExperienceTests.swift` 把「每一项点下去都能体验」做成可执行断言，
+接在 CI 的 `smoke-tests` job 里（与 `SDKLabNavigationTests` 同一轮）。
+
+- **名单来自运行中的目录**：测试滚动读取 `sdkLab.directory` 每一行的
+  `sdkLab.interface.<id>`，不在测试里抄名单。目录里有、期望表里没有 → 红；
+  期望表里有、目录里没有 → 红。
+- **逐项独立**：每个接口一次独立启动——从目录进详情页 → 触发主操作 → 等到
+  `sdkLab.response` 不再是「等待调用」（单项 20 秒）→ 记下应答后终止 App，下一个接口
+  从新启动的目录进入，互不残留状态。按住录音用 `press(forDuration:)`，另用页面的
+  「点击开始 / 点击停止」证明 `Monitoring started` / `Monitoring stopped`；传感器流允许
+  应答先于点击到达；分享面板、系统选图 / 选视频面板、截图标注编辑器、网页预览的宿主
+  面板、`drel://app` 打开的沉浸式容器都走到「出现」为止，再关掉。
+- **控件先滚进屏幕再点**：「使用前须知」会把设备卡片往下推，落在 Home 指示条区域的
+  按钮点不动（`isHittable` 仍为真），测试按坐标把控件滚进安全区后才点击。
+- **先关掉自动化的噪声日志**：XCTAutomationSupport 每取一个无障碍属性都写一条 Default
+  级日志，一次界面查询就是整棵界面树的快照（实测一次会话 14 分钟 518,271 行）；日志量
+  太大时 libtrace 限流该进程（统一日志里出现 `QUARANTINED DUE TO HIGH LOGGING VOLUME`），
+  关掉之前同一套用例跑不完 23 项，关掉之后跑完。CI 的 smoke job 在准备步骤执行
+  `xcrun simctl spawn <udid> log config --mode level:off --subsystem com.apple.dt.xctest`
+  （不需要 sudo，只作用于这一台模拟器），收尾步骤用 `log config --reset --subsystem …`
+  恢复默认。这个设置在模拟器关机再开机后仍然生效（实测），所以本地跑完也要执行第二步；
+  恢复要用 `--reset`（回到 `INFO PERSIST_DEFAULT`），`--mode level:default` 不是原状。
+- **定向重跑**：`TEST_RUNNER_SDK_LAB_ONLY=push,bark-push xcodebuild test …` 只跑列出的
+  接口（名单仍按目录校验）。
+- **判定**：出参不含 `error` / `cancelled` / `not enabled` / `未开放` /
+  `rejected` / `denied` / `unauthorized`，并且 `success == true`（`runtime` 是页面
+  全局、`captureScreenshot` 的字段在顶层，按字段判）或带表里写明的字段。表以外的结果
+  一律失败。
+- **模拟器预期表**（写在测试的 `expectations` 里，每条都有实测出参作依据）：
+  - `sensors`：模拟器没有陀螺仪，宿主如实拒绝 `{"error":"Gyroscope not available"}`。
+  - `bluetooth`：CoreBluetooth 在模拟器不可用，`getState` 返回 `success:true`、
+    `available:false`（`state` 为 `unknown` 或 `unsupported`）；不断言 `startScan`。
+  - `vibrate` / `haptic`：调用成功，模拟器没有体感。
+  - `push` / `bark-push`：模拟器拿不到 APNs 令牌，服务端回 HTTP 404
+    `no paired recipient`；`approval-status` / `approval-response` 回 HTTP 401
+    `Invalid device key`。请求、鉴权头和跨域都走到了服务端，已配对的真机是成功体。
+  - `route` / `app-link` / `offline`：`drel://app` 交给 Drel，应用在沉浸式容器里打开
+    （页面本身拿不到应答）。Drel 用「无法打开…」拒绝算失败，原因写进结果行。
+    `offline` 的链接不带 route，由应用自己声明的起始路由打开。
+- **证据**：每个接口附出参原文与截图，每完成一项就在测试日志里打印一行
+  `SDK-LAB-ROW`（被中断也能看到已完成的项），结束时打印 `SDK-LAB-EXPERIENCE-TABLE`。
+
+第一轮全量体检（2026-12-06）查出并修掉：`maxDimension` 以字符串发出、入参 / 出参把 0.1
+打印成 17 位、`runtime` 被当成桥接动作（线上回 `Command not allowed: runtime`）、传感器
+按钮在没启动时就写着「停止」、`addToHomeScreen` 在体验室页面必然被拒、`fullscreen`
+调用成功但页面没有变化、`offline` 把 startURL 当 route 传给 `drel://app` 以致每次都被拒、
+`SDKLabNavigationTests` 三条用例还在找「调用」开头的按钮。
+
 ## 缺口
 
 ### 没有专属单元测试的动作
@@ -121,8 +171,8 @@
 ### 没有调试按钮的接口
 
 无（PR #90 起 23/23）。服务端接口用本机推送密钥真发、宿主协议用 `drel://app` 真跳、网页预览
-打开示例面板并打印 SDK 调用序列。两处待验：`drel://` 在体验室 WKWebView 里的跳转、
-`push` 跨域预检的 CORS——都在修。
+打开示例面板并打印 SDK 调用序列。`drel://` 在体验室 WKWebView 里的跳转、`push` 的跨域
+请求都已由 `SDKLabExperienceTests` 走通（见「体验护栏」）。
 
 ### 没有示例应用的 21 个（仍是最大缺口）
 

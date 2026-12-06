@@ -91,6 +91,7 @@ OTHER_SUMMARY = {
     "URL 必须是一次性授权地址": "One-time grant URL only",
     "需要一条真实的审批请求": "An existing approval request",
     "只能响应等待中的审批": "Approval still pending",
+    "体验室里的演示路径": "Demo path inside the SDK Lab",
 }
 
 PERMISSIONS = {"microphone", "location", "bluetooth", "camera"}
