@@ -18,7 +18,14 @@ Each release line carries three pieces of evidence:
 
 ## [1.5.9] — 2026-12-05
 
-### Added
+### Added- Annotation marks are visible while editing (build 185): the marks were
+  drawn on the canvas view's own layer, beneath the scroll view's opaque
+  screenshot, so the user annotated blind and saw frames, strokes and text
+  only in the sent picture (found on an iPhone 13 running build 184). They
+  now draw on a transparent, touch-through overlay above the scroll view
+  (Drel #114). — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-185.md](docs/release/1.5.9/verification-185.md)
+
 - Screenshot feedback now captures the phone screen as the user sees it
   (build 184): `captureScreenshot` gains `scope: "screen" | "page"` — the
   lab's 截图标注 card opts into `screen`, which renders the host app's whole
