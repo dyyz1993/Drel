@@ -1,6 +1,6 @@
 # Drel 1.5.9 What's New
 
-Status: release notes for 1.5.9 (build 184), prepared 2026-12-07.
+Status: release notes for 1.5.9 (build 185), prepared 2026-12-07.
 
 1.5.9 lets an authorized web app take a screenshot of itself and hand it back after the user marks it, so a chat can look at what is wrong in the UI.
 The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on every interface and seven example apps.
@@ -9,6 +9,8 @@ The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on ev
 
 ```text
 Drel 1.5.9 更新
+
+• 修复：标注时看不到自己画的框、笔迹和文字（之前只有发送后的图片里才有），现在编辑时实时显示
 
 • 截图反馈升级：现在截取的是当前应用的完整画面（之前只截网页卡片本身），标注工具也全部换新——工具条悬浮可拖动，避开要标注的位置
 • 标注界面支持双指缩放：最小是整个画面，放大到 8 倍查看细节，放大后四周留出 20pt 余量，把要标注的角落挪离屏幕边缘也好操作
@@ -36,7 +38,9 @@ Drel 1.5.9 更新
 ## en-US
 
 ```text
+Drel 1.5.9
 
+• Fixed: frames, strokes and text were invisible while annotating (they only appeared in the sent picture); they now show live while editing
 • Screenshot feedback now captures the app's full interface as the user sees it (previously only the web card itself), and the annotation tools are all new — the toolbar floats and can be dragged anywhere, out of the way of what you are marking
 • The editor supports pinch zoom: minimum shows the whole picture, zoom in up to 8x for detail, and a 20pt margin on every side lets you park the corner you are annotating clear of the screen edges
 • New brush tool with three widths (fine / medium / thick), a redo button, text marks now support line breaks (Enter for a new line, Done to commit), and the rectangle defaults to a thinner line
