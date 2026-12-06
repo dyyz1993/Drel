@@ -1,5 +1,6 @@
 import CryptoKit
 import XCTest
+import WebKit
 import WebBridgeKit
 @testable import Drel
 
@@ -191,6 +192,62 @@ final class SDKLabBridgeHostTests: XCTestCase {
         }, "the lab page must get window.DrelRuntime")
         XCTAssertTrue(configuration.applicationNameForUserAgent?.contains("Drel/") == true,
                       "the lab page must see the Drel user agent")
+    }
+
+    // MARK: - Navigation out of the lab page
+
+    private func policy(_ urlString: String) -> (policy: WKNavigationActionPolicy, opensExternally: Bool) {
+        SDKLabBridgeHost.LabSite.navigationPolicy(for: URL(string: urlString))
+    }
+
+    /// The lab's own pages load in place; nothing else is loaded by the web
+    /// view.
+    func testLabPagesLoadInPlaceAndForeignPagesDoNot() {
+        XCTAssertEqual(policy("https://drel.app/lab/v1/").policy, .allow)
+        XCTAssertFalse(policy("https://drel.app/lab/v1/").opensExternally)
+        XCTAssertEqual(policy("https://drel.app/lab/examples/gyro-charge/v1/index.html").policy, .allow)
+
+        let foreign = policy("https://evil.example/lab/v1/")
+        XCTAssertEqual(foreign.policy, .cancel)
+        XCTAssertFalse(foreign.opensExternally, "a foreign page is simply not loaded")
+        let lookalike = policy("https://drel.app.evil.example/lab/v1/")
+        XCTAssertEqual(lookalike.policy, .cancel)
+        XCTAssertFalse(lookalike.opensExternally)
+    }
+
+    /// `route` / `app-link` / `offline` open a registered app with
+    /// `drel://app?app_id=…`. The web view must hand that to the system —
+    /// Drel receives it in `application(_:open:)` and runs the registered-app
+    /// check — instead of cancelling it (which is what happened first: the
+    /// button did nothing).
+    func testDrelAppLinkIsHandedToTheSystemNotLoaded() {
+        let verdict = policy("drel://app?app_id=dev.drel.action-demo&route=%2F")
+        XCTAssertEqual(verdict.policy, .cancel, "the web view never loads a custom scheme")
+        XCTAssertTrue(verdict.opensExternally, "a drel://app link goes to UIApplication")
+    }
+
+    /// Only `drel://app` leaves the page. Other `drel` hosts, look-alike
+    /// schemes, credentials in the URL and other custom schemes are cancelled
+    /// without opening anything.
+    func testOnlyTheDrelAppLinkLeavesThePage() {
+        for urlString in [
+            "drel://open?url=https%3A%2F%2Fevil.example",
+            "drel://self-hosted-push?x=1",
+            "drels://app?app_id=x",
+            "DRELX://app?app_id=x",
+            "drel://evil.example?app_id=x",
+            "drel://app.evil.example?app_id=x",
+            "itms-apps://apps.apple.com/app/id123",
+            "tel:+8613800000000",
+            "javascript:alert(1)",
+            "about:blank",
+            ""
+        ] {
+            let verdict = policy(urlString)
+            XCTAssertEqual(verdict.policy, .cancel, urlString)
+            XCTAssertFalse(verdict.opensExternally, "\(urlString) must not be opened")
+        }
+        XCTAssertFalse(SDKLabBridgeHost.LabSite.navigationPolicy(for: nil).opensExternally)
     }
 }
 
