@@ -47,6 +47,19 @@ enum SDKLabCategory: String, CaseIterable, Identifiable {
     case host = "应用路由与离线"
 
     var id: String { rawValue }
+
+    /// Lucide id for the category's badge. Every id must exist in the
+    /// framework's icon catalog; `SDKLabLogTests` fails the build otherwise.
+    var icon: String {
+        switch self {
+        case .device: return "compass"
+        case .interaction: return "square-pen"
+        case .media: return "image"
+        case .runtime: return "info"
+        case .notifications: return "bell"
+        case .host: return "link"
+        }
+    }
 }
 
 /// How a host decides whether an action reaches its handler. The catalogue
@@ -81,6 +94,8 @@ struct SDKLabInterface: Identifiable, Equatable {
     let category: SDKLabCategory
     let name: String
     let symbol: String
+    /// Lucide id shown in the directory row and on the detail header.
+    let icon: String
     let summary: String
     let version: String
     let hostSupport: String
@@ -191,6 +206,35 @@ struct SDKLabAvailability: Equatable {
 
 enum SDKLabCatalog {
     private static let trusted = "已注册的可信网页、签名清单声明、前台用户点击"
+
+    /// Lucide id per catalogue entry, keyed by id so every entry — including
+    /// the ones spliced in from `SDKLabCatalog+Media` — is listed in one
+    /// place. A missing row yields "" and the guard test fails.
+    static let icons: [String: String] = [
+        "sensors": "compass",
+        "audioLevel": "mic",
+        "bluetooth": "wifi",
+        "getLocation": "pin",
+        "vibrate": "gauge",
+        "haptic": "volume-2",
+        "share": "share-2",
+        "fullscreen": "square-pen",
+        "clipboard": "clipboard",
+        "addToHomeScreen": "layout-grid",
+        "open-web-preview": "app-window",
+        "runtime": "info",
+        "getCapabilities": "list-checks",
+        "push": "send",
+        "bark-push": "bell",
+        "approval-status": "clock",
+        "approval-response": "circle-check",
+        "route": "arrow-right",
+        "app-link": "link",
+        "offline": "archive",
+        "captureScreenshot": "scan-line",
+        "pickImage": "image",
+        "pickVideo": "camera"
+    ]
 
     struct InterfaceSpec {
         let id: String
@@ -431,7 +475,9 @@ enum SDKLabCatalog {
     static func interface(_ spec: InterfaceSpec) -> SDKLabInterface {
         SDKLabInterface(
             id: spec.id, kind: spec.kind, category: spec.category,
-            name: spec.name, symbol: spec.symbol, summary: spec.summary,
+            name: spec.name, symbol: spec.symbol,
+            icon: icons[spec.id] ?? "",
+            summary: spec.summary,
             version: spec.version, hostSupport: spec.hostSupport, support: spec.support,
             parameters: spec.parameters,
             outputParameters: Self.outputParameters[spec.id] ?? spec.outputParameters ?? [],
