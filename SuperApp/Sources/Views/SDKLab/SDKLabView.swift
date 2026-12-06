@@ -226,6 +226,7 @@ private struct SDKLabInterfaceView: View {
             VStack(alignment: .leading, spacing: ThemeTokens.Spacing.lg) {
                 header
                 callCard
+                if !interface.preconditions.isEmpty { SDKLabPreconditionCallout(preconditions: interface.preconditions) }
                 if interface.demo != nil { deviceCard }
                 schemaCard
                 compatibilityCard

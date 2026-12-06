@@ -178,6 +178,11 @@ function createLab(answer = async () => ({success: true, data: {}})) {
     hidden: false,
     body: new FakeNode('body'),
     createElement: (tag) => new FakeNode(tag),
+    createElementNS: (namespace, tag) => {
+      const node = new FakeNode(tag);
+      node.namespaceURI = namespace;
+      return node;
+    },
     createTextNode: (text) => {
       const node = new FakeNode('#text');
       node.textContent = text;
@@ -267,8 +272,8 @@ function createLab(answer = async () => ({success: true, data: {}})) {
     prepareVibrate() {
       sandbox.drelLab.prepare('vibrate', '{"duration":100}', '振动', 'action', '{}');
     },
-    prepareEntry(action, params, label, layout) {
-      sandbox.drelLab.prepare(action, params, label, layout, '{}');
+    prepareEntry(action, params, label, layout, contextJSON = '{}') {
+      sandbox.drelLab.prepare(action, params, label, layout, contextJSON);
     },
     node(selector) {
       return root.querySelector(selector);
@@ -330,7 +335,8 @@ test('the page announces its version and draws the bluetooth shape with one butt
   assert.equal(ready.action, 'lab');
   assert.equal(ready.payload.protocol, 1);
   // Bump with the page: the app shows this version next to the lab.
-  assert.equal(ready.payload.pageVersion, '2.1.0');
+  // 2.1.0: the bluetooth scan shape. 2.2.0: the context may carry preconditions.
+  assert.equal(ready.payload.pageVersion, '2.2.0');
   assert.equal(lab.text('.coords'), '—');
   assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
   assert.equal(lab.button().textContent, '扫描附近设备');
@@ -624,4 +630,94 @@ test('Bluetooth switched off under a running scan ends the scan with an explanat
   assert.equal(lab.text('.warn'), '蓝牙未开启：在控制中心或设置里打开蓝牙后再点一次。');
   assert.equal(lab.button().textContent, '扫描附近设备');
   t.diagnostic('state event 4 (poweredOff) during a scan → stopScan + explanation');
+});
+
+// ---------------------------------------------------------------------------
+// 使用前须知 — the preconditions a host passes in `prepare`'s context.
+//
+// `docs/site/lab/v1/preconditions.json` is generated from the Swift table the
+// app's own callout reads, so these tests run the page against the published
+// rows rather than hand-typed samples.
+// ---------------------------------------------------------------------------
+
+const published = JSON.parse(await readFile(new URL('../docs/site/lab/v1/preconditions.json', import.meta.url), 'utf8')).interfaces;
+const rowsOf = (item) => published.find((entry) => entry.id === item).preconditions;
+const noticeRows = (root) => root.querySelectorAll('.preconditions-row');
+
+function openEntry(lab, action, layout, context) {
+  lab.prepareEntry(action, '{}', action, layout, JSON.stringify(context));
+}
+
+test('the published microphone preconditions draw the notice above the demo', () => {
+  const lab = createLab();
+  const microphone = rowsOf('audioLevel');
+  openEntry(lab, 'audioLevel', 'audio', {preconditions: microphone});
+  const root = lab.document.getElementById('root');
+  const [notice, ...rest] = root.children;
+  assert.equal(notice.className, 'preconditions', 'the notice is the first thing on the card');
+  assert.equal(notice.getAttribute('role'), 'note');
+  assert.equal(notice.getAttribute('aria-label'), '使用前须知');
+  assert.equal(notice.querySelector('.preconditions-title').textContent, '使用前须知');
+  const rows = noticeRows(root);
+  assert.equal(rows.length, microphone.length);
+  assert.deepEqual(
+    rows.map((row) => [row.children[1].children[0].textContent, row.children[1].children[1].textContent]),
+    microphone.map((row) => [row.title, ` ${row.detail}`]),
+  );
+  // An inline SVG triangle in the SVG namespace: never an image or an emoji.
+  const icons = notice.querySelectorAll('svg');
+  assert.equal(icons.length, microphone.length + 1, 'one icon for the heading and one per row');
+  assert.ok(icons.every((icon) => icon.namespaceURI === 'http://www.w3.org/2000/svg'));
+  assert.ok(icons.every((icon) => icon.children.every((path) => path.tagName === 'PATH')));
+  // The demo's own controls still follow the notice.
+  assert.ok(rest.some((node) => node.tagName === 'BUTTON'), 'the hold button is still rendered');
+  assert.ok(lab.buttonTexts().includes('点击开始'));
+});
+
+test('the page carries the notice styles for both appearances', () => {
+  assert.match(html, /\.preconditions \{ margin-bottom: 8px;[^}]*background: #FFF4E5; color: #1A1D2E;/);
+  // The icon takes the text colour in both appearances: the warning hue is
+  // only 2.9:1 on the tint, too low for the mark that carries the meaning.
+  assert.match(html, /\.preconditions svg \{[^}]*stroke: currentColor/);
+  assert.doesNotMatch(html, /\.preconditions svg \{ stroke: #/);
+  const dark = html.match(/@media[^{]*prefers-color-scheme: dark[^{]*\{([\s\S]*?)\n  \}/);
+  assert.ok(dark, 'the page has a dark-mode media block');
+  // Same specificity, so the light rule has to come first for dark to win.
+  assert.ok(
+    html.indexOf('.preconditions { margin-bottom') < html.indexOf('@media (prefers-dark-scheme'),
+    'the light rule must precede the dark media block',
+  );
+  assert.match(dark[1], /\.preconditions \{ background: rgba\(251,191,36,\.14\); color: #FBBF24;/);
+});
+
+test('the page leaves the notice to the native detail page when the host says so', () => {
+  const lab = createLab();
+  openEntry(lab, 'audioLevel', 'audio', {preconditions: rowsOf('audioLevel'), preconditionsSurface: 'native'});
+  assert.equal(noticeRows(lab.document.getElementById('root')).length, 0, 'the native callout is not repeated in the web view');
+  assert.ok(lab.buttonTexts().includes('点击开始'));
+});
+
+test('no preconditions, a missing list or a malformed list draws nothing', () => {
+  for (const context of [
+    {},
+    {preconditions: []},
+    {preconditions: rowsOf('runtime')},
+    {preconditions: 'none'},
+    {preconditions: [{kind: 'other', detail: 'a row without a title is skipped'}]},
+  ]) {
+    const lab = createLab();
+    openEntry(lab, 'runtime', 'action', context);
+    assert.equal(noticeRows(lab.document.getElementById('root')).length, 0, JSON.stringify(context));
+    assert.ok(lab.button(), 'the call button is still drawn');
+  }
+});
+
+test('every published interface renders as many rows as it declares', () => {
+  for (const entry of published) {
+    const lab = createLab();
+    openEntry(lab, entry.id, 'action', {preconditions: entry.preconditions});
+    const root = lab.document.getElementById('root');
+    assert.equal(noticeRows(root).length, entry.preconditions.length, entry.id);
+    assert.equal(root.querySelectorAll('.preconditions').length, entry.preconditions.length ? 1 : 0, entry.id);
+  }
 });

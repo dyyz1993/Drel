@@ -166,6 +166,7 @@ jobs:
               -resultBundlePath "build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult" \
               -only-testing:DrelUITests/DrelSmokeTests \
               -only-testing:DrelUITests/SDKLabNavigationTests \
+              -only-testing:DrelUITests/SDKLabPreconditionsUITests \
               -only-testing:DrelUITests/ScreenshotAnnotationEditorTests \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
@@ -487,6 +488,13 @@ jobs:
             echo "::error::Framework revision does not match the pinned release revision"
             exit 1
           }
+      # The SDK Lab's preconditions are declared once in Swift. This gate
+      # derives what iOS really prompts for from the pinned framework and
+      # fails when an interface that needs a permission does not say so.
+      - name: SDK Lab preconditions match the framework
+        env:
+          WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+        run: python3 tools/build-drel-lab-preconditions.py --check --framework "$WBK_FRAMEWORK_PATH"
       - name: Run Design System Lint
         run: bash tools/ci-lint.sh
 
@@ -522,6 +530,13 @@ jobs:
           HTTP_PROXY: ""
           HTTPS_PROXY: ""
         run: bash tools/build-drel-diagrams.sh --check
+
+      # Every SDK Lab interface states its preconditions, and the page, the
+      # docs and the skill index carry the same generated text.
+      - name: SDK Lab preconditions are declared and published
+        run: |
+          python3 tools/build-drel-lab-preconditions.py --check
+          node tools/build-drel-skills-index.mjs --check
 
       - name: Build the website
         env:
