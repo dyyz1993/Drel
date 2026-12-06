@@ -65,8 +65,9 @@
   // 2.1.0: the bluetooth scan shape. 2.2.0: `prepare`'s context may carry
   // `preconditions` (see renderPreconditions). 2.3.0: `runtime` is read from
   // the page global instead of asked of the bridge; the sensor button says
-  // 开始 until the stream runs.
-  var PAGE_VERSION = '2.3.0';
+  // 开始 until the stream runs. 2.3.1: the host-shaped entries take the
+  // route from the selected app.
+  var PAGE_VERSION = '2.3.1';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -639,39 +640,65 @@
     var apps = context.apps || [];
     var select = el('select', { 'class': 'secondary' });
     apps.forEach(function (app) { select.appendChild(el('option', { value: app.id, text: app.name })); });
-    var pick = apps.find(function (a) { return a.id === p.params.app_id || a.id === p.params.appId; }) || apps[0];
+    var paramAppId = p.params.app_id || p.params.appId || '';
+    var pick = apps.find(function (a) { return a.id === paramAppId; }) || apps[0];
     if (pick) select.value = pick.id;
     var button = el('button', { id: 'call', type: 'button', 'class': 'primary' });
     var note = el('div', { 'class': 'hint' });
+    var carriesARoute = p.action === 'route' || p.action === 'app-link';
 
     function target() { return apps.find(function (a) { return a.id === select.value; }); }
+    // The route belongs to the selected app. The route the app declares
+    // itself always wins. The route written in the parameters belongs to the
+    // app they name, and is used only when that app declares none. A route
+    // the selected app does not declare is refused by Drel's manifest check
+    // ("HTML app launch route is invalid or expired").
+    function routeFor(app) {
+      if (!app) return '';
+      if (app.route) return app.route;
+      if (app.id === paramAppId && p.params.route) return p.params.route;
+      return '';
+    }
     function link() {
       var app = target();
       // No route for the offline entry: the app opens on its own declared
       // start route, which is what its offline package provides. Passing the
       // start URL as the route made Drel refuse every time.
       if (p.action === 'offline') return app && app.offline ? 'drel://app?app_id=' + encodeURIComponent(app.id) : '';
-      return 'drel://app?app_id=' + encodeURIComponent(app.id) + (p.action === 'route' || p.action === 'app-link' ? '&route=' + encodeURIComponent(p.params.route || app.route || '') : '');
+      if (!app) return '';
+      var route = routeFor(app);
+      return 'drel://app?app_id=' + encodeURIComponent(app.id) + (carriesARoute && route ? '&route=' + encodeURIComponent(route) : '');
     }
-    if (!apps.length) {
-      button.disabled = true; button.textContent = '没有已注册的应用';
-      note.textContent = '先在首页添加一个应用，再回来试。';
-    } else if (p.action === 'offline' && !(apps.find(function (a) { return a.offline; }))) {
-      button.disabled = true; button.textContent = '没有带离线包的应用';
-      note.textContent = '注册一个声明了离线包的应用后，这里可以验证离线启动。';
-    } else {
-      button.textContent = p.action === 'offline' ? '离线打开所选应用' : '在 Drel 里打开';
-      note.textContent = p.action === 'offline' ? '打开后可以断网再进，验证离线包能启动。' : '会用 drel://app 链接拉起 Drel 里的这个应用。';
-      button.onclick = function () {
-        var url = link();
-        tap('request', p.action, { url: url });
-        // A non-http scheme from a page hands control to the OS / Drel.
-        window.location.href = url;
-      };
-      if (p.action === 'offline') {
-        apps.filter(function (a) { return a.offline; }).forEach(function (a) { Array.prototype.forEach.call(select.options, function (o) { if (o.value === a.id) o.disabled = false; else o.disabled = true; }); });
+    // The button follows the selection: this runs when the card is drawn and
+    // again whenever the selected app changes.
+    function refresh() {
+      if (!apps.length) {
+        button.disabled = true; button.textContent = '没有已注册的应用';
+        note.textContent = '先在首页添加一个应用，再回来试。';
+      } else if (p.action === 'offline' && !(apps.find(function (a) { return a.offline; }))) {
+        button.disabled = true; button.textContent = '没有带离线包的应用';
+        note.textContent = '注册一个声明了离线包的应用后，这里可以验证离线启动。';
+      } else if (carriesARoute && !routeFor(target())) {
+        button.disabled = true; button.textContent = '在 Drel 里打开';
+        note.textContent = '该应用没有声明路由，Drel 不会打开它。换一个应用再试。';
+      } else {
+        button.disabled = false;
+        button.textContent = p.action === 'offline' ? '离线打开所选应用' : '在 Drel 里打开';
+        note.textContent = p.action === 'offline' ? '打开后可以断网再进，验证离线包能启动。' : '会用 drel://app 链接拉起 Drel 里的这个应用。';
       }
     }
+    button.onclick = function () {
+      var url = link();
+      if (!url) return;
+      tap('request', p.action, { url: url });
+      // A non-http scheme from a page hands control to the OS / Drel.
+      window.location.href = url;
+    };
+    select.addEventListener('change', refresh);
+    if (p.action === 'offline') {
+      apps.filter(function (a) { return a.offline; }).forEach(function (a) { Array.prototype.forEach.call(select.options, function (o) { if (o.value === a.id) o.disabled = false; else o.disabled = true; }); });
+    }
+    refresh();
     if (apps.length) root.appendChild(select);
     root.appendChild(el('div', { style: 'height:8px' }));
     root.appendChild(button);

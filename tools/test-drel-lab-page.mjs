@@ -354,7 +354,8 @@ test('the page announces its version and draws the bluetooth shape with one butt
   // Bump with the page: the app shows this version next to the lab.
   // 2.1.0: the bluetooth scan shape. 2.2.0: the context may carry preconditions.
   // 2.3.0: `runtime` is read from the page global; the sensor button says 开始.
-  assert.equal(ready.payload.pageVersion, '2.3.0');
+  // 2.3.1: the host-shaped entries take the route from the selected app.
+  assert.equal(ready.payload.pageVersion, '2.3.1');
   assert.equal(lab.text('.coords'), '—');
   assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
   assert.equal(lab.button().textContent, '扫描附近设备');
@@ -819,4 +820,85 @@ test('the route and app-link entries hand drel://app the chosen app and route', 
   const url = new URL(lab.locationHref());
   assert.equal(url.searchParams.get('app_id'), 'dev.drel.plain');
   assert.equal(url.searchParams.get('route'), '/plain/v1/index.html');
+});
+
+// The route of a `route` / `app-link` link belongs to the selected app. Drel
+// checks it against the app's signed manifest and refuses the link otherwise
+// ("HTML app launch route is invalid or expired"), so a link must never carry
+// another app's route.
+const routeApps = {
+  apps: [
+    {id: 'dev.drel.action-demo', name: 'Action Demo', startURL: 'https://drel.app/test/actions/v1/index.html', route: '/test/actions/v1/index.html'},
+    {id: 'dev.drel.plain', name: 'Plain', startURL: 'https://drel.app/plain/v1/index.html', route: '/plain/v1/index.html'},
+    {id: 'dev.drel.bare', name: 'Bare', startURL: 'https://drel.app/bare/v1/index.html'},
+  ],
+};
+
+/** Picks another app in the card's select, the way a change event does. */
+function pick(lab, id) {
+  const select = lab.node('select');
+  select.value = id;
+  select.dispatch('change');
+}
+
+test('choosing another app gives the link that app and its own route', async (t) => {
+  const lab = createLab();
+  lab.prepareEntry('route', '{"appId":"dev.drel.action-demo","route":"/test/actions/v1/index.html"}', '点通知进入应用', 'host', JSON.stringify(routeApps));
+  pick(lab, 'dev.drel.plain');
+  assert.equal(lab.clickButton(), true);
+  await settle();
+  const url = new URL(lab.locationHref());
+  assert.equal(url.searchParams.get('app_id'), 'dev.drel.plain');
+  assert.equal(url.searchParams.get('route'), '/plain/v1/index.html');
+  // The default app's route, the one written in the parameters, is not
+  // carried over to another app: the manifest check refuses it.
+  assert.equal(url.href.includes(encodeURIComponent('/test/actions/v1/index.html')), false);
+  assert.deepEqual(lab.records(), [{kind: 'request', action: 'route', payload: {url: url.href}}]);
+  t.diagnostic(`route → ${url.href}`);
+});
+
+test('no link carries the route of an app other than the selected one', async () => {
+  for (const action of ['route', 'app-link']) {
+    for (const [selected, route] of [['dev.drel.action-demo', '/test/actions/v1/index.html'], ['dev.drel.plain', '/plain/v1/index.html']]) {
+      const lab = createLab();
+      lab.prepareEntry(action, '{"appId":"dev.drel.action-demo","app_id":"dev.drel.action-demo","route":"/test/actions/v1/index.html"}', '打开应用', 'host', JSON.stringify(routeApps));
+      pick(lab, selected);
+      lab.clickButton();
+      await settle();
+      const url = new URL(lab.locationHref());
+      const where = `${action} → ${selected}`;
+      assert.equal(url.searchParams.get('app_id'), selected, where);
+      assert.equal(url.searchParams.get('route'), route, `${where}: its own declared route`);
+      for (const other of routeApps.apps.filter((app) => app.id !== selected)) {
+        assert.notEqual(url.searchParams.get('route'), other.route, `${where} must not carry ${other.id}'s route`);
+      }
+    }
+  }
+});
+
+test('an app that declares no route leaves the button disabled, with the reason', () => {
+  const lab = createLab();
+  lab.prepareEntry('app-link', '{"app_id":"dev.drel.action-demo","route":"/test/actions/v1/index.html"}', '从外部链接打开应用', 'host', JSON.stringify(routeApps));
+  assert.equal(lab.button().disabled, false, 'the default app declares a route');
+  pick(lab, 'dev.drel.bare');
+  // The parameters name another app, so their route is not this app's to use.
+  assert.equal(lab.button().disabled, true);
+  assert.match(lab.text('.hint'), /该应用没有声明路由/);
+  assert.equal(lab.clickButton(), false);
+  assert.equal(lab.locationHref(), '', 'nothing was handed to Drel');
+  assert.deepEqual(lab.records(), []);
+  pick(lab, 'dev.drel.action-demo');
+  assert.equal(lab.button().disabled, false, 'a routed app brings the button back');
+});
+
+test('the parameters\' route is used only for the app they name, and only when it declares none', async (t) => {
+  const lab = createLab();
+  lab.prepareEntry('app-link', '{"app_id":"dev.drel.bare","route":"/bare/v1/index.html"}', '从外部链接打开应用', 'host', JSON.stringify(routeApps));
+  assert.equal(lab.button().disabled, false);
+  lab.clickButton();
+  await settle();
+  const url = new URL(lab.locationHref());
+  assert.equal(url.searchParams.get('app_id'), 'dev.drel.bare');
+  assert.equal(url.searchParams.get('route'), '/bare/v1/index.html');
+  t.diagnostic(`app-link → ${url.href}`);
 });
