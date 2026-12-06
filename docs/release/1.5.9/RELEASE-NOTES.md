@@ -1,8 +1,9 @@
 # Drel 1.5.9 What's New
 
-Status: release notes for 1.5.9 (build 175), prepared 2026-12-05.
+Status: release notes for 1.5.9 (build 183), prepared 2026-12-06.
 
 1.5.9 lets an authorized web app take a screenshot of itself and hand it back after the user marks it, so a chat can look at what is wrong in the UI.
+The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on every interface and seven example apps.
 
 ## zh-Hans
 
@@ -14,6 +15,13 @@ Drel 1.5.9 更新
 • 图片在本机压缩为 WebP（默认无损），也可以选 JPEG 或 PNG；应用本身不上传任何内容，图片交回给网页由它自己发送
 • 已授权的网页应用仍可从相册选图、拍照和选择视频（与 1.5.8 相同）：相册由系统选择器完成，拍照需要系统相机权限
 • 「SDK 体验室」新增「截图标注」，可以在应用里直接试整条流程
+• 「SDK 体验室」新增蓝牙卡片：点一下读取蓝牙状态并扫描附近的低功耗设备，按信号强度列出；只扫描，不连接、不配对，离开卡片即停止
+• 首次使用蓝牙时系统会询问是否允许（用途：扫描附近的蓝牙低功耗设备）；拒绝后可在「设置 → 隐私与安全性 → 蓝牙」里重新允许
+• 体验室的 23 个接口都补上「使用前须知」：黄色提示框写明每个接口的前置条件（需要真机、需要系统权限、需要点按页面、需要已注册的应用等）；应用详情页、体验页、文档和 Skill 页是同一份文案
+• 体验室新增 7 个示例应用：触感节拍器、找不同、剪贴板中转、图片压缩对比、我在哪、音量条、沉浸阅读；在可拖动的面板里打开，上推可全屏，下滑可关闭
+• 长按应用可选「从首页移除」：只对已加到首页的应用显示，需要确认；之后仍可从应用中心重新添加
+• 修复：体验室里数字参数被当作文本发出、添加到主屏幕没有反应、全屏没有效果、定位与剪贴板卡片没有按钮、「版本与支持」停留在目录里的固定结论而没有反映宿主的实时回答；「打开应用」类卡片换一个应用后总是被拒（现在用所选应用自己声明的路由）
+• 修复：触感（haptic）与振动（vibrate）现在按页面传入的参数执行，之前每次都是中等力度和一次默认振动
 • 修复：体验室偶尔停在「准备中…」需要重新进入的问题
 ```
 
@@ -27,5 +35,12 @@ Drel 1.5.9
 • Images are compressed on device to WebP (lossless by default), or JPEG / PNG; Drel uploads nothing — the page gets the image and sends it through its own channel
 • Authorized web apps can still pick photos from the library, take a photo with the camera and choose a video (as in 1.5.8): the library uses the system picker, the camera asks for the iOS camera permission
 • The SDK Lab gains a 截图标注 entry so the whole flow can be tried in the app
+• The SDK Lab gains a Bluetooth card: one tap reads the Bluetooth state and scans for nearby Bluetooth low-energy devices, listed by signal strength. It only scans — it never connects to or pairs with a device — and the scan stops when the card is left
+• The first use of Bluetooth asks for the iOS Bluetooth permission (purpose: scan nearby Bluetooth low-energy devices); a denial can be changed in Settings → Privacy & Security → Bluetooth
+• Every one of the SDK Lab's 23 interfaces states its preconditions in a yellow notice (a real device, an iOS permission, a tap in the page, a registered app, and so on); the app's detail page, the lab page, the docs and the skill page carry the same words
+• Seven example apps join the SDK Lab: 触感节拍器, 找不同, 剪贴板中转, 图片压缩对比, 我在哪, 音量条 and 沉浸阅读. They open in a draggable panel that goes full screen when pushed up and closes when dragged down
+• Long-press an app to remove it from the home grid (only for apps on the grid, with a confirmation); it can be added back from the app center
+• Fixed: in the SDK Lab, numeric parameters were sent as text, add-to-home-screen did nothing, fullscreen had no visible effect, the location and clipboard cards had no button, and "version and support" kept the catalogue's verdict instead of the host's live answer. In the lab's open-an-app cards, opening after choosing another app was refused every time (the selected app's own declared route is used now)
+• Fixed: haptic and vibrate now run with the parameters the page asks for; every call used to be a medium impact and a single default pulse
 • Fixed: the SDK Lab could stay on "准备中…" until it was reopened
 ```

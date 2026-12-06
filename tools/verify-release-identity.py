@@ -14,7 +14,8 @@ asserts that:
 4. the release notes do not claim a feature the build does not contain
    (checked against the declared action allowlist);
 5. a capability the shipped configuration allows is declared rather than
-   hidden, including actions that are added behind `#if` flags;
+   hidden, including actions that are added behind `#if` flags or by the
+   bluetooth helper the AppDelegate calls;
 6. the working tree is clean enough to attribute the build to a commit.
 
 The capability surface comes from the configuration the build is archived
@@ -30,6 +31,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import re
 import subprocess
 import sys
@@ -48,6 +50,11 @@ ALLOWLIST_SOURCES = (
     APP_DELEGATE_RELATIVE,
     "SuperApp/Sources/Views/ScreenshotAnnotation/ScreenshotAnnotationPresenter.swift",
 )
+# `bluetooth` is the one action no `insert` line next to the list adds: the
+# managed-actions branch calls `DrelBluetoothAction.allowlistIfEnabled()` and
+# the insert sits inside that helper, behind `DREL_183_BLUETOOTH`. It counts
+# for a build only when that call really runs: see `helper_allowlist_actions`.
+BLUETOOTH_ACTION_RELATIVE = "SuperApp/Sources/Configuration/DrelBluetoothAction.swift"
 
 # Configurations that actually reach a store or a TestFlight group.
 STORE_CONFIGS = ("Release", "Drel14Release", "Drel15Release", "Drel152Release", "Drel153Release")
@@ -116,6 +123,7 @@ CLAIM_ACTIONS = {
     "camera scanning": {"pickImage"},
     "photo library": {"pickImage", "pickVideo"},
     "microphone": {"audioLevel"},
+    "bluetooth": {"bluetooth"},
 }
 
 # Actions that read user media at the user's request through a system
@@ -278,17 +286,17 @@ CONDITIONAL_ACTION_RE = re.compile(
 DIRECTIVE_RE = re.compile(r"#(if|elseif|else|endif)\b(.*)")
 
 
-def conditional_allowlist_actions(text: str, enabled: set[str]) -> set[str]:
-    """Return the actions added to the allowlist by lines compiled in for ``enabled``.
+def compiled_lines(text: str, enabled: set[str]) -> collections.abc.Iterator[tuple[int, str]]:
+    """Yield ``(line number, code)`` for the lines that compile for ``enabled``.
 
-    Walks the ``#if`` / ``#elseif`` / ``#else`` / ``#endif`` directives and
-    keeps only the ``insert("…")`` / ``formUnion([…])`` lines that the
-    shipped configuration's compilation conditions actually compile.
+    Walks the ``#if`` / ``#elseif`` / ``#else`` / ``#endif`` directives the
+    way the compiler does for the flat flag expressions
+    ``evaluate_condition`` understands. A comment is dropped first, so a
+    directive inside one is not a directive.
     """
-    actions: set[str] = set()
     # Each level is (a branch was already taken, this branch is active).
     stack: list[tuple[bool, bool]] = []
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), start=1):
         code = line.split("//", 1)[0]
         directive = DIRECTIVE_RE.search(code)
         if directive:
@@ -306,12 +314,24 @@ def conditional_allowlist_actions(text: str, enabled: set[str]) -> set[str]:
             elif kind == "endif" and stack:
                 stack.pop()
             continue
-        if stack and all(active for _, active in stack):
-            for match in CONDITIONAL_ACTION_RE.finditer(code):
-                if match.group("one"):
-                    actions.add(match.group("one"))
-                for action in re.findall(r'"([A-Za-z][A-Za-z0-9]*)"', match.group("many") or ""):
-                    actions.add(action)
+        if all(active for _, active in stack):
+            yield number, code
+
+
+def conditional_allowlist_actions(text: str, enabled: set[str]) -> set[str]:
+    """Return the actions added to the allowlist by lines compiled in for ``enabled``.
+
+    Walks the ``#if`` / ``#elseif`` / ``#else`` / ``#endif`` directives and
+    keeps only the ``insert("…")`` / ``formUnion([…])`` lines that the
+    shipped configuration's compilation conditions actually compile.
+    """
+    actions: set[str] = set()
+    for _, code in compiled_lines(text, enabled):
+        for match in CONDITIONAL_ACTION_RE.finditer(code):
+            if match.group("one"):
+                actions.add(match.group("one"))
+            for action in re.findall(r'"([A-Za-z][A-Za-z0-9]*)"', match.group("many") or ""):
+                actions.add(action)
     return actions
 
 
@@ -340,23 +360,90 @@ def released_tree_sources(marketing: str | None, build: str | None) -> dict[str,
             allowlist.append(content)
     if allowlist:
         sources["allowlist"] = allowlist
+    # A tag that predates the helper has none. The caller then judges that
+    # build without it instead of borrowing the working tree's copy.
+    helper = run_git(["show", f"{tag}:{BLUETOOTH_ACTION_RELATIVE}"])
+    if helper:
+        sources["helper"] = helper
     return sources
 
 
-def store_allowlist(conditions: set[str], texts: list[str] | None = None) -> tuple[set[str], str]:
+HELPER_CALL_RE = re.compile(r"\bDrelBluetoothAction\.allowlistIfEnabled\(\)")
+ALLOWLIST_ASSIGNMENT_RE = re.compile(r"nativeActionAllowlist\s*=\s*\[")
+
+
+def helper_allowlist_actions(
+    helper_text: str, app_delegate_text: str, enabled: set[str]
+) -> tuple[set[str], str]:
+    """Return what ``DrelBluetoothAction.allowlistIfEnabled()`` adds, and why it adds nothing.
+
+    The helper's ``insert("bluetooth")`` sits behind its own flag, so it
+    compiles only for configurations that define it. It runs only where the
+    AppDelegate calls it, and it survives only when that call comes after
+    the branch has assigned the allowlist: an insert before the assignment
+    is overwritten (1.5.9 build 174 shipped exactly that). All three have to
+    hold before the action is part of the build's capability surface.
+
+    The second value is ``""`` when the actions count or the flag is off.
+    Otherwise it names the condition that failed: a flag that is on while
+    the build does not offer the action is a defect of its own, not only a
+    problem for the release copy.
+    """
+    added = conditional_allowlist_actions(helper_text, enabled)
+    if not added:
+        return set(), ""
+    names = ", ".join(sorted(added))
+    verb = "compiles" if len(added) == 1 else "compile"
+    lead = f"{names} {verb} into DrelBluetoothAction for this configuration"
+    assignment_line = None
+    call_line = None
+    for number, code in compiled_lines(app_delegate_text, enabled):
+        if assignment_line is None and ALLOWLIST_ASSIGNMENT_RE.search(code):
+            assignment_line = number
+        if call_line is None and HELPER_CALL_RE.search(code):
+            call_line = number
+    if assignment_line is None:
+        return set(), (
+            f"{lead}, but the AppDelegate branch that ships never assigns the "
+            f"allowlist, so the Store build does not offer {names}"
+        )
+    if call_line is None:
+        return set(), (
+            f"{lead}, but the AppDelegate branch that ships never calls "
+            f"allowlistIfEnabled(), so the Store build does not offer {names}"
+        )
+    if call_line < assignment_line:
+        return set(), (
+            f"{lead}, but allowlistIfEnabled() is called at "
+            f"AppDelegate.swift:{call_line}, before the allowlist assignment at line "
+            f"{assignment_line}, so the insert is overwritten and the Store build "
+            f"does not offer {names}"
+        )
+    return added, ""
+
+
+def store_allowlist(
+    conditions: set[str], texts: list[str] | None = None, helper_text: str | None = None
+) -> tuple[set[str], str, str]:
     """Read the Drel 1.5 native action allowlist from the AppDelegate.
 
     The Store build's real capability surface is the
     `DREL_V2_MANAGED_ACTIONS_ONLY` branch of `AppDelegate.swift`: the
     literal array plus the actions that `insert` / `formUnion` add behind
-    `#if` flags the shipped configuration enables. The release copy has to
+    `#if` flags the shipped configuration enables, plus what the bluetooth
+    helper adds when that branch really runs it. The release copy has to
     describe exactly this set: claiming more is a false claim, and claiming
     less hides a capability from review.
 
     `text` is the file content to read; it defaults to the working tree and
-    may be the content at a release tag.
+    may be the content at a release tag. `helper_text` is
+    `DrelBluetoothAction.swift` as the judged tree has it: `None` reads the
+    working tree, `""` means the tree has no such file (a release tag that
+    predates it).
 
-    Returns the action set and a human-readable source description.
+    Returns the action set, a human-readable source description, and the
+    reason the bluetooth helper adds nothing although its flag is on (`""`
+    when there is nothing to report).
     """
     if texts is None:
         texts = [
@@ -364,8 +451,11 @@ def store_allowlist(conditions: set[str], texts: list[str] | None = None) -> tup
             for path in (ROOT / p for p in ALLOWLIST_SOURCES)
             if path.is_file()
         ]
+    if helper_text is None:
+        helper_path = ROOT / BLUETOOTH_ACTION_RELATIVE
+        helper_text = helper_path.read_text(encoding="utf-8") if helper_path.is_file() else ""
     if not texts:
-        return set(STORE_ACTION_ALLOWLIST), "fallback (AppDelegate.swift missing)"
+        return set(STORE_ACTION_ALLOWLIST), "fallback (AppDelegate.swift missing)", ""
     match = re.search(
         r"#elseif DREL_V2_MANAGED_ACTIONS_ONLY.*?"
         r"nativeActionAllowlist\s*=\s*\[(.*?)\]",
@@ -373,13 +463,18 @@ def store_allowlist(conditions: set[str], texts: list[str] | None = None) -> tup
         re.S,
     )
     if not match:
-        return set(STORE_ACTION_ALLOWLIST), "fallback (allowlist not found)"
+        return set(STORE_ACTION_ALLOWLIST), "fallback (allowlist not found)", ""
     actions = set(re.findall(r'"([A-Za-z][A-Za-z0-9]*)"', match.group(1)))
     if not actions:
-        return set(STORE_ACTION_ALLOWLIST), "fallback (allowlist empty)"
+        return set(STORE_ACTION_ALLOWLIST), "fallback (allowlist empty)", ""
     for text in texts:
         actions |= conditional_allowlist_actions(text, conditions)
-    return actions, ", ".join(ALLOWLIST_SOURCES)
+    source = ", ".join(ALLOWLIST_SOURCES)
+    helper_actions, helper_problem = helper_allowlist_actions(helper_text, texts[0], conditions)
+    if helper_actions:
+        actions |= helper_actions
+        source += f", {BLUETOOTH_ACTION_RELATIVE}"
+    return actions, source, helper_problem
 
 
 def mentioned_actions(text: str, allowlist: set[str]) -> set[str]:
@@ -511,9 +606,10 @@ def main() -> int:
             f"in project.yml; pass --config to name the archived configuration."
         )
     released_allowlist = released.get("allowlist")
-    allowlist, allowlist_source = store_allowlist(
+    allowlist, allowlist_source, helper_problem = store_allowlist(
         shipped_conditions,
         released_allowlist if released_allowlist is not None else None,
+        released.get("helper", "") if released else None,
     )
 
     print("Store-facing configurations:")
@@ -534,6 +630,10 @@ def main() -> int:
         print(f"Judged against tag v{args.marketing}+{args.build} for project.yml and AppDelegate.swift")
     print(f"\nShipped configuration: {shipped_config} [{flags}]")
     print(f"Store action allowlist ({allowlist_source}): {', '.join(sorted(allowlist))}")
+    # The helper's flag is on for this configuration, so the release is meant
+    # to ship the action; a call that is missing or too early means it does not.
+    if helper_problem:
+        failures.append(f"[allowlist] {helper_problem}.")
 
     # A build number must be unique across configurations.
     build_numbers = {
