@@ -77,6 +77,19 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- A lab example opened in the new panel answered「这个页面要在 Drel 里打开才能
+  读取陀螺仪」— while running inside Drel (build 181, found on a device
+  running build 180). `window.BarkBridge` is not injected by the bridge
+  object; the pooled configuration carries it as a document-start script and
+  the lab's own page only worked because it defines the object inline. The
+  example pages do not. The panel's web view now carries the framework's
+  script (WebBridgeKit 1.5.4). — Scope: `App` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-181.md](docs/release/1.5.9/verification-181.md)
+- Four lab icons were the nearest available because the framework did not
+  ship the intended ones; WebBridgeKit 1.5.5 adds `map-pin`, `vibrate`,
+  `hand` and `external-link` and the lab uses them (build 181). — Scope:
+  `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-181.md](docs/release/1.5.9/verification-181.md)
 - `pickImage` and `pickVideo` still closed Drel in build 178 (build 179).
   Allowing the consent panel made the host ask iOS for the photo-library
   capability, and the Store build carries no photo-library usage string on
