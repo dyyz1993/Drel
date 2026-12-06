@@ -117,7 +117,7 @@ struct SDKLabInterface: Identifiable, Equatable {
             object[parameter.name] = Self.typedValue(parameter.defaultValue ?? parameter.options?.first ?? "", type: parameter.type)
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
-        return String(decoding: data, as: UTF8.self)
+        return SDKLabJSONNumberFormat.shortestRoundTrip(String(decoding: data, as: UTF8.self))
     }
 
     /// Schema-declared values keep their JSON type: a boolean leaves as `true`
@@ -323,7 +323,7 @@ enum SDKLabCatalog {
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
                       support: .available, parameters: [
                           parameter("reason", .string, required: true, default: "以后更快打开这个应用", description: "展示给用户的理由")
-                      ], returns: "宿主展示添加流程及结果",
+                      ], returns: "应用加入 Drel 应用页；data：action · appId · name · version · result（added / alreadyPresent）",
                       usage: call("addToHomeScreen", "{ reason: '以后更快打开这个应用' }"), demo: "addToHomeScreen")),
         ] + mediaInterfaces + [
             interface(.init(id: "open-web-preview", kind: .javascript, category: .media, name: "网页预览", symbol: "DrelWebPreview.open()",
@@ -507,7 +507,11 @@ enum SDKLabCatalog {
             .init(name: "text", type: "string", required: false, defaultValue: nil, description: "读取时返回剪贴板内容", options: nil)
         ],
         "addToHomeScreen": [
-            .init(name: "status", type: "string", required: true, defaultValue: nil, description: "添加流程状态", options: ["added", "cancelled", "failed"])
+            .init(name: "action", type: "string", required: true, defaultValue: nil, description: "固定为 addToHomeScreen", options: ["addToHomeScreen"]),
+            .init(name: "appId", type: "string", required: true, defaultValue: nil, description: "被添加的应用标识", options: nil),
+            .init(name: "name", type: "string", required: true, defaultValue: nil, description: "被添加的应用名称", options: nil),
+            .init(name: "version", type: "string", required: true, defaultValue: nil, description: "应用的离线包版本", options: nil),
+            .init(name: "result", type: "string", required: true, defaultValue: nil, description: "added 新加入应用页；alreadyPresent 已在应用页", options: ["added", "alreadyPresent"])
         ],
         "open-web-preview": [
             .init(name: "status", type: "string", required: true, defaultValue: nil, description: "打开结果", options: ["opened", "busy", "indeterminate", "unavailable", "blocked", "gestureRequired"])
@@ -596,6 +600,10 @@ enum SDKLabParameterType {
     case integer
     case number
     case enumeration([String])
+    /// A number with a fixed set of allowed values (`maxDimension`). The
+    /// form offers it as a menu like an enumeration, but it leaves as a JSON
+    /// number, which is what the contract declares and the handler validates.
+    case integerEnumeration([Int])
 
     var rawValue: String {
         switch self {
@@ -603,13 +611,17 @@ enum SDKLabParameterType {
         case .boolean: return "boolean"
         case .integer: return "integer"
         case .number: return "number"
+        case .integerEnumeration: return "integer"
         case .enumeration: return "enum"
         }
     }
 
     var options: [String]? {
-        if case .enumeration(let values) = self { return values }
-        return nil
+        switch self {
+        case .enumeration(let values): return values
+        case .integerEnumeration(let values): return values.map(String.init)
+        default: return nil
+        }
     }
 }
 

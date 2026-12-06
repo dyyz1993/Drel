@@ -225,6 +225,13 @@
           "summary": "Affects the Drel web container only"
         },
         {
+          "kind": "other",
+          "value": null,
+          "title": "体验室里的演示路径",
+          "detail": "体验室隐藏的是自己的导航栏和状态栏，并一直保留「退出全屏」；真实网页应用里的行为以示例应用为准。",
+          "summary": "Demo path inside the SDK Lab"
+        },
+        {
           "kind": "userGesture",
           "value": null,
           "title": "需要用户点击",
@@ -270,8 +277,15 @@
           "kind": "registeredApp",
           "value": null,
           "title": "当前网页须属于已注册应用",
-          "detail": "只能把当前网页所属、已在本机注册的应用加到 Drel 应用页；体验室页面不属于任何应用，调用会返回「当前应用未注册」。",
+          "detail": "只能把当前网页所属、已在本机注册的应用加到 Drel 应用页。",
           "summary": "Registered app on the device"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "体验室里的演示路径",
+          "detail": "体验室页面不属于任何应用：这里选一个已注册应用，以它的身份走宿主的添加流程；真实网页应用里的行为以示例应用为准。",
+          "summary": "Demo path inside the SDK Lab"
         },
         {
           "kind": "userGesture",

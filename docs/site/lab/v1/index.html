@@ -63,8 +63,10 @@
   // Page/host contract version. The app loads /lab/v1/ and speaks protocol 1;
   // a change to the message shapes below ships as /lab/v2/.
   // 2.1.0: the bluetooth scan shape. 2.2.0: `prepare`'s context may carry
-  // `preconditions` (see renderPreconditions).
-  var PAGE_VERSION = '2.2.0';
+  // `preconditions` (see renderPreconditions). 2.3.0: `runtime` is read from
+  // the page global instead of asked of the bridge; the sensor button says
+  // 开始 until the stream runs.
+  var PAGE_VERSION = '2.3.0';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -179,7 +181,9 @@
   var shapes = {};
 
   shapes.action = function (p) {
-    root.appendChild(el('button', { id: 'call', type: 'button', 'class': 'primary', text: p.label, onclick: function () { run(p.action, p.params); } }));
+    // `runtime` is a page global, not a bridge action: its button reads the
+    // object instead of calling the host.
+    root.appendChild(el('button', { id: 'call', type: 'button', 'class': 'primary', text: p.label, onclick: p.read || function () { run(p.action, p.params); } }));
     root.appendChild(el('div', { 'class': 'status' }));
   };
 
@@ -304,7 +308,8 @@
       el('span', { children: [el('i', { style: 'background:#3b82f6' }), 'z'] })
     ] });
     var values = el('div', { 'class': 'coords', text: '0.00 · 0.00 · 0.00' });
-    var toggle = el('button', { id: 'call', type: 'button', 'class': 'primary', text: '停止' });
+    // The stream cannot start without a gesture, so the first tap starts it.
+    var toggle = el('button', { id: 'call', type: 'button', 'class': 'primary', text: '开始' });
     var stream = (p.params && p.params.action || 'startGyroscope').indexOf('Accelerometer') >= 0 ? 'bark_onAccelerometerChange' : 'bark_onGyroscopeChange';
     var series = { x: [], y: [], z: [] };
     var running = false;
@@ -339,13 +344,16 @@
       if (running) return stop();
       running = true; toggle.textContent = '停止';
       ['x', 'y', 'z'].forEach(function (axis) { series[axis] = []; });
-      run(p.action, p.params);
+      // A start the host rejects (no gyroscope in the simulator) leaves
+      // nothing running, so the button goes back to 开始.
+      run(p.action, p.params).then(function (result) {
+        if (!result && running) { running = false; toggle.textContent = '开始'; }
+      });
     });
     window.addEventListener('pagehide', stop);
     window.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
-    // A stream is what this shape is for: it starts on its own, and the
-    // button stops it. The call still goes through the gesture gate, so the
-    // first start waits for the user when the host requires a gesture.
+    // A stream is what this shape is for: the first tap starts it, the next
+    // one stops it. Leaving the page stops it as well.
     root.appendChild(canvas);
     root.appendChild(values);
     root.appendChild(facts);
@@ -639,7 +647,10 @@
     function target() { return apps.find(function (a) { return a.id === select.value; }); }
     function link() {
       var app = target();
-      if (p.action === 'offline') return app && app.offline ? 'drel://app?app_id=' + encodeURIComponent(app.id) + '&route=' + encodeURIComponent(app.startURL) : '';
+      // No route for the offline entry: the app opens on its own declared
+      // start route, which is what its offline package provides. Passing the
+      // start URL as the route made Drel refuse every time.
+      if (p.action === 'offline') return app && app.offline ? 'drel://app?app_id=' + encodeURIComponent(app.id) : '';
       return 'drel://app?app_id=' + encodeURIComponent(app.id) + (p.action === 'route' || p.action === 'app-link' ? '&route=' + encodeURIComponent(p.params.route || app.route || '') : '');
     }
     if (!apps.length) {
@@ -731,7 +742,7 @@
       if (notice) root.appendChild(notice);
     }
     var shape = Object.assign({}, pending, { params: params });
-    if (pending.kind === 'read') { shapes.action(Object.assign(shape, { label: '读取 运行环境' })); return; }
+    if (pending.kind === 'read') { shapes.action(Object.assign(shape, { label: '读取 运行环境', read: readRuntime })); return; }
     (shapes[pending.layout] || shapes.action)(shape);
   }
 

@@ -6,6 +6,16 @@ import UIKit
 /// navigation stack, so the host navigation bar stays hidden while it is on
 /// screen; otherwise both bars show the same title.
 final class SDKLabHostController: UIHostingController<SDKLabView> {
+    /// A panel over the lab (an example, a share sheet, a host alert) ends
+    /// the fullscreen of the page underneath before it shows, so the lab's
+    /// own navigation is back when the panel closes.
+    override func present(
+        _ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil
+    ) {
+        NotificationCenter.default.post(name: SDKLabViewModel.panelWillPresent, object: self)
+        super.present(viewControllerToPresent, animated: flag, completion: completion)
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)

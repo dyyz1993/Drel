@@ -102,6 +102,11 @@ class FakeNode {
     return this.attributes[name];
   }
 
+  /** A `<select>` lists its `<option>` children here. */
+  get options() {
+    return this.children.filter((child) => child.tagName === 'OPTION');
+  }
+
   appendChild(child) {
     if (child.parentNode) child.parentNode.children.splice(child.parentNode.children.indexOf(child), 1);
     child.parentNode = this;
@@ -149,6 +154,8 @@ class FakeNode {
 
   click() {
     if (this.disabled) return false;
+    // `button.onclick = …` is a handler too, not only addEventListener.
+    if (typeof this.onclick === 'function') this.onclick({preventDefault() {}});
     this.dispatch('click');
     return true;
   }
@@ -212,6 +219,8 @@ function createLab(answer = async () => ({success: true, data: {}})) {
     },
   };
   sandbox.window = sandbox;
+  // The host shapes navigate with `window.location.href = 'drel://…'`.
+  sandbox.location = {href: ''};
   sandbox.addEventListener = windowTarget.addEventListener.bind(windowTarget);
   sandbox.removeEventListener = windowTarget.removeEventListener.bind(windowTarget);
   sandbox.dispatchEvent = (event) => windowTarget.dispatch(event.type, event);
@@ -272,6 +281,10 @@ function createLab(answer = async () => ({success: true, data: {}})) {
     prepareVibrate() {
       sandbox.drelLab.prepare('vibrate', '{"duration":100}', '振动', 'action', '{}');
     },
+    /** What `window.DrelRuntime` says: the host installs it before the page runs. */
+    setRuntime(value) {
+      sandbox.DrelRuntime = value;
+    },
     prepareEntry(action, params, label, layout, contextJSON = '{}') {
       sandbox.drelLab.prepare(action, params, label, layout, contextJSON);
     },
@@ -296,6 +309,10 @@ function createLab(answer = async () => ({success: true, data: {}})) {
     },
     emit(event, detail) {
       sandbox.BarkBridge.receiveEvent(event, detail);
+    },
+    /** Where the page last navigated the web view. */
+    locationHref() {
+      return sandbox.location.href;
     },
     /** A window event that is not a bridge event (pagehide, visibilitychange). */
     windowEvent(type) {
@@ -336,7 +353,8 @@ test('the page announces its version and draws the bluetooth shape with one butt
   assert.equal(ready.payload.protocol, 1);
   // Bump with the page: the app shows this version next to the lab.
   // 2.1.0: the bluetooth scan shape. 2.2.0: the context may carry preconditions.
-  assert.equal(ready.payload.pageVersion, '2.2.0');
+  // 2.3.0: `runtime` is read from the page global; the sensor button says 开始.
+  assert.equal(ready.payload.pageVersion, '2.3.0');
   assert.equal(lab.text('.coords'), '—');
   assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
   assert.equal(lab.button().textContent, '扫描附近设备');
@@ -720,4 +738,85 @@ test('every published interface renders as many rows as it declares', () => {
     assert.equal(noticeRows(root).length, entry.preconditions.length, entry.id);
     assert.equal(root.querySelectorAll('.preconditions').length, entry.preconditions.length ? 1 : 0, entry.id);
   }
+
+});
+
+test('runtime is read from the page global and never asked of the bridge', async () => {
+  const runtime = {appVersion: '1.5.9', buildNumber: '183', bridgeVersion: '1.0', isOfflinePackage: false};
+  const lab = createLab(() => {
+    throw new Error('runtime is a page global, not a bridge action');
+  });
+  lab.setRuntime(runtime);
+  lab.prepareEntry('runtime', '{}', '运行环境', 'action');
+  assert.deepEqual(lab.buttonTexts(), ['读取 运行环境']);
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.calls, [], 'no callNative for runtime');
+  assert.deepEqual(lab.records(), [
+    {kind: 'request', action: 'runtime', payload: {}},
+    {kind: 'response', action: 'runtime', payload: runtime},
+  ]);
+});
+
+const gyroAnswers = (message) => ({success: true, data: {status: message.params.action.startsWith('start') ? 'started' : 'stopped'}});
+const openGyro = (lab) => lab.prepareEntry('sensors', '{"action":"startGyroscope","interval":0.1}', '陀螺仪与加速度计', 'sensor');
+
+test('the sensor stream starts on the first tap and the button says so', async () => {
+  const lab = createLab(gyroAnswers);
+  openGyro(lab);
+  assert.equal(lab.button().textContent, '开始', 'nothing is running yet');
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.actions(), ['sensors:startGyroscope']);
+  assert.equal(lab.button().textContent, '停止');
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.actions(), ['sensors:startGyroscope', 'sensors:stopGyroscope']);
+  assert.equal(lab.button().textContent, '开始');
+});
+
+test('a start the host refuses leaves the sensor button ready to start again', async () => {
+  const lab = createLab(() => ({success: false, code: 500, error: 'Gyroscope not available'}));
+  openGyro(lab);
+  lab.clickButton();
+  await settle();
+  assert.equal(lab.text('.status'), '失败：Gyroscope not available');
+  assert.equal(lab.button().textContent, '开始', 'nothing is running');
+  lab.clickButton();
+  await settle();
+  assert.deepEqual(lab.actions(), ['sensors:startGyroscope', 'sensors:startGyroscope'], 'the second tap starts again; it does not stop nothing');
+});
+
+const hostApps = {
+  apps: [
+    {id: 'dev.drel.offline-demo', name: 'Drel Offline Demo', startURL: 'https://drel.app/offline-demo/v1/index.html', route: '/offline-demo/v1/index.html',
+      offline: {version: '3', resourceManifestURL: 'https://drel.app/offline-demo/package.json', resourceManifestSHA256: 'a'.repeat(64)}},
+    {id: 'dev.drel.plain', name: 'Plain', startURL: 'https://drel.app/plain/v1/index.html', route: '/plain/v1/index.html'},
+  ],
+};
+
+test('the offline entry opens the app on its own declared route, not on its start URL', async (t) => {
+  const lab = createLab();
+  lab.prepareEntry('offline', '{}', '离线包启动', 'host', JSON.stringify(hostApps));
+  assert.deepEqual(lab.buttonTexts(), ['离线打开所选应用']);
+  lab.clickButton();
+  await settle();
+  const url = new URL(lab.locationHref());
+  assert.equal(`${url.protocol}//${url.host}`, 'drel://app');
+  assert.equal(url.searchParams.get('app_id'), 'dev.drel.offline-demo');
+  // The start URL is not a declared route: Drel refused it every time, so the
+  // offline entry could never open anything.
+  assert.equal(url.searchParams.get('route'), null);
+  assert.deepEqual(lab.records(), [{kind: 'request', action: 'offline', payload: {url: url.href}}]);
+  t.diagnostic(`offline → ${url.href}`);
+});
+
+test('the route and app-link entries hand drel://app the chosen app and route', async () => {
+  const lab = createLab();
+  lab.prepareEntry('app-link', '{"app_id":"dev.drel.plain"}', '从外部链接打开应用', 'host', JSON.stringify(hostApps));
+  lab.clickButton();
+  await settle();
+  const url = new URL(lab.locationHref());
+  assert.equal(url.searchParams.get('app_id'), 'dev.drel.plain');
+  assert.equal(url.searchParams.get('route'), '/plain/v1/index.html');
 });
