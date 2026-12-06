@@ -3,7 +3,9 @@
 Build 183 = build 182 with the SDK Lab finished as the place where every
 interface can be tried: `bluetooth` is open, every interface states its
 preconditions, seven interfaces that had no example app have one, and a UI
-test walks all 23. WebBridgeKit 1.5.8 (`53d52c6`).
+test walks all 23 — and with what a post-deploy pass on the simulator found
+wrong with that (#104, #105). WebBridgeKit 1.5.9 (`5170e09`): 1.5.8's
+`haptic` / `vibrate` fix and 1.5.9's `captureScreenshot` fix.
 
 **No device was used for this build** — the phone was disconnected — so
 every Verified level in the changelog is `simulator`. The numbers in the
@@ -225,8 +227,9 @@ change sections are what the PR that made each change ran and reported
   `WebBlobURLSchemeHandler` for `wbk-blob` (the panel builds its own
   configuration, so a picture from `pickImage` / `captureScreenshot` could
   not be shown), and the panel answers its own page's
-  `webBridgeKitFullscreenChanged` (header and status bar away, one edge
-  control to bring them back, the detent remembered).
+  `webBridgeKitFullscreenChanged` (header away, one edge control to bring
+  it back, the detent remembered). The status bar was meant to go with the
+  header; it did not — see the #105 section below.
 - Gate: `node --test tools/test-drel-lab-examples.mjs` (new, CI
   `repo-conventions`) 62 tests — registry ↔ disk ↔ catalogue in both
   directions, each page's baseline and its notice line by line against
@@ -236,11 +239,176 @@ change sections are what the PR that made each change ran and reported
   9 / 3 / 8 failures. `DrelTests/SDKLabExampleAppsTests` 7/7 and
   `DrelTests/DrelHostPageFullscreenTests` 10/10; on the rebased tree the
   four suites together 40/40.
-- **Not verified**: the layout and dark mode of the seven pages, the
-  panel's fullscreen switch, a real picture drawn from `wbk-blob`, and the
-  haptic styles feeling different — none of that was looked at on a
-  simulator or a device; `SDKLabNavigationTests` was not re-run after the
-  rebase.
+- What a post-deploy pass looked at afterwards (iOS 18.3 simulator, Debug
+  build of `fc5a288`, site `9e021f05`), and found: the panel's picture from
+  `wbk-blob` works — 图片压缩对比 → 从相册选一张 shows the picture and
+  「原图 2.7 MB → 压缩后 1.2 MB，体积是原来的 43%」— but the lab's own web view
+  showed a grey box, 找不同 never showed its picture, the fullscreen panel
+  kept the status bar, and the sheet would not close on a drag. Those are
+  the #104 and #105 sections below. Screenshots are under
+  `Drel-examples-1/build/reports/post-deploy/` on the machine that ran the
+  check (not in the repository).
+- **Not verified**: a per-page light and dark review of all nine example
+  pages is not on record (the pass captured light and dark for the cases it
+  reports); the haptic styles feeling different needs a device;
+  `SDKLabNavigationTests` was not re-run after #100's rebase.
+
+## The lab's own web view shows `wbk-blob` pictures; 找不同 reads the real answer — Scope `App`
+
+- Drel #104 `8d5489a`. Found on an iOS 18.3 simulator in the post-deploy
+  check of #100.
+- `SDKLabBridgeHost` builds its own `WKWebViewConfiguration` and never
+  registered the `wbk-blob` scheme handler, so the `captureScreenshot` and
+  `pickImage` cards drew a grey box where the picture belonged, while the
+  dimensions and byte counts in the answer were right. It registers
+  `WebBlobURLSchemeHandler` now — the same handler type the example panel
+  has had since #100, no second implementation.
+- `WebCaptureHandler` answers a capture with the picture's fields at the
+  top level (`url`, `width`, `height`, `size`, `format`, `lossless`,
+  `expiresAt`): no `success`, no `data` wrapper. Only a refusal is
+  `{ success: false, … }` and a cancel `{ status: "cancelled" }`. The
+  找不同 page read `result.data.url`, so every capture ended on the red
+  「宿主没有返回图片。」. It reads both shapes now (`result.data || result`),
+  and the catalogue's `returns` text for `captureScreenshot` says the
+  fields are at the top level (it said `data:…`).
+- The page's test harness (`tools/test-drel-lab-examples.mjs`) had fed the
+  capture page a wrapped reply, which is how it stayed green over the bug.
+  It feeds the handler's real shape now, keeps the wrapped shape as a
+  second case, and an answer without a picture as a third.
+- In the same page, the「标注：开」toggle wrapped onto two lines in the
+  sticky bar; it keeps its natural width.
+- What the deployed build answered, and what was seen (light appearance):
+
+  | Card | Answer | Preview on the deployed build |
+  |---|---|---|
+  | 截图标注 → 截图并标注 → 发送 | `{"url":"wbk-blob://…","width":2961,"height":1800,"format":"webp","size":136300,"lossless":true,…}` at the top level, status `Drel 已返回` | grey box |
+  | 选择图片 / 拍照 → 选择图片 → pick a photo | `{"files":[{"url":"wbk-blob://…","width":1920,"height":1440,"size":1217021,"bytesOriginal":2808983,…}]}` | grey box |
+  | Example panel → 找不同 → 截图并标注 → 发送 | same top-level answer | red「宿主没有返回图片。」 |
+  | Example panel → 图片压缩对比 → 从相册选一张 | `data.files[…]` | picture shown, `原图 2.7 MB → 压缩后 1.2 MB，体积是原来的 43%` — the panel's handler from #100 works |
+
+  (The `2961×1800` in the first row is the 3× card at nine times its
+  pixels — see WebBridgeKit 1.5.9 below.)
+- Gate: `DrelTests/SDKLabBridgeHostBlobTests` loads a staged picture into
+  the lab's real web view under the lab's own navigation policy (the test
+  page carries the lab page's address as its base URL), with a second image
+  on an unknown token as the control. iOS 18.3 simulator: passes with the
+  registration. Known-bad — the same test with the registration line
+  removed: exit 65, `XCTAssertGreaterThan failed: ("0") is not greater than
+  ("0") - the staged picture decoded with a real width`; source restored.
+  `node --test tools/test-drel-lab-examples.mjs` 64/64 with the fixed page;
+  the page as it was on `main` against the real reply shape → exit 1 (two
+  capture cases red).
+- `tools/ci-lint.sh` on the PR's branch: 17 passed / 1 failed,
+  `No crash logs in simulator` — crash logs written by another run inside
+  the shared CI simulator, not this branch.
+- **Not verified**: 183 is the first build that carries the fix, so the lab
+  previews and 找不同's returned picture have not been looked at in a
+  released build; no device.
+
+## The example panel: status bar and drag-to-close — Scope `App`
+
+- Drel #105 `20d2cb9`. Three fixes for the example panel
+  (`DrelHostPageViewController`), found in the same post-deploy pass.
+  Simulator iPhone 15 / iOS 18.3, Debug, site `eec2901a` (unchanged by the
+  PR).
+
+### A fullscreen page now really takes the status bar away
+
+- `prefersStatusBarHidden` reads `presentation`. `applyRuntimeFullscreen`
+  asked UIKit about the status bar **before** `settle` gave `presentation`
+  its new value, so UIKit was told "shown" for the old (sheet)
+  presentation and nothing asked again after the panel settled. The panel
+  is `.overFullScreen` with `modalPresentationCapturesStatusBarAppearance`,
+  so that answer stuck. The order came in with #100's fullscreen switch.
+- **Before** (main `8d5489a`, light and dark): the page is fullscreen, the
+  header is gone, the status bar is still there
+  (`dark-test08_immersiveReading]-fullscreen.png` — 01:03, signal, battery).
+- **After**: `settle` asks about the status bar once `presentation` changed,
+  so it covers entering fullscreen, the page leaving fullscreen, and the
+  user dragging a fullscreen panel back to the sheet. On `didBecomeActive`
+  the panel asks again (UIKit does not always re-evaluate on its own after
+  the foreground switch). Closing the panel dismisses it, and the
+  presenting controller owns the status bar again. On the fixed build:
+  header gone, **no status bar** (`after-fix-183/…-fullscreen.png`).
+- **Not done on purpose**: after a drag brings the panel back to the
+  sheet, the page still believes it is fullscreen — the `fullscreen`
+  contract has no host → page event. Tracked separately.
+
+### A sheet can be dragged away to close
+
+- The pages say「下滑可关闭」, but the header drag only moved the panel
+  between the 80% line and full screen; at the 80% line `setPanelTop`
+  clamped it, so nothing closed. It had been that way since the panel
+  (build 180 dragged between two detents and closed by button);
+  #100's pages are what promised the drag.
+- **Before** (main `8d5489a`, dark run, two attempts): `a drag down from
+  the sheet's header (after fullscreen) closed the panel: false` / `a drag
+  down from a fresh sheet's header closed the panel: false` — the finger
+  went from the header to the bottom of the screen and the panel still sat
+  at 80%.
+- **After**: on the sheet, a drag that goes on ≥ 120 pt past the 80% line
+  (or is let go moving down at ≥ 1400 pt/s once it reached that line)
+  closes the panel through `finish()` — the same path as the button:
+  loading stops, streams stop, the bridge is recycled, the dismissal is the
+  one the presenter sees. A short drag springs back to the 80% line. A
+  fling let go **above** the line only means "back to the sheet". A
+  full-screen panel dragged down only comes back to the sheet; it is never
+  closed by a drag. The class comment said "closed by the button or an
+  escape gesture"; it now matches. On the fixed build: a fresh sheet dragged
+  down from its header to the bottom of the screen → the panel is gone and
+  the interface page is back, `closed the panel: true`.
+
+### The example pages keep the top 56 pt clear
+
+- In fullscreen the host's round「显示标题栏」control (44 pt, 8 pt from the
+  safe area's top-left corner) sat on the first character of the page title.
+  All nine example pages now pad the top by 60 px. In `immersive-reading`
+  the fixed status line moved above the floating button and is opaque now
+  (it was see-through, with 13 pt left beside the button).
+  `tools/test-drel-lab-examples.mjs` checks both.
+
+### Evidence
+
+- Unit tests — `DrelTests/DrelHostPagePanelTests` +
+  `DrelTests/DrelHostPageFullscreenTests`: **27 passed, 0 failed**, exit 0
+  (6 new). Bad samples, each a temporary edit restored byte for byte:
+
+  | Mutation | Turns red | Exit |
+  |---|---|---|
+  | status bar asked before `settle` again | `testTheStatusBarIsAskedAboutOnlyOnceThePresentationChanged` | 65 |
+  | close branch removed | `testDraggingASheetOnDownPastItsTopEdgeClosesItLikeTheButton` | 65 |
+  | `dismissDragDistance = 0` | `testAShortDragDownFromTheSheetLeavesItOpenOnTheSheet` | 65 |
+  | "sheet only" guard removed | `testDraggingDownFromAFullscreenPanelOnlyRestoresTheSheet` | 65 |
+
+- The panel on the fixed build (the acceptance UI test, temporary and not
+  committed; light, iPhone 15 simulator, WebBridgeKit 1.5.8 — the pin on
+  `main` at the time — site unchanged):
+
+  | Step | Pre-fix (main `8d5489a`) | Fixed build |
+  |---|---|---|
+  | the page asks for fullscreen | header gone, **status bar still on** | header gone, **no status bar** |
+  | a fresh sheet dragged down from its header to the bottom of the screen | panel still at 80% — `closed the panel: false` | panel gone, the interface page is back — `closed the panel: true` |
+
+  Screenshots under `/Users/xuyingzhou/Project/study-ios/Drel-examples-1/build/reports/post-deploy/`:
+  `dark-*` for the pre-fix run, `after-fix-183/` for the fixed build.
+- **One step of that UI run is not evidence either way**: a fast synthetic
+  fling on the header of a fullscreen panel (header brought back first)
+  did not move the panel on the fixed build, while the same gesture did on
+  the pre-fix build. It looks like the synthetic gesture's sampling while
+  the simulator was shared with a CI run; the PR said it was being re-run
+  with a slow drag and the result would be added as a comment.
+- Pages: `node --test tools/test-drel-lab-examples.mjs` 64/64;
+  `node --test tools/test-drel-lab-page.mjs` 30/30; site build and
+  `verify-drel-site.py` pass. The new page checks fail against the old
+  pages (9 × "does not keep the top 56px", plus "shares the floating
+  button's row / see-through").
+- Gates: `verify-project-generated.sh`, `verify-drel-v2-action-policy.sh`,
+  architecture-lint, design-lint, `git diff --check` pass; swiftlint adds
+  nothing on the changed files.
+- **Not verified**: real device — the drag thresholds (120 pt / 1400 pt/s)
+  were not tuned on a finger. The 60 px top padding is checked by CSS and
+  by the page script; it has not been looked at in the rendered pages in
+  the 80% panel (the site deploy `e95efeb8` that carries it came after).
 
 ## WebBridgeKit 1.5.8 — `haptic` and `vibrate` read their arguments — Scope `Bridge`
 
@@ -257,7 +425,8 @@ change sections are what the PR that made each change ran and reported
   (`Podfile.lock` follows), the lab's bluetooth icon is `bluetooth` (it
   borrowed `wifi`), the vibrate output row states the cap, and the bundled
   test page sends haptic `style` instead of the `type` the handler never
-  read.
+  read. Build 183 then moves the pin on to 1.5.9 (`5170e09`), which
+  contains 1.5.8 — see the next section.
 - Guard: `SDKLabHapticVibrateGateTests` (4 cases) drives the real
   `WebJavaScriptBridge` with the lab page's address —
   `params: { style: 'heavy' }` must answer `data.style == "heavy"`,
@@ -270,6 +439,64 @@ change sections are what the PR that made each change ran and reported
   reverting the fix turns 34 of them red.
 - **Not verified**: the feel and the real pulse timing (the Simulator has
   no Taptic Engine; the tests read the receipt).
+
+## WebBridgeKit 1.5.9 — `captureScreenshot` returns the picture at native pixels — Scope `Bridge`
+
+- Framework #33 `5170e09`, [Release 1.5.9](https://github.com/dyyz1993/WebBridgeKit-Framework/releases/tag/1.5.9).
+  `captureScreenshot` returned nine times the area on a 3× screen.
+  `WKSnapshotConfiguration.snapshotWidth` is in points and WebKit renders
+  the snapshot at the view's backing scale, but `snapshotPixelSize` handed
+  it the view's bounds already multiplied by `UIScreen.main.scale` — the
+  scale was applied twice.
+- Measured on an iPhone 15 simulator (3×):
+
+  | WebView | Returned before | Now |
+  |---|---|---|
+  | 80% panel, 393×600 pt | 3537×5400 — 19 MP, 566 KB lossless WebP, about 8.8 s to reach the page | 1179×1800 |
+  | SDK Lab card, 329×200 pt | 2961×1800 | 987×600 |
+
+  A 19 MP `UIImage` is held twice during annotation and encoding.
+- Fix, `Sources/Handlers/Media/WebCaptureHandler.swift`:
+  `snapshotPointSize(viewSize:scale:maxDimension:)` (was `snapshotPixelSize`)
+  gives WebKit the view's **own points**; the native snapshot is
+  `bounds × scale` pixels. `maxDimension` is still a pixel cap: when the
+  native size exceeds it the points shrink, computed in whole pixels first
+  and divided back by the scale, so the longest side that comes back never
+  exceeds the cap (393×852 pt at 3× capped at 1920 → 295×640 pt →
+  885×1920 px); a cap the native size already fits changes nothing.
+  Unchanged: the capture rect (`webView.bounds`), the `afterScreenUpdates`
+  flag, and the receipt's `width` / `height`, still read off the encoded
+  image. The function is renamed because the old name promised pixels while
+  the value must be points; nothing in Drel or AppTemplate called it
+  (`rg` over Drel: no caller). `docs/api/capture-screenshot-v1.md` (内存
+  section) now states the unit and the cap.
+- Drel takes the pin: `framework-revision.txt` `53d52c6` → `5170e09`;
+  `Podfile.lock` 1.5.8 → 1.5.9. No Drel source changes.
+- Tests, `Tests/HandlerTests/WebCaptureTests.swift` — `WebCaptureTests`
+  goes from 18 to 24 cases. New: the view's own points at 3× (393×600 pt and
+  329×200 pt come back as 1179×1800 and 987×600); a view smaller than the
+  cap is left alone; the cap in whole pixels; the longest side never
+  exceeds the cap (5 views × 2 scales × 3 caps); through the handler's
+  snapshot seam a 329×200 pt view is asked for 329×200; the cap arrives
+  already converted; and **WebKit itself** — a real `WKWebView` asked for
+  120×60 pt returns an image of 360×180 px, not 1080×540 (skips when the
+  view is not Retina or WebKit cannot snapshot in this host).
+- Evidence (Xcode 27.2, private simulator `WBK Capture`, iPhone 15 / iOS
+  27.2, on the PR's head `30c8ff6`): good run `Executed 24 tests, with 0
+  failures (0 unexpected)` — xcresult 24 total, 24 passed, **skipped 0**, so
+  the WebKit case ran. Known-bad — the scale applied before the size
+  reaches WebKit again: exit 65, `Executed 24 tests, with 86 failures
+  (0 unexpected)` — 18 passed, 6 failed, the six new size cases. Handler
+  restored and compared byte for byte.
+- **Not verified**: no device and no end-to-end timing — "about 8.8 s → ?"
+  on a phone is not measured. Only `WebCaptureTests` was run, not the rest
+  of `HandlerTests-Part1`. The WebKit case reads the view's
+  `traitCollection.displayScale` where production sizes from
+  `UIScreen.main.scale`; they agree for a view on the device's main screen.
+- **Not built in this train yet**: Drel was not compiled against 1.5.9
+  while this record was written (machine load); the only symbol 1.5.9
+  renamed has no caller in Drel. The archive is the first build that
+  proves it.
 
 ## Internal
 
@@ -287,7 +514,8 @@ change sections are what the PR that made each change ran and reported
 - CI simulator jobs shut down only `Drel iPhone CI`
   (`tools/ci-simulator.sh udid` / `shutdown`; #98), replacing six
   `simctl shutdown all` calls; the smoke job's timeout is 60 minutes.
-- Release-identity gate sees `bluetooth` (this record's PR). The gate
+- Release-identity gate sees `bluetooth` (Drel #103 `b836a79`, merged as
+  `6d96811`). The gate
   parsed the allowlist from `nativeActionAllowlist?.insert` / `formUnion`
   lines only, so it did not see the action the bluetooth helper adds, and
   `CLAIM_ACTIONS` had no bluetooth entry: the What's New could not state
@@ -306,12 +534,19 @@ change sections are what the PR that made each change ran and reported
 - Live on drel.app. As the release train reported it: deployment
   `9e021f05` (from `fc5a288`) brought lab page 2.3.0, `preconditions.json`
   and the example pages; deployment `95405395` (from `db714af`) brought
-  lab page 2.3.1. Checked from this machine with `curl` — about 22:30 CST:
+  lab page 2.3.1; deployment `eec2901a` (from `8d5489a`) the 找不同 page's
+  fix and the「标注：开」toggle; deployment `e95efeb8` (from `20d2cb9`) the
+  nine example pages' 60 px top clearance and `immersive-reading`'s status
+  line. Checked from this machine with `curl` — about 22:30 CST:
   `/lab/v1/` 200 with `PAGE_VERSION = '2.3.0'`, `/lab/v1/preconditions.json`
   200 with 23 interfaces, all seven new example pages 200 under
   `/lab/examples/<id>/v1/`; 23:02 CST: `/lab/v1/` 200 with
   `PAGE_VERSION = '2.3.1'`, `preconditions.json` and two of the example
-  pages 200 again. The deployment ids were not re-read here.
+  pages 200 again; 2026-12-07 02:09 CST: `/lab/v1/` 200 with
+  `PAGE_VERSION = '2.3.1'`, `preconditions.json` and the `spot-the-bug`,
+  `immersive-reading` and `where-am-i` pages 200, `immersive-reading`
+  carrying the 60 px top padding. The deployment ids were not re-read
+  here.
 - The 182 CORS preflight fix is live as well: `OPTIONS /push` from
   `https://drel.app` answers 204 with `access-control-allow-origin:
   https://drel.app` (route-level check at about 22:40 CST). Which Worker
@@ -319,11 +554,49 @@ change sections are what the PR that made each change ran and reported
 
 ## Verification
 
+### Pass 2 — 2026-12-07, `20d2cb9` with the WebBridgeKit 1.5.9 pin
+
+In the same worktree, on a new branch from `20d2cb9` (main after #104 and
+#105), 02:07–02:20 CST. Static checks only again: load 16–85 (12 cores),
+about 20 GB of swap in use.
+
+- `framework-revision.txt` `53d52c6…` → `5170e096cedf2cd686d074b7a4b4cb66b433a53b`.
+  The sibling framework checkout is at that commit (branch `main`, clean;
+  tag `1.5.9` points at it).
+- `xcodegen generate` exit 0; `pod install` exit 0 — `Installing
+  WebBridgeKit 1.5.9 (was 1.5.8)`, 15 pods. `Podfile.lock`: `WebBridgeKit
+  (1.5.9)`, `WebBridgeKit/Capture (1.5.9)`, spec checksum `f60538d3…` →
+  `02ba0c42…`.
+- `bash tools/verify-project-generated.sh` PASS — 357 `.swift` files in the
+  Sources phases of 4 targets, Pods manifest in sync (one more than pass 1:
+  #104's `SDKLabBridgeHostBlobTests`).
+- `node --test tools/test-drel-lab-page.mjs` 30 tests, 30 pass;
+  `node --test tools/test-drel-lab-examples.mjs` 64 tests, 64 pass.
+- `DREL_SKIP_DIAGRAMS=1 bash tools/build-drel-site.sh` exit 0 and
+  `python3 tools/verify-drel-site.py --dir build/drel-site-staging` —
+  `Summary: all checks passed.` (10 SDK Lab pages, 68 lab preconditions).
+  `build-drel-lab-preconditions.py --check`: 23 interfaces, 21 with
+  preconditions, 0 stale; `build-drel-skills-index.mjs --check`: current.
+- `python3 tools/verify-release-notes.py` — `Summary: all checks passed.`
+  (13 release directories).
+- `python3 tools/verify-release-identity.py --marketing 1.5.9 --build 183` —
+  `Summary: all checks passed.` on the committed tree; the allowlist it
+  prints is the same 14 actions as in pass 1, with no `[claims]`,
+  `[review]` or `[allowlist]` failure.
+- `verify-docs-links.py`, `verify-repo-hygiene.py`,
+  `verify-drel-developer-docs.py`, `verify-deliverable-boundaries.sh`
+  (7 passed), `verify-drel-v2-action-policy.sh`,
+  `test-verify-release-identity.py` (12 cases) and `git diff --check` —
+  all pass.
+- **Not built**: Drel was not compiled against 1.5.9 in this pass. The
+  archive is the first build that proves the pin.
+
+### Pass 1 — 2026-12-06, `fc5a288` → `397e8ef` → `db714af`
+
 What the release train ran itself, in the release worktree
-(`Drel-183-release`), 2026-12-06 22:26–23:05 CST: first on `fc5a288`, then
-again after each rebase — onto `397e8ef` (main after #101) and onto
-`db714af` (main after #102). Static checks only: no build and no simulator,
-because the machine was at load 13–60 and briefly above 500 (12 cores) with
+(`Drel-183-release`), 22:26–23:05 CST: first on `fc5a288`, then again
+after each rebase. Static checks only: no build and no simulator, because
+the machine was at load 13–60 and briefly above 500 (12 cores) with
 19.7–23.5 GB of swap in use.
 
 - `xcodegen generate` exit 0, `pod install` exit 0 (framework checkout
@@ -374,10 +647,14 @@ because the machine was at load 13–60 and briefly above 500 (12 cores) with
   including `Drel Smoke Tests` (which runs `SDKLabExperienceTests`), was
   cancelled at 22:54 CST by the merge of #101. The run for `397e8ef`
   (47663624575) was cancelled at 23:00 CST by the merge of #102 before any
-  job started. The `main` runs for `e964eb4` (#98) and `e0e38de` (#99) and
-  the PR checks of #98 / #99 / #100 were cancelled or left pending the
-  same way. At 23:03 CST the run for `db714af` (47664249703) was queued,
-  none of its jobs started.
+  job started; the runs for `db714af` (47664249703), `6d96811`
+  (47664845210) and `8d5489a` (47670997377) are `completed/cancelled` as
+  well. The `main` runs for `e964eb4`
+  (#98) and `e0e38de` (#99) and the PR checks of #98 / #99 / #100 were
+  cancelled or left pending likewise. At 02:09 CST on 2026-12-07 the run
+  for `20d2cb9` (47679815775) had `Build`, `SwiftLint`, `📋 Repository
+  Conventions` and `🔒 Release Purity` green, and `Drel Smoke Tests`,
+  `Drel UI Fidelity Tests` and `🎨 Design System Lint` still queued.
 - **Not verified in this train yet**: everything that needs a build or a
   device — the archive, signing, the Store archive gate (including its new
   bluetooth marker assertion against a real 183 archive), the TestFlight
