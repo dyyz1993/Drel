@@ -196,7 +196,10 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
       // The user cancelled the editor: the host answers `status: cancelled`
       // and hands back no picture.
       if (!result || result.status === 'cancelled') { say('已取消标注，没有图片交回页面。'); return; }
-      var data = result.data;
+      // The handler answers with the picture's fields at the top level — no
+      // `success`, no `data` wrapper; only a refusal is `{ success: false }`.
+      // `data` is read as well, in case a host wraps them.
+      var data = result.data || result;
       if (!data || !data.url) { say('宿主没有返回图片。', true); return; }
       shot.setAttribute('src', data.url);
       resultBox.removeAttribute('hidden');

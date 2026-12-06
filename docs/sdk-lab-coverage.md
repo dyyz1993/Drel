@@ -223,6 +223,10 @@
   消费后清空，1.5 秒内有效），所以节拍器不能靠定时器触发触感、剪贴板的「写入」和「读取」是两个按钮。
   定时器只负责画面，原生调用全部来自点击。
 - 参数用原生类型：数字是数字、布尔是布尔（`vibrate({ duration: 4000 })`、`fullscreen({ enabled: true })`）。
+- **回执形状以 handler 为准。** `captureScreenshot` 成功时字段在顶层（`url` / `width` / `height` / `size` / `format` /
+  `lossless` / `expiresAt`，没有 `success`，也没有 `data`），取消是 `{ status: cancelled }`；`pickImage` 则包在 `data.files` 里。
+  #100 部署后实测：「找不同」按 `result.data.url` 读，每次截图都显示「宿主没有返回图片。」——假宿主当时喂错了形状。
+  页面现在两种形状都读，假宿主按真形状喂，并在修复 PR（#104）里改掉。
 - **示例页以宿主的回执为准。** 页面按文档发参数，并读回宿主实际执行的值（`data.style` / `data.duration`）；
   回执和请求不一致时，状态行用黄色写「请求 heavy（重）；以下为 Drel 实际执行的参数：style = medium（中）」，
   不把没发生的效果显示成发生了。写这批页面时钉住的框架（`9c9572f`，1.5.7 及更早）经桥调用 `haptic` / `vibrate`

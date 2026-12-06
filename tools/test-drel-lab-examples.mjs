@@ -1187,12 +1187,14 @@ test('haptic-metronome: leaving the page stops the metronome', () => {
 // spot-the-bug — captureScreenshot
 // ---------------------------------------------------------------------------
 
+// What `WebCaptureHandler.finish` hands back: the picture's fields at the top
+// level — no `success`, no `data` wrapper (the handler calls
+// `completion(payload)` itself; only a refusal is `{ success: false, … }`).
+// The post-deploy check of #100 caught the page reading `result.data.url` and
+// answering「宿主没有返回图片。」to every capture.
 const screenshot = {
-  success: true,
-  data: {
-    id: 'blob-1', url: 'wbk-blob://blob-1/screenshot.webp', name: 'screenshot.webp', mime: 'image/webp',
-    size: 184320, width: 1170, height: 1800, format: 'webp', lossless: true, expiresAt: EPOCH + 10 * 60 * 1000,
-  },
+  id: 'blob-1', url: 'wbk-blob://blob-1/screenshot.webp', name: 'screenshot.webp', mime: 'image/webp',
+  size: 184320, width: 1170, height: 1800, format: 'webp', lossless: true, expiresAt: EPOCH + 10 * 60 * 1000,
 };
 
 test('spot-the-bug: the capture sends native types and shows the picture that comes back', async () => {
@@ -1206,7 +1208,7 @@ test('spot-the-bug: the capture sends native types and shows the picture that co
   assert.equal(typeof lab.sent()[0].params.edit, 'boolean');
   assert.equal(typeof lab.sent()[0].params.quality, 'number');
   assert.equal(lab.node('#capture').disabled, false);
-  assert.equal(lab.node('#shot').getAttribute('src'), screenshot.data.url);
+  assert.equal(lab.node('#shot').getAttribute('src'), screenshot.url);
   assert.equal(lab.node('#result').hidden, false);
   assert.equal(lab.text('#shot-facts'), '1170 × 1800 · 180 KB · WEBP · 无损 · 临时文件，稍后过期');
   assert.equal(lab.text('#status'), '截图已交回页面（含你的标注）。');
@@ -1232,6 +1234,24 @@ test('spot-the-bug: cancelling the editor brings no picture back', async () => {
   assert.equal(lab.node('#capture').disabled, false);
 });
 
+test('spot-the-bug: a host that wraps the fields in `data` is read too', async () => {
+  const lab = createExample(example('spot-the-bug'), {answer: async () => ({success: true, data: screenshot})});
+  lab.click('#capture');
+  await settle();
+  assert.equal(lab.node('#shot').getAttribute('src'), screenshot.url);
+  assert.equal(lab.text('#status'), '截图已交回页面（含你的标注）。');
+});
+
+test('spot-the-bug: an answer without a picture says so instead of showing an empty frame', async () => {
+  const lab = createExample(example('spot-the-bug'), {answer: async () => ({success: true})});
+  lab.click('#capture');
+  await settle();
+  assert.equal(lab.node('#result').hidden, true);
+  assert.equal(lab.text('#status'), '宿主没有返回图片。');
+  assert.equal(lab.node('#status').classList.contains('failed'), true);
+  assert.equal(lab.node('#capture').disabled, false);
+});
+
 test('spot-the-bug: a refused capture names the reason in words', async () => {
   const lab = createExample(example('spot-the-bug'), {answer: async () => ({success: false, error: 'SOURCE_UNAVAILABLE', code: 404})});
   lab.click('#capture');
@@ -1252,7 +1272,7 @@ test('spot-the-bug: a second tap while the editor is up sends nothing', async ()
   release(screenshot);
   await settle();
   assert.equal(lab.sent().length, 1);
-  assert.equal(lab.node('#shot').getAttribute('src'), screenshot.data.url);
+  assert.equal(lab.node('#shot').getAttribute('src'), screenshot.url);
 });
 
 // ---------------------------------------------------------------------------
