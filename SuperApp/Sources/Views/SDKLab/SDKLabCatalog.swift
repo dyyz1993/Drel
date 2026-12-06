@@ -343,7 +343,7 @@ enum SDKLabCatalog {
                         const { url } = await requestFreshGrant();
                         await DrelWebPreview.open({ url, presentation: 'sheet' });
                       });
-                      """)),
+                      """, demo: "openPreview")),
             interface(.init(id: "runtime", kind: .javascript, category: .runtime, name: "运行环境", symbol: "DrelRuntime",
                       summary: "读取 App 版本、构建号、Bridge 版本和离线状态。",
                       version: "运行时字段", hostSupport: "最早版本待核实",
@@ -364,7 +364,7 @@ enum SDKLabCatalog {
                       summary: "从业务服务发送通知。",
                       version: "Push v2 · Bark 兼容", hostSupport: "Bark 兼容范围 Drel 1.4.x",
                       support: .unknown, parameters: [
-                          parameter("device_key", .string, required: true, default: "", description: "接收设备的推送密钥（由本机推送地址自动填入）"),
+                          parameter("device_key", .string, required: true, default: "<本机推送密钥>", description: "接收设备的推送密钥（由本机推送地址自动填入）"),
                           parameter("title", .string, required: true, default: "SDK 体验室测试", description: "标题"),
                           parameter("body", .string, required: true, default: "这条推送由 SDK 体验室发出", description: "正文")
                       ], returns: "HTTP 状态与服务响应",
@@ -380,7 +380,7 @@ enum SDKLabCatalog {
                       summary: "面向只需发送普通推送的调用。",
                       version: "Bark 兼容协议", hostSupport: "Drel 1.4.x 兼容范围",
                       support: .unknown, parameters: [
-                          parameter("deviceKey", .string, required: true, default: "", description: "接收设备的推送密钥（由本机推送地址自动填入）"),
+                          parameter("deviceKey", .string, required: true, default: "<本机推送密钥>", description: "接收设备的推送密钥（由本机推送地址自动填入）"),
                           parameter("title", .string, required: true, default: "SDK 体验室测试", description: "标题（页面负责 URL 编码）"),
                           parameter("body", .string, required: true, default: "这条推送由 SDK 体验室发出", description: "正文（页面负责 URL 编码）")
                       ], returns: "HTTP 状态与服务响应",
@@ -390,7 +390,7 @@ enum SDKLabCatalog {
                       version: "Approval v1", hostSupport: "服务端接口",
                       support: .unknown, parameters: [
                           parameter("requestId", .string, required: true, default: "approval-42", description: "审批请求标识"),
-                          parameter("Authorization", .string, required: true, default: "", description: "Bearer 设备密钥（由本机推送地址自动填入）")
+                          parameter("Authorization", .string, required: true, default: "Bearer <本机推送密钥>", description: "Bearer 设备密钥（由本机推送地址自动填入）")
                       ], returns: "审批记录与当前状态",
                       usage: """
                       GET https://api.drel.app/api/v1/approvals/approval-42
@@ -443,8 +443,8 @@ enum SDKLabCatalog {
                           parameter("strategy", .string, default: "manifest", description: "缓存策略"),
                           parameter("persistent", .boolean, default: "true", description: "是否持久保留"),
                           parameter("version", .string, required: true, default: "11", description: "包版本"),
-                          parameter("resourceManifestURL", .string, required: true, default: "", description: "资源清单地址（由宿主按所选应用填入）"),
-                          parameter("resourceManifestSHA256", .string, required: true, default: "", description: "资源清单摘要（由宿主按所选应用填入）")
+                          parameter("resourceManifestURL", .string, required: true, default: "https://drel.app/<所选应用>/package.json", description: "资源清单地址（由宿主按所选应用填入）"),
+                          parameter("resourceManifestSHA256", .string, required: true, default: "<所选应用的清单摘要>", description: "资源清单摘要（由宿主按所选应用填入）")
                       ], returns: "已验证的本地入口，或离线包缺失、校验失败等状态",
                       usage: """
                       {
