@@ -44,6 +44,19 @@ final class DrelHostPageViewController: UIViewController {
     /// tests that prove expanding does not rebuild the page.
     var pageWebView: WKWebView? { webView }
 
+    // Runtime fullscreen state. Internal, not private: the behaviour lives in
+    // `DrelHostPageViewController+Fullscreen` and the tests read it.
+    /// The page asked for fullscreen through the `fullscreen` action.
+    var runtimeFullscreenEnabled = false
+    /// Where the panel was before the page went fullscreen; leaving it brings
+    /// the panel back there.
+    var detentBeforeRuntimeFullscreen: Presentation?
+    /// The edge control of a runtime fullscreen page: it brings the header
+    /// back, so closing never depends on the page behaving.
+    let revealHeaderButton = UIButton(type: .system)
+    var headerBottomConstraint: NSLayoutConstraint?
+    var pageTopToSafeAreaConstraint: NSLayoutConstraint?
+
     /// Owns the bridge for this page and stops its streams on dismissal.
     private var bridgeLink: DrelHostPageBridgeLink?
     /// Set when a close stopped the page's streams and handed the bridge back.
@@ -142,8 +155,16 @@ final class DrelHostPageViewController: UIViewController {
         pageWebView.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(header)
         panel.addSubview(pageWebView)
+        configureRevealHeaderButton()
+        panel.addSubview(revealHeaderButton)
         let expandWidth = expandButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44)
         expandWidth.priority = UILayoutPriority(999)
+        // The page starts under the header; a runtime fullscreen page starts
+        // at the safe area instead (see `DrelHostPageViewController+Fullscreen`).
+        let headerBottom = pageWebView.topAnchor.constraint(equalTo: header.bottomAnchor)
+        headerBottomConstraint = headerBottom
+        headerBottom.isActive = true
+        pageTopToSafeAreaConstraint = pageWebView.topAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.topAnchor)
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.topAnchor),
             header.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
@@ -153,13 +174,22 @@ final class DrelHostPageViewController: UIViewController {
             expandButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             close.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
             close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            pageWebView.topAnchor.constraint(equalTo: header.bottomAnchor),
             pageWebView.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             pageWebView.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
-            pageWebView.bottomAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.bottomAnchor)
+            pageWebView.bottomAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.bottomAnchor),
+            revealHeaderButton.topAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.topAnchor, constant: 8),
+            revealHeaderButton.leadingAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            revealHeaderButton.widthAnchor.constraint(equalToConstant: 44),
+            revealHeaderButton.heightAnchor.constraint(equalToConstant: 44)
         ])
+        observeRuntimeFullscreen()
         updateHeaderAccessibilityActions()
         pageWebView.load(URLRequest(url: document.initialURL, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 20))
+    }
+
+    /// A runtime fullscreen page owns the whole screen, status bar included.
+    override var prefersStatusBarHidden: Bool {
+        runtimeFullscreenEnabled && presentation == .fullscreen
     }
 
     override func viewDidLayoutSubviews() {
@@ -181,6 +211,11 @@ final class DrelHostPageViewController: UIViewController {
         // without this line a lab example answered "open this page in Drel"
         // while running inside Drel (device pass on build 180).
         configuration.userContentController.addUserScript(WebBridgePool.bridgeUserScript)
+        // `pickImage` and `captureScreenshot` hand the page a `wbk-blob://`
+        // address. Only the pooled configuration registers the handler for
+        // it, so without this line the example pages received a picture they
+        // could not show.
+        configuration.setURLSchemeHandler(WebBlobURLSchemeHandler(), forURLScheme: WebBlobURLSchemeHandler.scheme)
         let pageWebView = WKWebView(frame: .zero, configuration: configuration)
         pageWebView.allowsBackForwardNavigationGestures = false
         pageWebView.navigationDelegate = self

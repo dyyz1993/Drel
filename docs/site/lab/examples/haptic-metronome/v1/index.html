@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>触感节拍器 · Drel SDK 示例</title>
+<style>* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: #f7f8fc; color: #1d2033; }
+body { font: 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; line-height: 1.45; -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 560px; margin: 0 auto; padding: 20px 20px calc(28px + env(safe-area-inset-bottom)); }
+h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -.3px; }
+h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.lede { margin: 0 0 4px; color: #61667e; font-size: 15px; line-height: 1.5; }
+.meta { margin: 0 0 14px; color: #8a8fa3; font-size: 12px; }
+.card { margin-top: 12px; padding: 16px; border: 1px solid #e7e9f4; border-radius: 14px; background: #fff; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; min-width: 0; }
+.primary { display: block; width: 100%; min-height: 44px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 12px; background: #4f6af6; color: #fff; font-size: 17px; font-weight: 600; }
+.primary:disabled { background: #c9ced6; }
+.secondary { min-height: 44px; padding: 0 12px; border: 1px solid #c9ced6; border-radius: 12px; background: transparent; color: inherit; font-size: 15px; font-weight: 500; }
+.secondary:disabled { opacity: .5; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid #c9ced6; border-radius: 22px; background: transparent; color: inherit; font-size: 14px; font-weight: 500; }
+.chip small { font-size: 12px; font-weight: 400; opacity: .75; }
+.chip[aria-pressed="true"] { border-color: #4f6af6; background: #4f6af6; color: #fff; }
+.hint { margin: 8px 0 0; color: #6b7280; font-size: 12px; line-height: 1.45; }
+.status { min-height: 18px; margin: 12px 0 0; color: #4f6af6; font-size: 13px; text-align: center; }
+.status.failed { color: #ef4444; }
+.value { font-variant-numeric: tabular-nums; font-weight: 700; }
+.mono { font: 13px ui-monospace, Menlo, monospace; }
+.hint code { font: 12px ui-monospace, Menlo, monospace; }
+[hidden] { display: none !important; }
+/* 使用前须知 — the SDK Lab page's notice (warning / warningSoft tokens). */
+.warn { margin-bottom: 12px; padding: 10px 12px 10px 11px; border-left: 3px solid #d97706; border-radius: 12px; background: #fff4e5; color: #1a1d2e; font-size: 12px; line-height: 1.5; }
+.warn-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.warn-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.warn svg { flex: none; width: 14px; height: 14px; margin-top: 2px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.warn-title svg { margin-top: 0; }
+.beats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.beat { position: relative; padding: 12px 4px 8px; border: 1px solid #e7e9f4; border-radius: 12px; text-align: center; transition: background .12s, border-color .12s; }
+.beat b { display: block; font-size: 18px; }
+.beat span { display: block; margin-top: 2px; color: #6b7280; font-size: 12px; }
+.beat small { display: block; font-size: 13px; }
+.beat em { position: absolute; top: 4px; right: 6px; color: #2b9b86; font-size: 11px; font-style: normal; font-weight: 600; }
+.beat.current { border-color: #4f6af6; background: rgba(79,106,246,.12); }
+.beat.hit { border-color: #2b9b86; }
+.tempo { margin-top: 12px; }
+.tempo .chip { flex: 0 0 auto; min-width: 52px; }
+.pad { display: flex; align-items: center; justify-content: center; width: 132px; height: 132px; margin: 14px auto 0; border: 0; border-radius: 50%; background: #4f6af6; color: #fff; font-size: 17px; font-weight: 600; transition: transform .08s; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.pad:active { transform: scale(.96); }
+.pad:disabled { background: #c9ced6; }
+#vibrate-long.pulsing { border-color: #4f6af6; color: #4f6af6; }
+.status.warned { color: #d97706; }
+
+@media (prefers-color-scheme: dark) {
+  html, body { background: #15161c; color: #eceef4; }
+  .lede, .meta { color: #9aa0b4; }
+  .card { border-color: #2a2d38; background: #1c1f2b; }
+  .primary:disabled { background: #484c58; color: #b9bdc8; }
+  .secondary, .chip { border-color: #3a3f4d; color: #eceef4; }
+  .hint { color: #9aa0b4; }
+  .warn { background: rgba(251,191,36,.14); color: #fbbf24; border-left-color: #fbbf24; }
+}
+@media (prefers-color-scheme: dark) {
+  .beat { border-color: #2a2d38; }
+  .beat span { color: #9aa0b4; }
+  .pad:disabled { background: #484c58; }
+  .status.warned { color: #fbbf24; }
+}
+</style>
+</head>
+<body>
+<main class="wrap" id="example" data-example="haptic-metronome">
+  <h1>触感节拍器</h1>
+  <p class="lede">跟着节拍点按圆垫，一小节四种触感；每个触感都标着名字。</p>
+  <p class="meta">示例应用 · 下滑可关闭，标题栏上推可全屏</p>
+  <section class="warn" role="note" aria-label="使用前须知" data-preconditions="vibrate,haptic">
+    <div class="warn-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>使用前须知</div>
+    <div class="warn-row" data-source="vibrate:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>需要真机才能感觉到</strong> 模拟器没有振动马达：调用会成功返回，但不会有振动。</span></div>
+    <div class="warn-row" data-source="haptic:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>需要真机才能感觉到</strong> 模拟器没有 Taptic Engine：调用会成功返回，但不会有触感。</span></div>
+    <div class="warn-row" data-source="vibrate:1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>需要用户点击</strong> 必须由页面上的点击触发；页面加载后自动调用会被拒绝。</span></div>
+  </section>
+  <section class="card">
+    <h2>一小节 · 4 拍</h2>
+    <div class="beats" id="beats" aria-label="一小节的四拍">
+      <div class="beat" data-style="heavy"><em></em><b>1</b><span>heavy</span><small>重</small></div>
+      <div class="beat" data-style="light"><em></em><b>2</b><span>light</span><small>轻</small></div>
+      <div class="beat" data-style="light"><em></em><b>3</b><span>light</span><small>轻</small></div>
+      <div class="beat" data-style="selection"><em></em><b>4</b><span>selection</span><small>选择</small></div>
+    </div>
+    <div class="row tempo">
+      <button class="chip" type="button" data-bpm="60" aria-pressed="false">60</button>
+      <button class="chip" type="button" data-bpm="90" aria-pressed="false">90</button>
+      <button class="chip" type="button" data-bpm="120" aria-pressed="true">120</button>
+      <button class="secondary" id="metronome" type="button">开始节拍</button>
+    </div>
+    <p class="hint">数字是每分钟拍数，节拍只是视觉提示。原生触感每次都要由你的点击触发：点一下圆垫，响一种。</p>
+    <button class="pad" id="pad" type="button"><span id="pad-label">点一下</span></button>
+    <p class="hint" id="score" aria-live="polite">还没点过。开着节拍时，落在拍点上算「准」。</p>
+  </section>
+
+  <section class="card">
+    <h2>七种触感 · haptic</h2>
+    <div class="chips" id="styles">
+      <button class="chip" type="button" data-style="light">light <small>轻</small></button>
+      <button class="chip" type="button" data-style="medium">medium <small>中</small></button>
+      <button class="chip" type="button" data-style="heavy">heavy <small>重</small></button>
+      <button class="chip" type="button" data-style="success">success <small>成功</small></button>
+      <button class="chip" type="button" data-style="warning">warning <small>警告</small></button>
+      <button class="chip" type="button" data-style="error">error <small>错误</small></button>
+      <button class="chip" type="button" data-style="selection">selection <small>选择</small></button>
+    </div>
+    <p class="hint">参数是字符串：<code>haptic({ style: 'heavy' })</code>。点一个名字，手机给出对应触感。</p>
+  </section>
+
+  <section class="card">
+    <h2>短振动 · vibrate</h2>
+    <div class="row">
+      <button class="secondary" id="vibrate-short" type="button">振动 200 毫秒</button>
+      <button class="secondary" id="vibrate-long" type="button">振动 4 秒</button>
+    </div>
+    <p class="hint" id="vibrate-note">参数是数字（毫秒）：<code>vibrate({ duration: 200 })</code>。时长不超过 1 秒振一下；超过 1 秒，宿主每秒再振一次。</p>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function () {
+  var PATTERN = ['heavy', 'light', 'light', 'selection'];
+  var LABELS = { light: '轻', medium: '中', heavy: '重', success: '成功', warning: '警告', error: '错误', selection: '选择' };
+  var statusEl = document.getElementById('status');
+  var pad = document.getElementById('pad');
+  var padLabel = document.getElementById('pad-label');
+  var scoreEl = document.getElementById('score');
+  var metronomeButton = document.getElementById('metronome');
+  var longButton = document.getElementById('vibrate-long');
+  var shortButton = document.getElementById('vibrate-short');
+  var styleChips = Array.prototype.slice.call(document.querySelectorAll('#styles .chip'));
+  var tempoChips = Array.prototype.slice.call(document.querySelectorAll('[data-bpm]'));
+  var beats = Array.prototype.slice.call(document.querySelectorAll('.beat'));
+  var bpm = 120;
+  var timer = null;
+  var pulseTimer = null;
+  var lastTickAt = null;
+  var sounding = -1;  // the beat the metronome is on; the first tick lands on beat 1
+  var current = 0;    // the beat the next tap plays
+  var taps = 0, onTime = 0, early = 0, late = 0;
+
+  /** `tone` is '', 'failed' or 'warned': the status line is also where a
+      host that answered differently from the request is reported, so nothing
+      is shown as having happened unless the host says it did. */
+  function say(text, tone) {
+    statusEl.textContent = text || '';
+    statusEl.className = 'status' + (tone ? ' ' + tone : '');
+  }
+  function fail(action, error) {
+    say(action + ' 没有成功：' + (error && error.message ? error.message : String(error)), 'failed');
+  }
+  /** The style the host says it played; the request when it says nothing. */
+  function hapticEcho(requested, result) {
+    return result && result.data && typeof result.data.style === 'string' ? result.data.style : requested;
+  }
+  function hapticMessage(requested, echo) {
+    if (echo === requested) return ['haptic · ' + requested + '（' + LABELS[requested] + '）已触发', ''];
+    return ['请求 ' + requested + '（' + LABELS[requested] + '）；以下为 Drel 实际执行的参数：style = ' + echo
+      + (LABELS[echo] ? '（' + LABELS[echo] + '）' : ''), 'warned'];
+  }
+  /** The duration the host says it used, and the message for it. The host
+      repeats once per whole second (`duration / 1000`, integer division). */
+  function vibrateMessage(requested, result) {
+    var echo = result && result.data && typeof result.data.duration === 'number' ? result.data.duration : requested;
+    var pulses = Math.max(1, Math.floor(echo / 1000));
+    if (echo === requested) {
+      return [echo, pulses, 'vibrate · ' + echo + ' 毫秒：' + (pulses > 1 ? '宿主立刻振一次，之后每秒一次，共 ' + pulses + ' 次' : '振动一下'), ''];
+    }
+    return [echo, pulses, '请求 ' + requested + ' 毫秒；以下为 Drel 实际执行的参数：duration = ' + echo + ' 毫秒（振了 ' + pulses + ' 下）', 'warned'];
+  }
+  function bridge() {
+    return window.BarkBridge && typeof window.BarkBridge.callNative === 'function' ? window.BarkBridge : null;
+  }
+  function needHost() {
+    say('这个页面要在 Drel 里打开，才能调用 vibrate 和 haptic。', 'failed');
+  }
+  function period() { return 60000 / bpm; }
+
+  // The metronome is only a visual cue. A timer may draw the beat, but every
+  // native call still needs its own tap: the bridge lets one touch through
+  // one protected call, so the haptics below are fired by clicks, not timers.
+  function tick() {
+    lastTickAt = performance.now();
+    sounding = (sounding + 1) % PATTERN.length;
+    beats.forEach(function (cell, index) { cell.classList.toggle('current', index === sounding); });
+  }
+  function stopMetronome() {
+    if (timer === null) return;
+    clearInterval(timer);
+    timer = null;
+    lastTickAt = null;
+    metronomeButton.textContent = '开始节拍';
+    beats.forEach(function (cell) { cell.classList.remove('current'); });
+  }
+  function startMetronome() {
+    timer = setInterval(tick, period());
+    tick();
+    metronomeButton.textContent = '停止节拍';
+  }
+
+  /** '' when the metronome is off; otherwise 准 / 早 / 晚 for a tap now. */
+  function verdict() {
+    if (lastTickAt === null) return '';
+    var p = period();
+    var since = performance.now() - lastTickAt;
+    var offset = since > p / 2 ? since - p : since; // negative = ahead of the beat
+    if (Math.abs(offset) <= 120) return '准';
+    return offset < 0 ? '早' : '晚';
+  }
+  function renderScore(mark) {
+    taps += 1;
+    if (mark === '准') onTime += 1;
+    else if (mark === '早') early += 1;
+    else if (mark === '晚') late += 1;
+    scoreEl.textContent = '已点 ' + taps + ' 下 · 准 ' + onTime + ' · 早 ' + early + ' · 晚 ' + late +
+      (lastTickAt === null ? '（没开节拍，不评分）' : '');
+  }
+
+  pad.addEventListener('click', function () {
+    var bark = bridge();
+    if (!bark) { needHost(); return; }
+    var style = PATTERN[current];
+    var mark = verdict();
+    pad.disabled = true;
+    bark.callNative('haptic', { style: style }).then(function (result) {
+      pad.disabled = false;
+      var echo = hapticEcho(style, result);
+      padLabel.textContent = echo + ' · ' + (LABELS[echo] || echo);
+      var cell = beats[current];
+      cell.classList.add('hit');
+      cell.querySelector('em').textContent = mark;
+      renderScore(mark);
+      say.apply(null, hapticMessage(style, echo));
+      current = (current + 1) % PATTERN.length;
+    }, function (error) {
+      pad.disabled = false;
+      fail('haptic', error);
+    });
+  });
+
+  styleChips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var bark = bridge();
+      if (!bark) { needHost(); return; }
+      var style = chip.getAttribute('data-style');
+      styleChips.forEach(function (other) { other.setAttribute('aria-pressed', other === chip ? 'true' : 'false'); });
+      bark.callNative('haptic', { style: style }).then(function (result) {
+        var echo = hapticEcho(style, result);
+        // Only the style the host confirms stays pressed.
+        if (echo !== style) chip.setAttribute('aria-pressed', 'false');
+        say.apply(null, hapticMessage(style, echo));
+      }, function (error) {
+        chip.setAttribute('aria-pressed', 'false');
+        fail('haptic', error);
+      });
+    });
+  });
+
+  shortButton.addEventListener('click', function () {
+    var bark = bridge();
+    if (!bark) { needHost(); return; }
+    bark.callNative('vibrate', { duration: 200 }).then(function (result) {
+      var answer = vibrateMessage(200, result);
+      say(answer[2], answer[3]);
+    }, function (error) { fail('vibrate', error); });
+  });
+
+  // One call is enough for a pulse train: the host vibrates at once and
+  // again every second while the requested duration lasts.
+  longButton.addEventListener('click', function () {
+    var bark = bridge();
+    if (!bark) { needHost(); return; }
+    bark.callNative('vibrate', { duration: 4000 }).then(function (result) {
+      var answer = vibrateMessage(4000, result);
+      var pulses = answer[1];
+      say(answer[2], answer[3]);
+      var left = pulses;
+      if (pulseTimer !== null) clearInterval(pulseTimer);
+      pulseTimer = setInterval(function () {
+        left -= 1;
+        longButton.classList.toggle('pulsing', left % 2 === 1);
+        if (left <= 0) {
+          clearInterval(pulseTimer);
+          pulseTimer = null;
+          longButton.classList.remove('pulsing');
+        }
+      }, 1000);
+    }, function (error) { fail('vibrate', error); });
+  });
+
+  tempoChips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      bpm = Number(chip.getAttribute('data-bpm'));
+      tempoChips.forEach(function (other) { other.setAttribute('aria-pressed', other === chip ? 'true' : 'false'); });
+      if (timer !== null) { clearInterval(timer); timer = setInterval(tick, period()); }
+    });
+  });
+  metronomeButton.addEventListener('click', function () {
+    if (timer === null) startMetronome(); else stopMetronome();
+  });
+
+  window.addEventListener('pagehide', stopMetronome);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stopMetronome(); });
+})();
+</script>
+</body>
+</html>

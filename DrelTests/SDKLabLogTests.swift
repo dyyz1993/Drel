@@ -425,7 +425,7 @@ final class SDKLabVerdictTests: XCTestCase {
             }
         }
         XCTAssertEqual(SDKLabExampleApps.apps(for: "sensors").count, 2)
-        XCTAssertTrue(SDKLabExampleApps.apps(for: "clipboard").isEmpty)
+        XCTAssertEqual(SDKLabExampleApps.apps(for: "clipboard").map(\.id), ["clipboard-relay"])
     }
 
     func testExampleAppsLiveOnTheWebsiteUnderTheLab() {
