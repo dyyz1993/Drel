@@ -80,8 +80,10 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     /// can run before the page has loaded: `window.drelLab` does not exist
     /// yet, so the script is a no-op and the call has to be replayed on
     /// `ready`.
-    private var pendingCall: (action: String, parametersJSON: String, label: String)?
+    private var pendingCall: (action: String, parametersJSON: String, label: String, contextJSON: String)?
     private var pendingEnabled: Bool?
+    /// The layout of the last `prepare`, for the replay after a reload.
+    private var pendingLayout: SDKLabPresentation = .action
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -143,12 +145,25 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         webView.load(request)
     }
 
-    /// Arms the page button with the next call; the user still has to tap it.
+    /// Arms the page with the next call; the user still has to tap it.
     /// Safe to call at any time: before the page is ready the call is kept
     /// and replayed when the page reports `ready`.
-    func prepare(action: String, parametersJSON: String, label: String) {
-        pendingCall = (action, parametersJSON, label)
-        let script = "window.drelLab && window.drelLab.prepare(\(Self.jsString(action)), \(Self.jsString(parametersJSON)), \(Self.jsString(label)))"
+    ///
+    /// `layout` tells the page which shape to draw (see
+    /// `SDKLabPresentation`) and how tall the web view should be, so a video
+    /// can show a picture and a sensor can draw its stream. `contextJSON`
+    /// carries host-provided values (the device's own push key, the
+    /// registered apps) that the page must not ask the user to type.
+    func prepare(
+        action: String,
+        parametersJSON: String,
+        label: String,
+        layout: SDKLabPresentation,
+        contextJSON: String
+    ) {
+        pendingCall = (action, parametersJSON, label, contextJSON)
+        pendingLayout = layout
+        let script = "window.drelLab && window.drelLab.prepare(\(Self.jsString(action)), \(Self.jsString(parametersJSON)), \(Self.jsString(label)), \(Self.jsString(layout.rawValue)), \(Self.jsString(contextJSON)))"
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
@@ -161,7 +176,7 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     /// for last, so a `prepare` that raced the page load is not lost.
     private func replayPendingCall() {
         guard let call = pendingCall else { return }
-        let script = "window.drelLab && window.drelLab.prepare(\(Self.jsString(call.action)), \(Self.jsString(call.parametersJSON)), \(Self.jsString(call.label)))"
+        let script = "window.drelLab && window.drelLab.prepare(\(Self.jsString(call.action)), \(Self.jsString(call.parametersJSON)), \(Self.jsString(call.label)), \(Self.jsString(pendingLayout.rawValue)), \(Self.jsString(call.contextJSON)))"
         webView.evaluateJavaScript(script, completionHandler: nil)
         if let enabled = pendingEnabled {
             webView.evaluateJavaScript("window.drelLab && window.drelLab.setEnabled(\(enabled))", completionHandler: nil)

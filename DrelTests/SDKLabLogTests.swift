@@ -252,18 +252,33 @@ final class SDKLabVerdictTests: XCTestCase {
                        Set(WebVideoTranscodeOptions.Preset.allCases.map(\.rawValue)),
                        "pickVideo.preset options must match the framework contract")
         XCTAssertEqual(preset.defaultValue, "p1080")
+        // Every interface has a button. The eight that used to be explained
+        // away (server endpoints, host protocols, the multi-step preview flow)
+        // now run from the lab: the server ones with the device's own push
+        // key, the host ones through drel://app, the preview through the
+        // host panel.
+        let withoutButton = interfaces.filter { $0.demo == nil }
+        XCTAssertEqual(withoutButton.map(\.id), [], "every interface must have a demo button")
         let demos = Set(interfaces.compactMap(\.demo))
         XCTAssertEqual(demos, ["startGyro", "startAudio", "bluetoothState", "vibrate", "haptic", "capture",
                                "pickImage", "pickVideo", "getLocation", "share", "fullscreen", "clipboard",
-                               "addToHomeScreen", "runtime", "getCapabilities"])
-        // Every interface a page can exercise must have a 调用 button; only the
-        // ones explained by `howItIsTriggered` (server / host initiated) may go
-        // without. A new entry that ships neither is the "no button" regression.
-        let withoutButton = interfaces.filter { $0.demo == nil && $0.howItIsTriggered == nil }
-        XCTAssertEqual(withoutButton.map(\.id), [], "these entries have neither a demo button nor an explanation")
-        let explained = interfaces.filter { $0.demo == nil && $0.howItIsTriggered != nil }.map(\.id).sorted()
-        XCTAssertEqual(explained, ["app-link", "approval-response", "approval-status", "bark-push", "offline", "open-web-preview", "push", "route"],
-                       "exactly the server/host-initiated or multi-step interfaces go without a button")
+                               "addToHomeScreen", "runtime", "getCapabilities",
+                               "push", "barkPush", "approvalStatus", "approvalResponse",
+                               "route", "appLink", "offline"])
+        // A new entry must say how its device card looks; `interface(_:)`
+        // falls back to `.action`, so pin the table to the catalogue.
+        XCTAssertEqual(Set(SDKLabPresentation.byInterface.keys), Set(interfaces.map(\.id)),
+                       "every interface has a presentation, and the table names no entry that is gone")
+        for interface in interfaces {
+            XCTAssertEqual(interface.presentation, SDKLabPresentation.byInterface[interface.id], interface.id)
+            XCTAssertGreaterThan(interface.presentation.pageHeight, 0, interface.id)
+            XCTAssertFalse(interface.presentation.cardTitle.isEmpty, interface.id)
+        }
+        // The shapes that draw their own controls keep the page's web view
+        // tall enough to show something; a plain call stays a single button.
+        XCTAssertGreaterThan(SDKLabPresentation.video.pageHeight, SDKLabPresentation.action.pageHeight)
+        XCTAssertFalse(SDKLabPresentation.video.showsParameterForm)
+        XCTAssertTrue(SDKLabPresentation.action.showsParameterForm)
     }
 
     /// Every catalogue entry and every category carries an icon, and every

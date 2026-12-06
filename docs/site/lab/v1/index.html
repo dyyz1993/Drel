@@ -5,21 +5,50 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Drel SDK Lab</title>
 <style>
-  html, body { margin: 0; height: 100%; background: transparent; font: 16px -apple-system, system-ui, sans-serif; }
-  #call { width: 100%; height: 100%; border: 0; border-radius: 12px; background: #4F6AF6; color: #fff; font-size: 17px; font-weight: 600; }
-  #call:disabled { background: #c9ced6; color: #fff; }
-  @media (prefers-color-scheme: dark) {
-    #call:disabled { background: #484c58; color: #b9bdc8; }
+  html, body { margin: 0; height: 100%; background: transparent; font: 16px -apple-system, system-ui, sans-serif; color: #1d2033; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  #root { width: 100%; height: 100%; display: flex; flex-direction: column; }
+  button { font: inherit; cursor: pointer; }
+  .primary { width: 100%; min-height: 44px; border: 0; border-radius: 12px; background: #4F6AF6; color: #fff; font-size: 17px; font-weight: 600; }
+  .primary:disabled { background: #c9ced6; color: #fff; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .secondary { min-height: 40px; border: 1px solid #c9ced6; border-radius: 10px; background: transparent; color: #1d2033; font-size: 15px; font-weight: 500; }
+  .secondary:disabled { opacity: .5; }
+  input[type=text], textarea { width: 100%; font: 15px -apple-system, system-ui, sans-serif; padding: 9px 11px; border: 1px solid #c9ced6; border-radius: 10px; background: transparent; color: inherit; }
+  .hint { font-size: 12px; color: #6b7280; line-height: 1.45; }
+  .masked { font-variant-numeric: tabular-nums; letter-spacing: 2px; }
+  .preview { width: 100%; border-radius: 12px; background: #eceef4; display: block; object-fit: contain; }
+  canvas { width: 100%; display: block; border-radius: 12px; background: #eceef4; }
+  .hold { position: relative; width: 96px; height: 96px; border-radius: 50%; border: 0; background: #4F6AF6; color: #fff; font-size: 15px; font-weight: 600; margin: 0 auto; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .hold.active { background: #ef4444; transform: scale(1.06); }
+  .hold:disabled { background: #c9ced6; }
+  .level { text-align: center; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  .legend { display: flex; justify-content: center; gap: 12px; font-size: 12px; color: #6b7280; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .coords { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; margin: 6px 0 2px; }
+  .acc { text-align: center; font-size: 13px; color: #6b7280; margin-bottom: 8px; }
+  .status { font-size: 13px; color: #4F6AF6; text-align: center; margin: 6px 0; min-height: 18px; }
+  .status.failed { color: #ef4444; }
+  .http { font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; padding: 10px; border-radius: 10px; background: #eceef4; max-height: 160px; overflow: auto; }
+  .code { font-size: 12px; color: #6b7280; white-space: pre-wrap; word-break: break-all; }
+  @media (prefers-dark-scheme: dark), (prefers-color-scheme: dark) {
+    body { color: #eceef4; }
+    .secondary { border-color: #3a3f4d; color: #eceef4; }
+    .primary:disabled, .hold:disabled { background: #484c58; color: #b9bdc8; }
+    input[type=text], textarea { border-color: #3a3f4d; }
+    .preview, canvas, .http { background: #1c1f2b; }
+    .hint, .legend, .acc { color: #9aa0b4; }
   }
 </style>
 </head>
 <body>
-<button id="call" type="button" disabled>准备中…</button>
+<div id="root"></div>
 <script>
 (function () {
   // Page/host contract version. The app loads /lab/v1/ and speaks protocol 1;
   // a change to the message shapes below ships as /lab/v2/.
-  var PAGE_VERSION = '1.0.0';
+  var PAGE_VERSION = '2.0.0';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -42,12 +71,17 @@
         delete window.BarkBridge._callbacks[result.callbackId];
         if (result.success !== false) callback.resolve(result); else callback.reject(new Error(result.error || 'Unknown error'));
       },
-      receiveEvent: function () {}
+      receiveEvent: function (event, data) {
+        window.dispatchEvent(new CustomEvent('bark_' + event, { detail: data }));
+      }
     };
   }
 
-  var pending = null;
   var IPC_LIMIT = 2 * 1024 * 1024;
+  var pending = null;
+  var context = {};
+  var enabled = true;
+  var root = document.getElementById('root');
 
   function tap(kind, action, value, extra) {
     var text;
@@ -67,39 +101,404 @@
   }
 
   function bridge() {
-    // The host injects window.BarkBridge at document start. Opened in a plain
-    // browser there is none, so say so instead of failing silently.
-    if (!window.BarkBridge || !window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers.barkBridge) {
-      var button = document.getElementById('call');
-      button.textContent = '请在 Drel 的「SDK 体验室」中打开';
-      button.disabled = true;
+    if (!window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers.barkBridge) {
+      setStatus('请在 Drel 的「SDK 体验室」中打开', true);
       tap('error', 'lab', { error: 'BarkBridge unavailable' });
       return null;
     }
     return window.BarkBridge;
   }
 
-  document.getElementById('call').addEventListener('click', function () {
-    if (!pending) return;
-    if (pending.kind === 'read') { readRuntime(); return; }
-    var action = pending.action;
-    var params;
-    try { params = parseParams(pending.paramsJson); }
-    catch (e) { tap('error', action, { error: '参数不是合法 JSON: ' + e.message }); return; }
-    run(action, params);
-  });
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (key) {
+      if (key === 'text') node.textContent = attrs[key];
+      else if (key === 'class') node.className = attrs[key];
+      else if (key.slice(0, 2) === 'on') node.addEventListener(key.slice(2), attrs[key]);
+      else node.setAttribute(key, attrs[key]);
+    });
+    (children || []).forEach(function (child) { if (child) node.appendChild(child); });
+    return node;
+  }
+
+  function setStatus(text, failed) {
+    var node = root.querySelector('.status');
+    if (!node) return;
+    node.textContent = text || '';
+    node.classList.toggle('failed', !!failed);
+  }
 
   function run(action, params) {
     var started = Date.now();
     var bark = bridge();
-    if (!bark) return;
+    if (!bark) return Promise.resolve(null);
     tap('request', action, params);
-    bark.callNative(action, params).then(function (result) {
+    return bark.callNative(action, params).then(function (result) {
       tap('response', action, result, { durationMs: Date.now() - started });
+      return result;
     }, function (error) {
-      tap('error', action, { error: String((error && error.message) || error) }, { durationMs: Date.now() - started });
+      var message = String((error && error.message) || error);
+      tap('error', action, { error: message }, { durationMs: Date.now() - started });
+      setStatus('失败：' + message, true);
+      return null;
     });
   }
+
+  var SDKLab = {
+    needsKey: function (action) { return ['push', 'bark-push', 'approval-status', 'approval-response'].indexOf(action) >= 0; }
+  };
+
+  // ---------- shapes -------------------------------------------------------
+
+  var shapes = {};
+
+  shapes.action = function (p) {
+    root.appendChild(el('button', { id: 'call', type: 'button', 'class': 'primary', text: p.label, onclick: function () { run(p.action, p.params); } }));
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.video = function (p) {
+    var video = el('video', { 'class': 'preview', controls: 'true', playsinline: 'true', style: 'height:200px;display:none' });
+    var facts = el('div', { 'class': 'hint' });
+    root.appendChild(video);
+    root.appendChild(facts);
+    root.appendChild(el('button', { type: 'button', 'class': 'primary', style: 'margin-top:8px', text: '选择视频', onclick: async function () {
+      var result = await run(p.action, p.params);
+      var files = (result && result.data && result.data.files) || [];
+      if (!files.length || result.cancelled) { facts.textContent = '已取消'; return; }
+      var file = files[0];
+      video.src = file.url; video.style.display = 'block'; video.play().catch(function () {});
+      var out = [file.width + '×' + file.height];
+      if (file.duration) out.push(Math.round(file.duration * 10) / 10 + ' 秒');
+      if (file.size) out.push((file.size / 1024 / 1024).toFixed(1) + ' MB');
+      if (file.fps) out.push(file.fps + ' fps');
+      facts.textContent = out.join(' · ') + (file.expiresAt ? ' · 临时文件，稍后过期' : '');
+    } }));
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.image = function (p) {
+    var image = el('img', { 'class': 'preview', alt: '所选图片', style: 'height:180px;display:none' });
+    var facts = el('div', { 'class': 'hint' });
+    root.appendChild(image);
+    root.appendChild(facts);
+    root.appendChild(el('button', { type: 'button', 'class': 'primary', style: 'margin-top:8px', text: '选择图片', onclick: async function () {
+      var result = await run(p.action, p.params);
+      var files = (result && result.data && result.data.files) || [];
+      if (!files.length || result.cancelled) { facts.textContent = '已取消'; return; }
+      var file = files[0];
+      image.src = file.url; image.style.display = 'block';
+      var out = [file.width + '×' + file.height];
+      if (file.mime) out.push(file.mime);
+      if (file.size) out.push(Math.round(file.size / 1024) + ' KB');
+      if (file.lossless !== undefined) out.push(file.lossless ? '无损' : '有损');
+      facts.textContent = out.join(' · ') + (file.expiresAt ? ' · 临时文件，稍后过期' : '');
+    } }));
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.capture = function (p) {
+    var image = el('img', { 'class': 'preview', alt: '截图结果', style: 'height:120px;display:none' });
+    var facts = el('div', { 'class': 'hint', text: '授权后进入标注界面，可以框选、打马赛克、写字，再发送回这里。' });
+    root.appendChild(el('button', { id: 'call', type: 'button', 'class': 'primary', text: '截图并标注', onclick: async function () {
+      var result = await run(p.action, p.params);
+      if (!result || result.cancelled || !result.url) return;
+      image.src = result.url; image.style.display = 'block';
+      facts.textContent = [result.width + '×' + result.height, result.mime, Math.round(result.size / 1024) + ' KB', result.lossless ? '无损' : '有损'].join(' · ');
+    } }));
+    root.appendChild(image);
+    root.appendChild(facts);
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.audio = function (p) {
+    var canvas = el('canvas', { height: '90' });
+    var level = el('div', { 'class': 'level', text: '0.00' });
+    var hold = el('button', { id: 'call', type: 'button', 'class': 'hold', text: '按住录音' });
+    var toggle = el('button', { type: 'button', 'class': 'secondary', text: '点击开始' });
+    var samples = new Array(120).fill(0);
+    var running = false;
+
+    window.addEventListener('bark_onAudioLevelChange', function (event) {
+      var value = event.detail && event.detail.level !== undefined ? event.detail.level : 0;
+      samples.push(value); samples.shift();
+      level.textContent = value.toFixed(2);
+      draw();
+    });
+
+    function draw() {
+      var ctx = canvas.getContext('2d');
+      var w = canvas.width = canvas.clientWidth * 2;
+      var h = canvas.height = 180;
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = '#4F6AF6'; ctx.lineWidth = 3; ctx.beginPath();
+      samples.forEach(function (v, i) {
+        var x = i / (samples.length - 1) * w, y = h - v * (h - 8) - 4;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+    function start() {
+      if (running) return;
+      running = true;
+      hold.classList.add('active'); hold.textContent = '松开停止';
+      toggle.textContent = '点击停止';
+      run(p.action, Object.assign({}, p.params, { action: 'start' }));
+    }
+    function stop() {
+      if (!running) return;
+      running = false;
+      hold.classList.remove('active'); hold.textContent = '按住录音';
+      toggle.textContent = '点击开始';
+      run(p.action, Object.assign({}, p.params, { action: 'stop' }));
+    }
+    // One press: pointer down starts, pointer up stops — no second tap.
+    hold.addEventListener('pointerdown', function (e) { e.preventDefault(); hold.setPointerCapture(e.pointerId); start(); });
+    hold.addEventListener('pointerup', stop);
+    hold.addEventListener('pointercancel', stop);
+    hold.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    toggle.addEventListener('click', function () { running ? stop() : start(); });
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+
+    root.appendChild(level);
+    root.appendChild(canvas);
+    root.appendChild(el('div', { style: 'height:10px' }));
+    root.appendChild(hold);
+    root.appendChild(el('div', { 'class': 'hint', style: 'text-align:center;margin:6px 0', text: '按住说话，松开结束；也可以用下面的按钮切换。' }));
+    root.appendChild(toggle);
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.sensor = function (p) {
+    var canvas = el('canvas', { height: '120' });
+    var facts = el('div', { 'class': 'legend', children: [
+      el('span', { children: [el('i', { style: 'background:#ef4444' }), 'x'] }),
+      el('span', { children: [el('i', { style: 'background:#22c55e' }), 'y'] }),
+      el('span', { children: [el('i', { style: 'background:#3b82f6' }), 'z'] })
+    ] });
+    var values = el('div', { 'class': 'coords', text: '0.00 · 0.00 · 0.00' });
+    var toggle = el('button', { id: 'call', type: 'button', 'class': 'primary', text: '停止' });
+    var stream = (p.params && p.params.action || 'startGyroscope').indexOf('Accelerometer') >= 0 ? 'bark_onAccelerometerChange' : 'bark_onGyroscopeChange';
+    var series = { x: [], y: [], z: [] };
+    var running = false;
+
+    function draw() {
+      var ctx = canvas.getContext('2d');
+      var w = canvas.width = canvas.clientWidth * 2;
+      var h = canvas.height = 240;
+      ctx.clearRect(0, 0, w, h);
+      ['x', 'y', 'z'].forEach(function (axis, i) {
+        ctx.strokeStyle = ['#ef4444', '#22c55e', '#3b82f6'][i]; ctx.lineWidth = 2; ctx.beginPath();
+        series[axis].forEach(function (v, j) {
+          var x = j / 119 * w, y = h / 2 - Math.max(-4, Math.min(4, v)) / 4 * (h / 2 - 6);
+          if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      });
+    }
+    window.addEventListener(stream, function (event) {
+      var d = event.detail || {};
+      ['x', 'y', 'z'].forEach(function (axis) { series[axis].push(Number(d[axis]) || 0); if (series[axis].length > 120) series[axis].shift(); });
+      values.textContent = (d.x || 0).toFixed(2) + ' · ' + (d.y || 0).toFixed(2) + ' · ' + (d.z || 0).toFixed(2);
+      draw();
+    });
+    function stop() {
+      if (!running) return;
+      running = false;
+      toggle.textContent = '开始';
+      run(p.action, Object.assign({}, p.params, { action: (p.params.action || 'startGyroscope').replace('start', 'stop') }));
+    }
+    toggle.addEventListener('click', function () {
+      if (running) return stop();
+      running = true; toggle.textContent = '停止';
+      ['x', 'y', 'z'].forEach(function (axis) { series[axis] = []; });
+      run(p.action, p.params);
+    });
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+    // A stream is what this shape is for: it starts on its own, and the
+    // button stops it. The call still goes through the gesture gate, so the
+    // first start waits for the user when the host requires a gesture.
+    root.appendChild(canvas);
+    root.appendChild(values);
+    root.appendChild(facts);
+    root.appendChild(el('div', { style: 'height:8px' }));
+    root.appendChild(toggle);
+    root.appendChild(el('div', { 'class': 'hint', style: 'text-align:center;margin-top:6px', text: '转动手机，三条曲线是 x / y / z 角速度。离开页面会自动停止。' }));
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.location = function (p) {
+    var coords = el('div', { 'class': 'coords', text: '— · —' });
+    var acc = el('div', { 'class': 'acc', text: '点「读取位置」获取坐标' });
+    root.appendChild(coords);
+    root.appendChild(acc);
+    root.appendChild(el('div', { 'class': 'row', children: [
+      el('button', { id: 'call', type: 'button', 'class': 'primary', text: '读取位置', onclick: async function () {
+        var result = await run(p.action, p.params);
+        if (!result || !result.data) return;
+        var d = result.data;
+        coords.textContent = d.latitude.toFixed(5) + ' · ' + d.longitude.toFixed(5);
+        acc.textContent = '精度约 ' + Math.round(d.accuracy) + ' 米';
+      } }),
+      el('button', { type: 'button', 'class': 'secondary', text: '复制坐标', onclick: function () {
+        if (coords.textContent.indexOf('—') >= 0) return;
+        run('clipboard', { action: 'write', text: coords.textContent + '（精度 ' + acc.textContent.replace('精度约 ', '') + '）', reason: '复制当前位置坐标' });
+      } })
+    ] }));
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  shapes.clipboard = function (p) {
+    var input = el('input', { type: 'text', placeholder: '要写入剪贴板的文字', value: '来自 SDK 体验室' });
+    var output = el('textarea', { rows: '3', readonly: 'readonly', placeholder: '点「读取」后，剪贴板内容显示在这里' });
+    var value = '';
+    root.appendChild(input);
+    root.appendChild(el('div', { style: 'height:8px' }));
+    root.appendChild(el('div', { 'class': 'row', children: [
+      el('button', { id: 'call', type: 'button', 'class': 'primary', text: '读取', onclick: async function () {
+        var result = await run(p.action, { action: 'read' });
+        if (!result || !result.data) return;
+        value = result.data.text || '';
+        output.value = value || '（剪贴板为空）';
+      } }),
+      el('button', { type: 'button', 'class': 'secondary', text: '写入', onclick: function () {
+        var text = input.value;
+        if (!text) { setStatus('先输入要写入的文字', true); return; }
+        run(p.action, { action: 'write', text: text, reason: '把体验室输入的文字写入剪贴板' }).then(function (result) {
+          if (result) setStatus('已写入，可以切到别的 App 粘贴');
+        });
+      } })
+    ] }));
+    root.appendChild(el('div', { style: 'height:8px' }));
+    root.appendChild(output);
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  // Server endpoints: the status line and the body are the result.
+  shapes.http = function (p) {
+    var key = context.pushKey;
+    var base = context.pushBaseURL || 'https://api.drel.app';
+    var response = el('div', { 'class': 'http', text: '点「发送请求」查看 HTTP 状态码和响应体' });
+    var button = el('button', { id: 'call', type: 'button', 'class': 'primary' });
+    var secretKeys = ['device_key', 'deviceKey', 'Authorization'];
+
+    function request() {
+      var params = Object.assign({}, p.params);
+      if (SDKLab.needsKey(p.action)) {
+        if (key) params[secretKeys.find(function (k) { return params.hasOwnProperty(k); }) || 'device_key'] = p.action === 'approval-status' ? 'Bearer ' + key : key;
+      }
+      return params;
+    }
+    function describe(method, url, headers, body) {
+      var lines = [method + ' ' + url.replace(key || '\u0000', '••••')];
+      Object.keys(headers).forEach(function (name) {
+        var shown = /authorization|key/i.test(name) ? '••••' : headers[name];
+        lines.push(name + ': ' + shown);
+      });
+      if (body) lines.push('');
+      if (body) lines.push(typeof body === 'string' ? body.replace(key || '\u0000', '••••') : JSON.stringify(body).replace(key || '\u0000', '••••'));
+      return lines.join('\n');
+    }
+    async function send(method, url, headers, body) {
+      response.textContent = describe(method, url, headers, body) + '\n\n…';
+      var started = Date.now();
+      try {
+        var res = await fetch(url, { method: method, headers: headers, body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
+        var text = await res.text();
+        var summary = 'HTTP ' + res.status + ' ' + res.statusText + ' · ' + (Date.now() - started) + ' ms';
+        response.textContent = describe(method, url, headers, body) + '\n\n' + summary + '\n' + (text || '（空响应体）');
+        tap('response', p.action, { httpStatus: res.status, body: text }, { durationMs: Date.now() - started });
+        setStatus(summary.replace(/••••/g, '••••'), false);
+      } catch (error) {
+        response.textContent = describe(method, url, headers, body) + '\n\n网络错误：' + String(error && error.message || error);
+        tap('error', p.action, { error: String(error && error.message || error) }, { durationMs: Date.now() - started });
+        setStatus('网络错误', true);
+      }
+    }
+
+    if (SDKLab.needsKey(p.action) && !key) {
+      button.disabled = true;
+      button.textContent = '设备未注册推送地址';
+      root.appendChild(el('div', { 'class': 'hint', text: '这个接口要用本机的推送密钥。首页「你的推送地址」还没有生成，先在首页完成推送注册。' }));
+    } else {
+      var params = request();
+      if (p.action === 'push') {
+        button.textContent = '发送测试推送';
+        button.onclick = function () {
+          var body = { device_key: key, title: params.title, body: params.body, url: 'https://drel.app/lab/v1/' };
+          send('POST', base + '/push', { 'Content-Type': 'application/json' }, body);
+        };
+      } else if (p.action === 'bark-push') {
+        button.textContent = '用 Bark 地址发送';
+        button.onclick = function () {
+          send('GET', base + '/' + encodeURIComponent(key) + '/' + encodeURIComponent(params.title) + '/' + encodeURIComponent(params.body), {}, null);
+        };
+      } else if (p.action === 'approval-status') {
+        button.textContent = '查询审批状态';
+        button.onclick = function () {
+          send('GET', base + '/api/v1/approvals/' + encodeURIComponent(params.requestId), { Authorization: 'Bearer ' + key }, null);
+        };
+      } else {
+        button.textContent = '提交审批响应';
+        button.onclick = function () {
+          var values = {};
+          try { values = JSON.parse(params.values || '{}'); } catch (e) {}
+          send('POST', base + '/api/v1/approvals/' + encodeURIComponent(params.requestId) + '/respond',
+               { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+               { actionId: params.actionId, expectedRevision: Number(params.expectedRevision), values: values });
+        };
+      }
+      root.appendChild(el('div', { 'class': 'hint', text: '设备密钥：' + (key ? '••••' + key.slice(-4) : '（未注册）') + '，已自动填入，不会进入调用记录。' }));
+    }
+    root.appendChild(button);
+    root.appendChild(el('div', { style: 'height:8px' }));
+    root.appendChild(response);
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
+  // Host protocols: the page hands off to Drel itself.
+  shapes.host = function (p) {
+    var apps = context.apps || [];
+    var select = el('select', { 'class': 'secondary' });
+    apps.forEach(function (app) { select.appendChild(el('option', { value: app.id, text: app.name })); });
+    var pick = apps.find(function (a) { return a.id === p.params.app_id || a.id === p.params.appId; }) || apps[0];
+    if (pick) select.value = pick.id;
+    var button = el('button', { id: 'call', type: 'button', 'class': 'primary' });
+    var note = el('div', { 'class': 'hint' });
+
+    function target() { return apps.find(function (a) { return a.id === select.value; }); }
+    function link() {
+      var app = target();
+      if (p.action === 'offline') return app && app.offline ? 'drel://app?app_id=' + encodeURIComponent(app.id) + '&route=' + encodeURIComponent(app.startURL) : '';
+      return 'drel://app?app_id=' + encodeURIComponent(app.id) + (p.action === 'route' || p.action === 'app-link' ? '&route=' + encodeURIComponent(p.params.route || app.route || '') : '');
+    }
+    if (!apps.length) {
+      button.disabled = true; button.textContent = '没有已注册的应用';
+      note.textContent = '先在首页添加一个应用，再回来试。';
+    } else if (p.action === 'offline' && !(apps.find(function (a) { return a.offline; }))) {
+      button.disabled = true; button.textContent = '没有带离线包的应用';
+      note.textContent = '注册一个声明了离线包的应用后，这里可以验证离线启动。';
+    } else {
+      button.textContent = p.action === 'offline' ? '离线打开所选应用' : '在 Drel 里打开';
+      note.textContent = p.action === 'offline' ? '打开后可以断网再进，验证离线包能启动。' : '会用 drel://app 链接拉起 Drel 里的这个应用。';
+      button.onclick = function () {
+        var url = link();
+        tap('request', p.action, { url: url });
+        // A non-http scheme from a page hands control to the OS / Drel.
+        window.location.href = url;
+      };
+      if (p.action === 'offline') {
+        apps.filter(function (a) { return a.offline; }).forEach(function (a) { Array.prototype.forEach.call(select.options, function (o) { if (o.value === a.id) o.disabled = false; else o.disabled = true; }); });
+      }
+    }
+    if (apps.length) root.appendChild(select);
+    root.appendChild(el('div', { style: 'height:8px' }));
+    root.appendChild(button);
+    root.appendChild(note);
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
 
   // `runtime` is a page global (window.DrelRuntime), not a bridge action, so
   // its button reads the object and reports it the same way a call reports.
@@ -107,6 +506,20 @@
     var started = Date.now();
     tap('request', 'runtime', {});
     tap('response', 'runtime', window.DrelRuntime || {}, { durationMs: Date.now() - started });
+  }
+
+  function render() {
+    root.textContent = '';
+    if (!pending) return;
+    var params;
+    try { params = parseParams(pending.paramsJson); }
+    catch (e) {
+      root.appendChild(el('div', { 'class': 'hint', text: '参数不是合法 JSON：' + e.message }));
+      return;
+    }
+    var shape = Object.assign({}, pending, { params: params });
+    if (pending.kind === 'read') { shapes.action(Object.assign(shape, { label: '读取 运行环境' })); return; }
+    (shapes[pending.layout] || shapes.action)(shape);
   }
 
   window.drelLab = {
@@ -117,14 +530,15 @@
       try { params = parseParams(paramsJson); } catch (e) { tap('error', action, { error: '参数不是合法 JSON: ' + e.message }); return; }
       run(action, params);
     },
-    prepare: function (action, paramsJson, label) {
-      pending = { action: action, paramsJson: paramsJson, kind: action === 'runtime' ? 'read' : 'call' };
-      var button = document.getElementById('call');
-      button.textContent = (pending.kind === 'read' ? '读取 ' : '调用 ') + (label || action);
-      button.disabled = false;
+    prepare: function (action, paramsJson, label, layout, contextJson) {
+      pending = { action: action, paramsJson: paramsJson, label: label, layout: layout || 'action', kind: action === 'runtime' ? 'read' : 'call' };
+      try { context = contextJson ? JSON.parse(contextJson) : {}; } catch (e) { context = {}; }
+      render();
     },
-    setEnabled: function (enabled) {
-      document.getElementById('call').disabled = !enabled;
+    setEnabled: function (value) {
+      enabled = !!value;
+      var button = root.querySelector('button');
+      if (button) button.disabled = !enabled;
     }
   };
   tap('ready', 'lab', { userAgent: navigator.userAgent, pageVersion: PAGE_VERSION, protocol: 1 });
