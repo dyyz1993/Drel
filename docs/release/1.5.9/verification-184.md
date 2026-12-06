@@ -66,16 +66,42 @@ what the release train ran itself is under [Verification](#verification).
 ## Verification
 
 What the release train itself ran (the numbers above are what the PRs
-reported on their own simulators):
+reported on their own simulators). Machine context: it rebooted this
+morning and another session ran heavy builds, so the 1-minute load swung
+between 42 and 710 — the archive ran inside that window with the load
+guard bypassed on the user's explicit instruction ("那你发车啊，你也可以
+全自动地去调试，全自动去操作"). Slow, not wrong: every gate passed and
+the build is deterministic.
 
-- `bash tools/verify-project-generated.sh` — PASS (357 `.swift` files
-  accounted for, Pods manifest in sync).
+- Alive check (LRN-20261206-007): Debug build of `a76ced0` on a private
+  iPhone 15 / iOS 27.2 simulator — launch PID alive at 20 s **and** 40 s,
+  home screen renders with the SDK Lab card; the `--show-annotation-editor`
+  debug entry renders the new floating toolbar (mosaic / brush / rect /
+  text / width dot, then back / undo / redo / clear / send). Simulator
+  deleted afterwards.
+- `bash tools/verify-project-generated.sh` — PASS (Pods manifest in sync,
+  pin `d4c9110` = WebBridgeKit 1.5.10 in `Podfile.lock`).
 - `python3 tools/verify-release-identity.py --marketing 1.5.9 --build 184`
-  — see the result recorded below after the run.
-- `python3 tools/verify-release-notes.py` — see the result recorded below
-  after the run.
-- Release-purity and signing gates run by
-  `tools/publish-drel-testflight.sh` around the archive — recorded below.
+  — **all checks passed** (on the committed release tree; on the uncommitted
+  worktree it correctly failed with "4 uncommitted changes" first).
+- `python3 tools/verify-release-notes.py` — **all checks passed** (13
+  release directories).
+- Archive + export: `WBK_MARKETING_VERSION=1.5.9 WBK_ARCHIVE_SIGNING=project
+  WBK_SKIP_UPLOAD=1 bash tools/publish-drel-testflight.sh 184` — exit 0 in
+  ~3 minutes at load 700; no `errSecInternalComponent`. Archive:
+  `/tmp/drel-1-5-0-build-184-12-07-0518.xcarchive`; export:
+  `/tmp/drel-184-export-12-07-0518/Drel.ipa` (25,386,387 bytes, SHA-256
+  `b51a62731d658ecb…`). The script's own gates: [OK] 分发签名与生产推送权限符合
+  (distribution signature + production push entitlement), and the Bluetooth
+  allowlist probe marker (`drel.action.bluetooth.allowlisted`) is present in
+  the main binary.
+- Signature: Apple Distribution: xu yingzhou (B45VZCNYU3), TeamIdentifier
+  `B45VZCNYU3`; version 1.5.9, build 184, `com.webbridgekit.superapp`.
+- Upload: `asc builds upload --app 6802806992 --ipa … --test-notes …
+  --locale en-US --wait` — exit 0 in ~2 minutes. **Build
+  `f2b86a37-40c0-4864-a6ee-99f1d5de0beb`, processingState `VALID`,
+  internalBuildState `IN_BETA_TESTING`**, What to Test (en-US) set.
+- Tag: `v1.5.9+184` (annotated) on `a76ced0`, pushed.
 
 ## Known limitations
 
