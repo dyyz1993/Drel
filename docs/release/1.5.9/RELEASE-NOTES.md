@@ -1,6 +1,6 @@
 # Drel 1.5.9 What's New
 
-Status: release notes for 1.5.9 (build 183), prepared 2026-12-06.
+Status: release notes for 1.5.9 (build 184), prepared 2026-12-07.
 
 1.5.9 lets an authorized web app take a screenshot of itself and hand it back after the user marks it, so a chat can look at what is wrong in the UI.
 The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on every interface and seven example apps.
@@ -9,6 +9,10 @@ The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on ev
 
 ```text
 Drel 1.5.9 更新
+
+• 截图反馈升级：现在截取的是当前应用的完整画面（之前只截网页卡片本身），标注工具也全部换新——工具条悬浮可拖动，避开要标注的位置
+• 标注界面支持双指缩放：最小是整个画面，放大到 8 倍查看细节，放大后四周留出 20pt 余量，把要标注的角落挪离屏幕边缘也好操作
+• 新增画笔工具：细 / 中 / 粗三种笔触一键切换；新增「重做」；文字标注支持换行（Enter 换行，「完成」落图）；框选默认线宽更细
 
 • 已授权的网页应用可以截图反馈：点击页面上的按钮后弹出授权确认，截图进入标注界面，可双指放大、框选、打字、马赛克、撤销；可以直接发送，也可以标完再发
 • 马赛克是真正的打码：拖选的区域会被像素化，原内容不可还原，适合遮住密钥、手机号等
@@ -32,7 +36,10 @@ Drel 1.5.9 更新
 ## en-US
 
 ```text
-Drel 1.5.9
+
+• Screenshot feedback now captures the app's full interface as the user sees it (previously only the web card itself), and the annotation tools are all new — the toolbar floats and can be dragged anywhere, out of the way of what you are marking
+• The editor supports pinch zoom: minimum shows the whole picture, zoom in up to 8x for detail, and a 20pt margin on every side lets you park the corner you are annotating clear of the screen edges
+• New brush tool with three widths (fine / medium / thick), a redo button, text marks now support line breaks (Enter for a new line, Done to commit), and the rectangle defaults to a thinner line
 
 • Authorized web apps can now capture a screenshot for feedback: tap a button in the page, confirm the permission, annotate (pinch to zoom, rectangles, mosaic, text, undo), and send with or without marking
 • The mosaic is a real redaction: the dragged region is pixelated and the original content cannot be recovered, for keys, phone numbers and the like
