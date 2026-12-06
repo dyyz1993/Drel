@@ -83,6 +83,12 @@ if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]] && [[ "$EXPECTED_BUILD" -ge 174 ]]; th
         || fail "libwebp encoder is not linked: captureScreenshot cannot produce WebP"
     rm -f "$STRINGS_TMP"
 fi
+# From build 183 the release surface includes Bluetooth scanning, so its
+# allowlist entry must be compiled into the shipped binary.
+if [[ "$EXPECTED_VERSION" != 1.5.[0-7] ]] && [[ "$EXPECTED_BUILD" -ge 183 ]]; then
+    strings -a "$APP_PATH/Drel" | grep -F -- 'drel.action.bluetooth.allowlisted' >/dev/null \
+        || fail "bluetooth allowlist marker missing: DREL_183_BLUETOOTH is not enabled"
+fi
 DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$APP_PATH" \
     || fail "shipped binary needs a purpose string that the Store build strips"
 [[ -z "$(value NSAppTransportSecurity:NSAllowsArbitraryLoads)" ]] || fail "arbitrary HTTP loading leaked"

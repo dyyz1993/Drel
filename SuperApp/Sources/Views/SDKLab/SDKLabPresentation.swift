@@ -17,6 +17,8 @@ enum SDKLabPresentation: String, CaseIterable {
     case image
     /// A location fix: coordinates and accuracy, no map.
     case location
+    /// A Bluetooth scan: the adapter state and the devices found nearby.
+    case bluetooth
     /// A clipboard: read and write buttons with the text in between.
     case clipboard
     /// A server endpoint: shows the HTTP status line and body.
@@ -35,6 +37,7 @@ enum SDKLabPresentation: String, CaseIterable {
         "captureScreenshot": .capture,
         "pickImage": .image,
         "getLocation": .location,
+        "bluetooth": .bluetooth,
         "clipboard": .clipboard,
         "push": .http,
         "bark-push": .http,
@@ -43,7 +46,6 @@ enum SDKLabPresentation: String, CaseIterable {
         "route": .host,
         "app-link": .host,
         "offline": .host,
-        "bluetooth": .action,
         "vibrate": .action,
         "haptic": .action,
         "share": .action,
@@ -65,6 +67,7 @@ enum SDKLabPresentation: String, CaseIterable {
         case .capture: return 200
         case .image: return 280
         case .location: return 150
+        case .bluetooth: return 300
         case .clipboard: return 210
         case .http: return 200
         case .host: return 110
@@ -76,7 +79,7 @@ enum SDKLabPresentation: String, CaseIterable {
     /// shapes whose page carries its own controls do not need a second one.
     var showsParameterForm: Bool {
         switch self {
-        case .video, .audio, .sensor, .capture, .image, .location, .clipboard, .host:
+        case .video, .audio, .sensor, .capture, .image, .location, .bluetooth, .clipboard, .host:
             return false
         case .http, .action:
             return true
@@ -92,6 +95,7 @@ enum SDKLabPresentation: String, CaseIterable {
         case .capture: return "截图并标注"
         case .image: return "选择并预览图片"
         case .location: return "读取当前位置"
+        case .bluetooth: return "扫描附近蓝牙设备"
         case .clipboard: return "读取或写入剪贴板"
         case .http: return "发送请求"
         case .host: return "在 Drel 里打开"
@@ -108,6 +112,7 @@ enum SDKLabPresentation: String, CaseIterable {
         case .capture: return "截图标注"
         case .image: return "选择图片"
         case .location: return "当前位置"
+        case .bluetooth: return "附近蓝牙设备"
         case .clipboard: return "剪贴板"
         case .http: return "发送请求"
         case .host: return "在 Drel 里打开"

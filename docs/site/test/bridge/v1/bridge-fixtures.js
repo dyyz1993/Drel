@@ -57,6 +57,7 @@
   function stateText(record) {
     if (record.state === "success") return "成功 " + record.durationMs + "ms";
     if (record.state === "error") return "失败 " + record.durationMs + "ms";
+    if (record.state === "event") return "事件";
     if (record.state === "sent") return "已发出 · 待返回";
     return "待发送";
   }
@@ -179,6 +180,26 @@
     } else {
       complete(record, "success", payload && "data" in payload ? payload.data : payload);
     }
+  };
+
+  // Native events (a Bluetooth device found, the adapter state changed) belong
+  // to no request. Each event name keeps one entry that updates in place, so
+  // a running scan shows its latest device instead of flooding the log.
+  var eventRecords = {};
+  // A bridge that is already on the page keeps delivering its events.
+  var deliverEvent = window.BarkBridge.receiveEvent;
+  window.BarkBridge.receiveEvent = function (event, data) {
+    if (!event) return;
+    if (typeof deliverEvent === "function") deliverEvent(event, data);
+    var record = eventRecords[event];
+    if (!record) {
+      record = newRequest(event, {}, "BarkBridge.receiveEvent");
+      record.event = true;
+      eventRecords[event] = record;
+    }
+    record.response = safeValue(data);
+    record.state = "event";
+    render(record);
   };
 
   function copyText(text) {

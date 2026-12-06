@@ -65,6 +65,19 @@ ASSIGN_LINE=$(grep -n -F 'WebBridgeHostCapabilityPolicy.nativeActionAllowlist = 
 INSERT_LINE=$(grep -n -F 'nativeActionAllowlist?.insert("captureScreenshot")' SuperApp/Sources/AppDelegate.swift | head -1 | cut -d: -f1)
 [[ -n "$ASSIGN_LINE" && -n "$INSERT_LINE" && "$INSERT_LINE" -gt "$ASSIGN_LINE" ]] \
     || fail "captureScreenshot must be allowlisted AFTER the list assignment (assign at $ASSIGN_LINE, insert at $INSERT_LINE)"
+BLUETOOTH_ACTION="SuperApp/Sources/Configuration/DrelBluetoothAction.swift"
+rg -q -F 'DrelBluetoothAction.allowlistIfEnabled()' SuperApp/Sources/AppDelegate.swift || fail "bluetooth action is never allowlisted"
+rg -q -F 'nativeActionAllowlist?.insert("bluetooth")' "$BLUETOOTH_ACTION" || fail "bluetooth allowlist insert missing"
+rg -q -F 'drel.action.bluetooth.allowlisted' "$BLUETOOTH_ACTION" || fail "bluetooth probe missing"
+# The flag is off in Debug, so no unit test ever compiles this body: the 183
+# Store build failed on a missing framework import while every Debug gate was
+# green. A file that names the host policy has to import it.
+rg -q '^import WebBridgeKit$' "$BLUETOOTH_ACTION" || fail "bluetooth action does not import WebBridgeKit: the flag-on Store build cannot compile"
+# Same ordering contract as captureScreenshot: the insert must run after the assignment.
+BLUETOOTH_LINE=$(grep -n -F 'DrelBluetoothAction.allowlistIfEnabled()' SuperApp/Sources/AppDelegate.swift | head -1 | cut -d: -f1)
+[[ -n "$ASSIGN_LINE" && -n "$BLUETOOTH_LINE" && "$BLUETOOTH_LINE" -gt "$ASSIGN_LINE" ]] \
+    || fail "bluetooth must be allowlisted AFTER the list assignment (assign at $ASSIGN_LINE, call at $BLUETOOTH_LINE)"
+rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_183_BLUETOOTH' || fail "bluetooth policy flag missing"
 rg -q -F 'DrelCaptureEditorPresenter.installAsCaptureEditor()' SuperApp/Sources/AppDelegate.swift || fail "screenshot editor is never installed"
 rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_159_SCREEN_CAPTURE' || fail "screenshot capture policy flag missing"
 rg -q 'allowedActions.contains\(action\)' "$FRAMEWORK/Sources/Core/WebJavaScriptBridge.swift" || fail "SDK does not enforce the host action allowlist"

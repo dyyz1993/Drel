@@ -111,6 +111,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         #if DREL_159_SCREEN_CAPTURE
         WebBridgeHostCapabilityPolicy.nativeActionAllowlist?.insert("captureScreenshot")
         #endif
+        DrelBluetoothAction.allowlistIfEnabled()
         WebBrowserManager.shared.webGrantsPresenter = nil
         #else
         WebBridgeHostCapabilityPolicy.containerOnlyOverride = false
