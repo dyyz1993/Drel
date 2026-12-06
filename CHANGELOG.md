@@ -20,6 +20,16 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- A debug button on every one of the SDK Lab's 23 interfaces (build 182),
+  shaped by what the interface does: `pickVideo` plays the picked video,
+  `audioLevel` is a hold-to-record button with a live waveform, `sensors`
+  starts on entry and draws three live curves, `captureScreenshot` shows the
+  shot, `push` / `bark-push` / the approval endpoints send a real request
+  with the device's own push key and show the status line and response body,
+  `route` / `app-link` / `offline` open a registered app in Drel. The eight
+  interfaces that had no button are covered. — Scope: `App` — Verified:
+  `simulator` —
+  Evidence: [docs/release/1.5.9/verification-182.md](docs/release/1.5.9/verification-182.md)
 - The SDK Lab's example apps open in a draggable panel (build 180): an 80%
   sheet that can be dragged down to close or pushed up to full screen, with
   the same page kept across both. Every interface has a Lucide icon, and
@@ -77,6 +87,14 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- `drel://app` links from the lab page were cancelled by the web view's
+  navigation policy, so 在 Drel 里打开 did nothing (build 182). The policy
+  now hands a `drel://app` link to the system, which routes it back through
+  Drel's own trusted-app check; other custom schemes are still cancelled.
+- The Worker answered the lab page's CORS preflight with 404, so 发送测试推送
+  was stopped by the browser before it was sent (build 182). `OPTIONS` on the
+  push and approval routes from `https://drel.app` now answers 204 with an
+  exact allow-origin (no `*`); other origins get no CORS header.
 - A lab example opened in the new panel answered「这个页面要在 Drel 里打开才能
   读取陀螺仪」— while running inside Drel (build 181, found on a device
   running build 180). `window.BarkBridge` is not injected by the bridge
