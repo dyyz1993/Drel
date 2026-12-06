@@ -20,6 +20,13 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- The SDK Lab's example apps open in a draggable panel (build 180): an 80%
+  sheet that can be dragged down to close or pushed up to full screen, with
+  the same page kept across both. Every interface has a Lucide icon, and
+  `docs/sdk-lab-coverage.md` lists for each interface its icon, unit tests,
+  device button and example app, with the gaps called out. — Scope: `App` —
+  Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-180.md](docs/release/1.5.9/verification-180.md)
 - 从首页移除 in the long-press app sheet (build 178). The sheet shows it
   only for apps that are on the home grid, asks for confirmation, and the
   app can be added back from the app center. Until now nothing could take a
