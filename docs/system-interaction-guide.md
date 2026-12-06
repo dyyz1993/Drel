@@ -97,7 +97,7 @@
 ### 1.3 JS→Native 调用流程
 
 ```
-JS: window.WebBridge.call('haptic.impact', { style: 'medium' })
+JS: window.BarkBridge.callNative('haptic', { style: 'medium' })
 
 ↓ WKScriptMessageHandler.userContentController(_:didReceive:)
 
@@ -106,7 +106,7 @@ WebJavaScriptBridge:
   2. handlersLock.lock()
   3. 查找 nativeHandlers["haptic"] 或 handlerFactories["haptic"]
   4. 若是工厂，创建实例并缓存
-  5. handler.handle(name: "impact", params: {style:"medium"})
+  5. handler.handle(body: message)   ← handler 从 body["params"] 读参数
   6. 通过 evaluateJavascript 回调 JS callback
 ```
 
