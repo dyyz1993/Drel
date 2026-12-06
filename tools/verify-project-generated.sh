@@ -18,6 +18,8 @@
 #   (c) Pods/Manifest.lock is not byte-identical to Podfile.lock;
 #   (d) a Sources build phase references a .swift that no longer exists;
 #   (e) a .swift that project.yml compiles is referenced by no Sources phase.
+#   (f) a Sources build phase compiles a .swift that project.yml no longer
+#       lists (an added `excludes`, or a sources entry that was removed).
 #
 # "Compiled per project.yml" is derived from every target's `sources:` entries
 # (`path`, `excludes`, `includes`, `type`, `buildPhase`, `optional`), mirroring
@@ -46,6 +48,27 @@ US=$'\037' # unit separator: field delimiter for the parsers
 PROBLEMS=()
 problem() { PROBLEMS+=("$1"); }
 MAX_LIST=50 # problems listed per kind before "and N more"
+
+# filesystem path of a repo-relative (or absolute) project path
+fs_path() {
+  if [[ "$1" == /* ]]; then printf '%s' "$1"; else printf '%s' "$ROOT/$1"; fi
+}
+
+# report_set <sorted list> <prefix> <suffix>: one problem per line, capped.
+report_set() {
+  local list="$1" prefix="$2" suffix="$3" n=0 listed=0 path
+  while IFS= read -r path; do
+    [[ -n "$path" ]] || continue
+    n=$((n + 1))
+    if [[ "$listed" -lt "$MAX_LIST" ]]; then
+      problem "$prefix$path$suffix"
+      listed=$((listed + 1))
+    fi
+  done <<<"$list"
+  if [[ "$n" -gt "$listed" ]]; then
+    problem "... and $((n - listed)) more: $prefix<path>$suffix"
+  fi
+}
 
 # ---------------------------------------------------------------------------
 # project.yml -> one record per `sources:` entry
@@ -148,7 +171,7 @@ BEGIN { state = "TOP"; t1 = t2 = t3 = t4 = t5 = -1; saw_targets = 0; EXIT = 0; L
     if (state == "TARGETS") {
       if (indent <= 0) { state = "TOP"; continue }
       if (t1 < 0) t1 = indent
-      if (indent != t1) fail("expected a target name at this indentation, got: " content)
+      if (indent != t1) { fail("expected a target name at this indentation, got: " content); break }
       if (content !~ /^[^ \t#]+:$/ || content ~ /^- /) fail("expected a target name, got: " content)
       target = substr(content, 1, length(content) - 1)
       t2 = -1; state = "TARGET"; break
@@ -554,6 +577,7 @@ fi
 # ---------------------------------------------------------------------------
 EXPECTED_RAW=""
 N_ENTRIES=0
+SPEC_INCOMPLETE=0 # a listed path is unusable, so the derived set is partial
 if [[ -f "$SPEC" ]]; then
   YML_RC=0
   YML_OUT="$(awk "$AWK_YML" "$SPEC" 2>&1)" || YML_RC=$?
@@ -571,11 +595,12 @@ if [[ -f "$SPEC" ]]; then
     if [[ ! -e "$srcpath" ]]; then
       if [[ "$optional" != "1" ]]; then
         problem "project.yml target \"$target\" lists a source path that does not exist: $srcpath -- $REGEN"
+        SPEC_INCOMPLETE=1
       fi
       continue
     fi
     case "$srcpath" in
-      *'*'*|*'?'*|*'['*) problem "unsupported glob in a project.yml source path: $srcpath -- extend tools/verify-project-generated.sh"; continue ;;
+      *'*'*|*'?'*|*'['*) problem "unsupported glob in a project.yml source path: $srcpath -- extend tools/verify-project-generated.sh"; SPEC_INCOMPLETE=1; continue ;;
     esac
     base="$srcpath"
     entry_out=""
@@ -626,8 +651,7 @@ fi
 if [[ "$PROJECT_STATE" == "ok" ]]; then
   while IFS=$'\t' read -r target path; do
     [[ -n "$path" ]] || continue
-    if [[ "$path" == /* ]]; then on_disk="$path"; else on_disk="$ROOT/$path"; fi
-    if [[ ! -f "$on_disk" ]]; then
+    if [[ ! -f "$(fs_path "$path")" ]]; then
       problem "Sources phase of target \"$target\" references a file missing on disk: $path -- $REGEN"
     fi
   done <<<"$REFERENCED"
@@ -640,20 +664,19 @@ if [[ "$PROJECT_STATE" == "ok" && "$SPEC_STATE" == "ok" ]]; then
   else
     REFERENCED_SORTED="$(printf '%s\n' "$REFERENCED" | awk -F '\t' 'NF >= 2 { print $NF }' | LC_ALL=C sort -u)"
     UNREFERENCED="$(comm -23 <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$REFERENCED_SORTED"))"
-    if [[ -n "$UNREFERENCED" ]]; then
-      N_UNREF=0
-      LISTED=0
+    report_set "$UNREFERENCED" "" " is compiled per $SPEC but referenced by no Sources build phase -- $REGEN"
+
+    # (f) the other direction: the spec stopped compiling a file that the
+    # generated project still compiles (added `excludes`, removed sources entry).
+    # Files missing on disk are already reported by (d); a partial spec would
+    # only produce follow-up noise, so that case is skipped.
+    if [[ "$SPEC_INCOMPLETE" -eq 0 ]]; then
+      NOT_LISTED=""
       while IFS= read -r path; do
         [[ -n "$path" ]] || continue
-        N_UNREF=$((N_UNREF + 1))
-        if [[ "$LISTED" -lt "$MAX_LIST" ]]; then
-          problem "$path is compiled per $SPEC but referenced by no Sources build phase -- $REGEN"
-          LISTED=$((LISTED + 1))
-        fi
-      done <<<"$UNREFERENCED"
-      if [[ "$N_UNREF" -gt "$LISTED" ]]; then
-        problem "... and $((N_UNREF - LISTED)) more .swift files referenced by no Sources build phase (first $LISTED listed) -- $REGEN"
-      fi
+        [[ -f "$(fs_path "$path")" ]] && NOT_LISTED="${NOT_LISTED}${path}"$'\n'
+      done <<<"$(comm -13 <(printf '%s\n' "$EXPECTED") <(printf '%s\n' "$REFERENCED_SORTED"))"
+      report_set "$NOT_LISTED" "" " is compiled by a Sources build phase but no longer listed in $SPEC -- $REGEN"
     fi
   fi
 fi

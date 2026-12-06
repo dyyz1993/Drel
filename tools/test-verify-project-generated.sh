@@ -37,8 +37,8 @@ mkdir -p "$OUT"
 ##   App/Resources/logo.png, Tests/T.swift, Other/New.swift
 ##
 ## Knobs (environment) for the red cases:
-##   SPEC_MODE       normal | root_only_skip | inline_sources | missing_path | optional_missing_path
-##                   dir_then_file (a single-file sources entry right after a directory entry)
+##   SPEC_MODE       normal | root_only_skip | exclude_b | inline_sources | missing_path
+##                   optional_missing_path | dir_then_file (a single-file entry after a directory entry)
 ##   PBX_FORMAT      multiline (Xcode/CocoaPods) | oneline (XcodeGen) | mixed (XcodeGen 2.49)
 ##   CP_PHASE        0 removes the "[CP] Check Pods Manifest.lock" phase
 ##   SINGLE_FILE     1 adds App/Single.swift (file entry) to the generated project
@@ -58,6 +58,7 @@ write_spec() {
   case "${SPEC_MODE:-normal}" in
     normal) ;;
     root_only_skip) excludes=$'        excludes:\n          - "Info.plist"\n          - "Skip.swift"' ;;
+    exclude_b) excludes=$'        excludes:\n          - "Info.plist"\n          - "**/Skip.swift"\n          - "**/B.swift"' ;;
     dir_then_file) after_excludes=$'\n      - App/Single.swift' ;;
     missing_path) first_entry='      - path: App/Missing' ;;
     optional_missing_path) first_entry=$'      - path: App/Missing\n        optional: true\n      - path: App/Sources' ;;
@@ -457,7 +458,7 @@ run_case "(e) file entry after a directory entry, unreferenced" 1 "App/Single.sw
 ## The listing is capped but the count stays exact.
 make_fixture
 for i in $(seq -w 1 60); do echo "let n$i = 0" >"$FX/App/Sources/Generated$i.swift"; done
-run_case "(e) 60 unreferenced files: 50 listed, count exact" 1 "and 10 more .swift files" "FAIL (51)"
+run_case "(e) 60 unreferenced files: 50 listed, count exact" 1 "and 10 more" "FAIL (51)"
 
 ## An unparseable project must fail loudly, never pass.
 make_fixture
@@ -467,6 +468,15 @@ run_case "pbxproj is not a project file" 1 "cannot parse Drel.xcodeproj/project.
 ## --- excludes follow XcodeGen semantics ----------------------------------
 make_fixture root_only_skip
 run_case "excludes glob is relative to the entry (Sub/Skip.swift still compiled)" 1 "App/Sources/Sub/Skip.swift is compiled per project.yml"
+
+## --- (f) the spec stopped compiling a file the project still compiles -----
+make_fixture exclude_b
+run_case "(f) excludes added in project.yml, project still compiles B.swift" 1 \
+  "App/Sources/Sub/B.swift is compiled by a Sources build phase but no longer listed in project.yml" "FAIL (1)"
+
+make_fixture exclude_b
+APP_IN_PHASE="A PLUS" write_pbxproj
+run_case "(f) sanity: same spec after regeneration passes" 0
 
 ## --- project.yml problems are loud, never silent -------------------------
 make_fixture inline_sources
