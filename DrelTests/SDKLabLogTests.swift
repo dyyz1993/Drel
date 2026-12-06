@@ -264,7 +264,7 @@ final class SDKLabVerdictTests: XCTestCase {
                                "pickImage", "pickVideo", "getLocation", "share", "fullscreen", "clipboard",
                                "addToHomeScreen", "runtime", "getCapabilities",
                                "push", "barkPush", "approvalStatus", "approvalResponse",
-                               "route", "appLink", "offline"])
+                               "route", "appLink", "offline", "openPreview"])
         // A new entry must say how its device card looks; `interface(_:)`
         // falls back to `.action`, so pin the table to the catalogue.
         XCTAssertEqual(Set(SDKLabPresentation.byInterface.keys), Set(interfaces.map(\.id)),
