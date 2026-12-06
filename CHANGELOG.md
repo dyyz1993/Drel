@@ -19,6 +19,30 @@ Each release line carries three pieces of evidence:
 ## [1.5.9] — 2026-12-05
 
 ### Added
+- Screenshot feedback now captures the phone screen as the user sees it
+  (build 184): `captureScreenshot` gains `scope: "screen" | "page"` — the
+  lab's 截图标注 card opts into `screen`, which renders the host app's whole
+  interface (every window of the active scene, native resolution, without
+  the system status bar) instead of snapshotting the calling web view only.
+  `page` stays the SDK default, so existing callers are unchanged
+  (WebBridgeKit 1.5.10, framework #34; Drel #110, #111). — Scope:
+  `App, Bridge` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-184.md](docs/release/1.5.9/verification-184.md)
+- The annotation editor is rebuilt around annotating a zoomed-in corner
+  (build 184): the toolbar is now a floating pill the user drags anywhere (a
+  drag moves it, a tap activates the touched control), the canvas fills the
+  whole screen at minimum zoom and pinch-zooms to 8× with a 20 pt pan margin
+  on every side so a zoomed region can be parked clear of the edges, a brush
+  tool joins 马赛克 / 框选 / 文字 with a three-step width cycler (细 / 中 /
+  粗), redo joins undo, text marks are edited in place with Enter inserting
+  a line break and 完成 committing, and the rectangle defaults to a thinner
+  2.5 pt line (Drel #110). — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-184.md](docs/release/1.5.9/verification-184.md)
+- The SDK Lab page (2.3.2, deployment `273b4635`) carries the screen-scope
+  capture hint, and the framework pin moves to WebBridgeKit 1.5.10
+  (`d4c9110`) so Store builds compile the screen scope (Drel #111). —
+  Scope: `Website` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-184.md](docs/release/1.5.9/verification-184.md)
 
 - `bluetooth` is open in the SDK Lab (build 183). It answered「宿主未开放」
   although the framework's handler was complete: Drel's action allowlist

@@ -1,16 +1,21 @@
 # Drel 1.5.9 App Review Notes
 
-Status: prepared 2026-12-06 for build 183 (TestFlight).
+Status: prepared 2026-12-07 for build 184 (TestFlight).
 
 ## What changed
 
 1.5.9 adds one user-initiated media action and one hardware action to the
 surface a trusted web app can use, and finishes the SDK Lab:
 
-- `captureScreenshot` — takes a snapshot of the page's own content (rendered
-  by WebKit in the web process; no native chrome, keyboard or other apps),
-  optionally opens a host annotation editor, encodes the result on device and
-  returns a short-lived local URL to the page. The web app must hold the
+- `captureScreenshot` — takes a snapshot (by default of the page's own
+  content, rendered by WebKit in the web process; no native chrome, keyboard
+  or other apps), optionally opens a host annotation editor, encodes the
+  result on device and returns a short-lived local URL to the page. From
+  build 184 the web app may ask for `scope: "screen"`, which captures the
+  Drel app's own interface — every window of the app, still nothing outside
+  the app; the iOS status bar is drawn by the OS and is not included. The
+  same in-app `fileExport` grant covers both scopes, the call still must
+  follow a user gesture, and Drel still uploads nothing. The web app must hold the
   user's in-app grant for the `fileExport` capability — the same branded,
   revocable consent panel that already covers exporting a file to a page —
   and the call must follow a user gesture in the page; a page cannot
@@ -22,9 +27,11 @@ surface a trusted web app can use, and finishes the SDK Lab:
   got nine times the pixels — about 19 million for a 393×600 pt panel).
 - Parameters: `edit` (default `true`), `format` (`webp` default, `jpeg`,
   `png`), `quality` (1.0 = lossless for webp), `maxDimension` (0 = original).
-- Annotation editor — pinch to zoom (1×–5×), rectangle marks, mosaic,
-  text, undo, clear, cancel. "Send" works with or without marks. It is host
-  UI shipped in the app, not a web view. The mosaic (build 175) downsamples
+- Annotation editor — pinch to zoom (1×–8×, minimum shows the whole
+  picture), rectangle marks, freehand brush with three widths, mosaic,
+  multi-line text, undo, redo, clear, cancel, and a floating toolbar the
+  user can drag out of the way. "Send" works with or without marks. It is
+  host UI shipped in the app, not a web view. The mosaic (build 175) downsamples
   the dragged region and scales it back up, so what was under it is not
   recoverable from the exported file; it reads no data and sends nothing.
 - WebP encoding uses libwebp (BSD-3-Clause, Google), linked statically
