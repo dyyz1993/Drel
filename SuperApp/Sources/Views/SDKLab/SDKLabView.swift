@@ -172,11 +172,7 @@ private struct SDKLabInterfaceRow: View {
 
     var body: some View {
         HStack(spacing: ThemeTokens.Spacing.md) {
-            Image(uiImage: LucideIcon.terminal.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
-                .renderingMode(.template)
-                .foregroundColor(Color.appPrimary)
-                .frame(width: 34, height: 34)
-                .background(Color(ThemeTokens.Color.primarySoft), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.sm))
+            SDKLabIconBadge(lucideId: interface.icon, side: 34)
             VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xxs) {
                 Text(interface.name)
                     .font(Font.app(ThemeTokens.Typography.rowTitle))
@@ -196,6 +192,24 @@ private struct SDKLabInterfaceRow: View {
                 .foregroundColor(Color.appTextTertiary)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// An interface's Lucide glyph in a rounded tile of the primary soft tint.
+struct SDKLabIconBadge: View {
+    let lucideId: String
+    let side: CGFloat
+
+    var body: some View {
+        Image(uiImage: UIImage(lucideId: lucideId) ?? UIImage())
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .foregroundColor(Color.appPrimary)
+            .frame(width: side * 0.59, height: side * 0.59)
+            .frame(width: side, height: side)
+            .background(Color(ThemeTokens.Color.primarySoft), in: RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.sm))
+            .accessibilityHidden(true)
     }
 }
 
@@ -229,17 +243,20 @@ private struct SDKLabInterfaceView: View {
     private var exampleApps: [SDKLabExampleApp] { SDKLabExampleApps.apps(for: interface.id) }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
-            Text(interface.name)
-                .font(Font.app(ThemeTokens.Typography.display))
-                .foregroundColor(Color.appText)
-                .accessibilityAddTraits(.isHeader)
-            Text(interface.symbol)
-                .font(Font.app(ThemeTokens.Typography.monospaceBody))
-                .foregroundColor(Color.appPrimary)
-            Text(interface.summary)
-                .font(Font.app(ThemeTokens.Typography.metadata))
-                .foregroundColor(Color.appTextSecondary)
+        HStack(alignment: .top, spacing: ThemeTokens.Spacing.md) {
+            SDKLabIconBadge(lucideId: interface.icon, side: 52)
+            VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
+                Text(interface.name)
+                    .font(Font.app(ThemeTokens.Typography.display))
+                    .foregroundColor(Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                Text(interface.symbol)
+                    .font(Font.app(ThemeTokens.Typography.monospaceBody))
+                    .foregroundColor(Color.appPrimary)
+                Text(interface.summary)
+                    .font(Font.app(ThemeTokens.Typography.metadata))
+                    .foregroundColor(Color.appTextSecondary)
+            }
         }
     }
 
