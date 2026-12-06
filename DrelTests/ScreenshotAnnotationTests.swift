@@ -364,6 +364,37 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 0, y: 0, width: 0, height: 0)))
     }
 
+    // MARK: - Marks are visible while editing
+
+    /// The marks are drawn on a transparent overlay above the screenshot.
+    /// Drawn on the canvas itself they sat beneath the opaque image and the
+    /// user annotated blind, seeing the result only after sending — seen on
+    /// an iPhone 13 running build 184. This renders the real canvas view
+    /// hierarchy and reads the pixel on a rectangle mark's edge.
+    @MainActor
+    func testMarksAreVisibleAboveTheScreenshotWhileEditing() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let canvas = ScreenshotAnnotationCanvasView(image: solidColor(CGSize(width: 200, height: 200), color: .white))
+        canvas.frame = window.bounds
+        window.addSubview(canvas)
+        window.makeKeyAndVisible()
+        canvas.layoutIfNeeded()
+        defer { window.isHidden = true }
+
+        canvas.append(.rect(CGRect(x: 20, y: 20, width: 160, height: 160)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let rendered = UIGraphicsImageRenderer(size: canvas.bounds.size, format: format).image { _ in
+            canvas.drawHierarchy(in: canvas.bounds, afterScreenUpdates: true)
+        }
+        // The rectangle's top edge runs through (100, 20); a white pixel there
+        // means the mark is hidden under the screenshot.
+        XCTAssertFalse(isWhite(pixelColor(of: rendered, at: CGPoint(x: 100, y: 20))),
+                       "the rectangle mark must be visible on top of the screenshot")
+        XCTAssertTrue(isWhite(pixelColor(of: rendered, at: CGPoint(x: 100, y: 100))),
+                      "inside the frame the screenshot stays untouched")
+    }
+
     // MARK: - Brush and redo (phone-screen editor)
 
     func testUndoThenRedoRestoresTheMark() {
