@@ -573,6 +573,9 @@ jobs:
       - name: SDK Lab page behaviour (Node, no browser)
         run: node --test tools/test-drel-lab-page.mjs
 
+      - name: SDK Lab example apps (Node, no browser)
+        run: node --test tools/test-drel-lab-examples.mjs
+
       - name: Website links, demos and asset digests
         run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
 

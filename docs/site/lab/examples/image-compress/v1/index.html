@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>图片压缩对比 · Drel SDK 示例</title>
+<style>* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: #f7f8fc; color: #1d2033; }
+body { font: 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; line-height: 1.45; -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 560px; margin: 0 auto; padding: 20px 20px calc(28px + env(safe-area-inset-bottom)); }
+h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -.3px; }
+h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.lede { margin: 0 0 4px; color: #61667e; font-size: 15px; line-height: 1.5; }
+.meta { margin: 0 0 14px; color: #8a8fa3; font-size: 12px; }
+.card { margin-top: 12px; padding: 16px; border: 1px solid #e7e9f4; border-radius: 14px; background: #fff; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; min-width: 0; }
+.primary { display: block; width: 100%; min-height: 44px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 12px; background: #4f6af6; color: #fff; font-size: 17px; font-weight: 600; }
+.primary:disabled { background: #c9ced6; }
+.secondary { min-height: 44px; padding: 0 12px; border: 1px solid #c9ced6; border-radius: 12px; background: transparent; color: inherit; font-size: 15px; font-weight: 500; }
+.secondary:disabled { opacity: .5; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid #c9ced6; border-radius: 22px; background: transparent; color: inherit; font-size: 14px; font-weight: 500; }
+.chip small { font-size: 12px; font-weight: 400; opacity: .75; }
+.chip[aria-pressed="true"] { border-color: #4f6af6; background: #4f6af6; color: #fff; }
+.hint { margin: 8px 0 0; color: #6b7280; font-size: 12px; line-height: 1.45; }
+.status { min-height: 18px; margin: 12px 0 0; color: #4f6af6; font-size: 13px; text-align: center; }
+.status.failed { color: #ef4444; }
+.value { font-variant-numeric: tabular-nums; font-weight: 700; }
+.mono { font: 13px ui-monospace, Menlo, monospace; }
+.hint code { font: 12px ui-monospace, Menlo, monospace; }
+[hidden] { display: none !important; }
+/* 使用前须知 — the SDK Lab page's notice (warning / warningSoft tokens). */
+.warn { margin-bottom: 12px; padding: 10px 12px 10px 11px; border-left: 3px solid #d97706; border-radius: 12px; background: #fff4e5; color: #1a1d2e; font-size: 12px; line-height: 1.5; }
+.warn-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.warn-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.warn svg { flex: none; width: 14px; height: 14px; margin-top: 2px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.warn-title svg { margin-top: 0; }
+.field-label { margin: 12px 0 6px; color: #61667e; font-size: 13px; }
+h2 + .field-label { margin-top: 0; }
+.row .primary, .row .secondary { margin-top: 12px; }
+.preview { display: block; width: 100%; max-height: 240px; object-fit: contain; border-radius: 10px; background: #eceef4; }
+.facts { margin-top: 8px; color: #61667e; font-size: 12px; }
+.meter { height: 8px; margin-top: 10px; border-radius: 6px; background: #e7e9f4; overflow: hidden; }
+.meter i { display: block; width: 0; height: 100%; border-radius: 6px; background: linear-gradient(90deg,#5147c9,#2b9b86); transition: width .2s; }
+#ratio { color: #1d2033; }
+
+@media (prefers-color-scheme: dark) {
+  html, body { background: #15161c; color: #eceef4; }
+  .lede, .meta { color: #9aa0b4; }
+  .card { border-color: #2a2d38; background: #1c1f2b; }
+  .primary:disabled { background: #484c58; color: #b9bdc8; }
+  .secondary, .chip { border-color: #3a3f4d; color: #eceef4; }
+  .hint { color: #9aa0b4; }
+  .warn { background: rgba(251,191,36,.14); color: #fbbf24; border-left-color: #fbbf24; }
+}
+@media (prefers-color-scheme: dark) {
+  .preview { background: #0f1015; }
+  .meter { background: #2a2d38; }
+  #ratio { color: #eceef4; }
+}
+</style>
+</head>
+<body>
+<main class="wrap" id="example" data-example="image-compress">
+  <h1>图片压缩对比</h1>
+  <p class="lede">选一张照片，看压缩后的尺寸、体积和画质。</p>
+  <p class="meta">示例应用 · 下滑可关闭，标题栏上推可全屏</p>
+  <section class="warn" role="note" aria-label="使用前须知" data-preconditions="pickImage">
+    <div class="warn-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>使用前须知</div>
+    <div class="warn-row" data-source="pickImage:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>需要 Drel 1.5.8 及以上</strong> 1.5.8 起提供；更早的版本返回「未开放」。</span></div>
+    <div class="warn-row" data-source="pickImage:2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>拍照时需要相机权限</strong> source 为 library 时用系统相册选择器，不需要权限；source 为 camera 时首次会弹出相机授权。</span></div>
+    <div class="warn-row" data-source="pickImage:3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>拍照需要真机</strong> 模拟器没有摄像头，source 为 camera 时返回不可用；相册选图在模拟器上可以体验。</span></div>
+  </section>
+  <section class="card">
+    <h2>压缩选项</h2>
+    <div class="field-label">最长边（像素）</div>
+    <div class="chips" id="dimension">
+      <button class="chip" type="button" data-value="1280" aria-pressed="false">1280</button>
+      <button class="chip" type="button" data-value="1920" aria-pressed="true">1920</button>
+      <button class="chip" type="button" data-value="2560" aria-pressed="false">2560</button>
+    </div>
+    <div class="field-label">输出格式</div>
+    <div class="chips" id="format">
+      <button class="chip" type="button" data-value="jpeg" aria-pressed="true">jpeg</button>
+      <button class="chip" type="button" data-value="png" aria-pressed="false">png</button>
+      <button class="chip" type="button" data-value="webp" aria-pressed="false">webp</button>
+    </div>
+    <div class="row">
+      <button class="primary" id="pick" type="button">从相册选一张</button>
+      <button class="secondary" id="shoot" type="button">拍照</button>
+    </div>
+    <p class="hint">参数里的数字是数字：<code>pickImage({ source: 'library', maxCount: 1, maxDimension: 1920, format: 'jpeg' })</code>。压缩在本机完成，页面拿到的是一个临时地址。</p>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <h2>压缩结果</h2>
+    <img class="preview" id="preview" alt="压缩后的图片">
+    <div class="facts" id="facts"></div>
+    <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
+    <p class="hint" id="ratio"></p>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+  var pickButton = document.getElementById('pick');
+  var shootButton = document.getElementById('shoot');
+  var resultBox = document.getElementById('result');
+  var preview = document.getElementById('preview');
+  var facts = document.getElementById('facts');
+  var meterFill = document.getElementById('meter-fill');
+  var ratio = document.getElementById('ratio');
+  var dimensionChips = Array.prototype.slice.call(document.querySelectorAll('#dimension .chip'));
+  var formatChips = Array.prototype.slice.call(document.querySelectorAll('#format .chip'));
+  var maxDimension = 1920;
+  var format = 'jpeg';
+  var pending = false;
+
+  function say(text, failed) {
+    statusEl.textContent = text || '';
+    statusEl.classList.toggle('failed', !!failed);
+  }
+  function fail(action, error) {
+    say(action + ' 没有成功：' + describe(error), true);
+  }
+  /** The bridge hands back an error name; add the words a reader needs. */
+  function describe(error) {
+    var known = {
+      CANCELLED: '已取消',
+      PERMISSION_DENIED: '没有获得相册或相机的授权',
+      SOURCE_UNAVAILABLE: '这台设备没有这个来源（模拟器没有摄像头）',
+      DECODE_FAILED: '图片解码失败',
+      ENCODE_UNSUPPORTED: '当前系统不支持这个输出格式',
+      TOO_MANY: '一次选得太多',
+      BLOB_STORE_FULL: '临时空间不足，请稍后重试',
+      IO_ERROR: '文件读写失败',
+      TIMEOUT: '下载原图超时'
+    };
+    var name = error && error.message ? String(error.message) : String(error);
+    return known[name] ? name + '（' + known[name] + '）' : name;
+  }
+  function bridge() {
+    return window.BarkBridge && typeof window.BarkBridge.callNative === 'function' ? window.BarkBridge : null;
+  }
+  function needHost() {
+    say('这个页面要在 Drel 里打开，才能调用 pickImage。', true);
+  }
+  function formatBytes(bytes) {
+    if (typeof bytes !== 'number' || !isFinite(bytes)) return '';
+    if (bytes >= 1024 * 1024) return (bytes / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+  function choose(group, chip) {
+    group.forEach(function (other) { other.setAttribute('aria-pressed', other === chip ? 'true' : 'false'); });
+  }
+  function pick(source) {
+    var bark = bridge();
+    if (!bark) { needHost(); return; }
+    if (pending) return;
+    pending = true;
+    pickButton.disabled = true;
+    shootButton.disabled = true;
+    say(source === 'camera' ? '正在打开相机…' : '正在打开相册…');
+    bark.callNative('pickImage', { source: source, maxCount: 1, maxDimension: maxDimension, format: format }).then(function (result) {
+      pending = false;
+      pickButton.disabled = false;
+      shootButton.disabled = false;
+      var files = (result && result.data && result.data.files) || [];
+      // Closing the picker answers `{ cancelled: true, files: [] }`.
+      if (result && result.cancelled || files.length === 0) { say('已取消选择。'); return; }
+      show(files[0]);
+    }, function (error) {
+      pending = false;
+      pickButton.disabled = false;
+      shootButton.disabled = false;
+      fail('pickImage', error);
+    });
+  }
+  function show(file) {
+    // The `wbk-blob://` address only this page can load, and only for a while.
+    preview.setAttribute('src', file.url);
+    resultBox.removeAttribute('hidden');
+    var minutes = typeof file.expiresAt === 'number' ? Math.max(1, Math.ceil((file.expiresAt - Date.now()) / 60000)) : null;
+    facts.textContent = [
+      file.width + ' × ' + file.height + ' 像素',
+      formatBytes(file.size),
+      file.mime,
+      minutes !== null ? '约 ' + minutes + ' 分钟后过期' : '临时文件'
+    ].join(' · ');
+    var original = file.bytesOriginal;
+    if (typeof original === 'number' && original > 0) {
+      var percent = Math.round(file.size / original * 100);
+      meterFill.style.width = Math.min(100, percent) + '%';
+      ratio.textContent = '原图 ' + formatBytes(original) + ' → 压缩后 ' + formatBytes(file.size) + '，体积是原来的 ' + percent + '%。';
+    } else {
+      meterFill.style.width = '0%';
+      ratio.textContent = '宿主没有给出原图体积（拍照时如此），只显示压缩后的大小。';
+    }
+    say('已选 1 张，压缩在本机完成。');
+  }
+
+  dimensionChips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      maxDimension = Number(chip.getAttribute('data-value'));
+      choose(dimensionChips, chip);
+    });
+  });
+  formatChips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      format = chip.getAttribute('data-value');
+      choose(formatChips, chip);
+    });
+  });
+  pickButton.addEventListener('click', function () { pick('library'); });
+  shootButton.addEventListener('click', function () { pick('camera'); });
+})();
+</script>
+</body>
+</html>
