@@ -41,8 +41,11 @@
         <p>设备连接功能</p>
         <div class="btn-grid">
             <button class="btn-purple" onclick="callNative('mirroring')">mirroring</button>
-            <button class="btn-teal" onclick="callNative('bluetooth')">bluetooth</button>
+            <button class="btn-teal" onclick="callNative('bluetooth', {action:'getState'})">bluetooth(getState)</button>
+            <button class="btn-teal" onclick="callNative('bluetooth', {action:'startScan'})">bluetooth(startScan)</button>
+            <button class="btn-teal" onclick="callNative('bluetooth', {action:'stopScan'})">bluetooth(stopScan)</button>
         </div>
+        <p>蓝牙要真机才能扫描（模拟器里 getState 不会回报 poweredOn）。首次调用会请求蓝牙权限，蓝牙关闭时 startScan 会被拒绝；startScan 之后发现的设备以 onBluetoothDeviceFound 事件列在下方日志里，看完记得 stopScan。</p>
     </div>
 
     <div class="log-section">
