@@ -16,7 +16,10 @@ surface a trusted web app can use, and finishes the SDK Lab:
   and the call must follow a user gesture in the page; a page cannot
   screenshot itself silently. No iOS system permission is involved (nothing
   outside the page is captured). Drel does not upload the image anywhere:
-  the page receives a local file and uses its own upload channel.
+  the page receives a local file and uses its own upload channel. The
+  picture is the page at its own point size times the screen scale
+  (WebBridgeKit 1.5.9; before, the scale was applied twice and a 3× device
+  got nine times the pixels — about 19 million for a 393×600 pt panel).
 - Parameters: `edit` (default `true`), `format` (`webp` default, `jpeg`,
   `png`), `quality` (1.0 = lossless for webp), `maxDimension` (0 = original).
 - Annotation editor — pinch to zoom (1×–5×), rectangle marks, mosaic,
@@ -45,13 +48,18 @@ surface a trusted web app can use, and finishes the SDK Lab:
   permission, a tap in the page, a registered app), with the same words on
   the lab page and in the docs; seven interfaces that had no example app
   get one (触感节拍器, 找不同, 剪贴板中转, 图片压缩对比, 我在哪, 音量条,
-  沉浸阅读), each a single offline page opened in the draggable panel; and
-  the panel can now show a picture the page received and answer the page's
-  fullscreen switch.
-- WebBridgeKit 1.5.8 (build 183): `haptic` and `vibrate` read the arguments
-  a page sends through the bridge (`style`, `duration` in milliseconds, at
-  most 10000). Before, every call ran a medium impact and a single default
-  pulse whatever the page asked for.
+  沉浸阅读), each a single offline page opened in a panel that covers 80%
+  of the screen, can be pushed up to full screen and dragged down to close;
+  and the panel can now show a picture the page received and answers the
+  page's fullscreen switch (the header and the status bar go away, with
+  one host control to bring them back). The lab's own 截图标注 and 选择图片
+  cards show the picture too.
+- WebBridgeKit 1.5.9 (build 183): `haptic` and `vibrate` read the
+  arguments a page sends through the bridge (`style`, `duration` in
+  milliseconds, at most 10000) — before, every call ran a medium impact and
+  a single default pulse whatever the page asked for — and
+  `captureScreenshot` returns the picture at the screen's native pixel
+  density (above).
 
 ## Capability surface
 
@@ -122,5 +130,6 @@ Rows for the capabilities this release touches:
    says what has to be true before the interface can be tried.
 9. In an entry that has an example app (for example 短振动 → 触感节拍器),
    tap 半屏体验 under 示例应用: the page opens in the draggable panel, can be
-   pushed up to full screen and closes when dragged down. 全屏体验 opens the
-   same page full screen.
+   pushed up to full screen (the header and the status bar go away;
+   「显示标题栏」brings the header back) and closes when dragged down from
+   its header. 全屏体验 opens the same page full screen.

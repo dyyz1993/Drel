@@ -62,7 +62,10 @@ Each release line carries three pieces of evidence:
 - The lab page, `preconditions.json` and the nine example pages are live
   on drel.app: 2.3.0 with `preconditions.json` and the example pages in
   deployment `9e021f05` (from `fc5a288`), then 2.3.1 in deployment
-  `95405395` (from `db714af`). — Scope: `Website` — Verified: `manual` —
+  `95405395` (from `db714af`); deployments `eec2901a` (from `8d5489a`) and
+  `e95efeb8` (from `20d2cb9`) carry the `spot-the-bug` page fix and the
+  example pages' 60 px top clearance. — Scope: `Website` — Verified:
+  `manual` —
   Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
 - A debug button on every one of the SDK Lab's 23 interfaces (build 182),
   shaped by what the interface does: `pickVideo` plays the picked video,
@@ -131,6 +134,62 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- `captureScreenshot` returned a picture with nine times the pixels of the
+  visible area on a 3× screen (build 183; WebBridgeKit 1.5.9). The handler
+  multiplied the view's bounds by the screen scale before handing them to
+  `WKSnapshotConfiguration.snapshotWidth`, whose unit is points, and WebKit
+  applied the scale again. Measured on an iPhone 15 simulator: a 393×600 pt
+  panel came back as 3537×5400 — 19 MP, 566 KB lossless WebP, about 8.8 s
+  to reach the page — and the 329×200 pt lab card as 2961×1800. The view's
+  own points are passed through now, so the result is `bounds × scale`:
+  1179×1800 and 987×600. `maxDimension` stays a pixel cap (393×852 pt at 3×
+  capped at 1920 → 885×1920 px). Drel moves the pin from `53d52c6` to
+  `5170e09`; no Drel source calls the renamed function. Framework PR #33
+  (https://github.com/dyyz1993/WebBridgeKit-Framework/pull/33), Release
+  1.5.9. — Scope: `Bridge` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- The SDK Lab's own web view could not show a picture (build 183). It
+  builds its own `WKWebViewConfiguration` and never registered the
+  `wbk-blob` scheme handler, so the `captureScreenshot` and `pickImage`
+  cards drew a grey box where the picture belonged while the dimensions
+  and byte counts in the answer were right. It registers
+  `WebBlobURLSchemeHandler` now — the handler type the example panel has
+  had since #100. `SDKLabBridgeHostBlobTests` loads a staged picture into
+  the lab's real web view; with the registration line removed it goes red
+  (exit 65). — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- The `spot-the-bug` example never showed its picture (build 183). A
+  capture answers with the picture's fields at the top level (`url`,
+  `width`, `height`, `size`, `format`, `lossless`, `expiresAt`) — no
+  `success`, no `data` wrapper; only a refusal is `{ success: false, … }`
+  and a cancel `{ status: "cancelled" }`. The page read `result.data.url`,
+  so every capture ended on「宿主没有返回图片。」. It reads both shapes now,
+  the catalogue's `returns` text says where the fields are, and the page's
+  test harness feeds the handler's real shape (it had fed a wrapped reply,
+  which is how it stayed green over the bug): 64/64; the page as it was on
+  `main` against the real shape → exit 1. The「标注：开」toggle in the
+  same page's sticky bar wrapped onto two lines and keeps its natural
+  width now. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- The example panel kept the status bar in fullscreen, and could not be
+  dragged away to close (build 183). The first came with #100's fullscreen
+  switch; the second was never there — the example pages #100 added say
+  「下滑可关闭」, but the panel's title-bar drag had only ever moved it
+  between two detents (build 180). `prefersStatusBarHidden` reads the
+  panel's `presentation`, but the panel asked UIKit about the status bar
+  before `presentation` had its new value, so UIKit was told "shown" for
+  the sheet and nothing asked again — before: page fullscreen, header
+  gone, status bar still there. It asks once `presentation` changed, and
+  again when the app comes back to the foreground. The header drag only
+  moved the panel between the 80% line and full screen and clamped at the
+  80% line — before, twice: `a drag down from a fresh sheet's header
+  closed the panel: false`. Now a sheet dragged ≥ 120 pt past the 80% line,
+  or let go moving down at ≥ 1400 pt/s there, closes through the same path
+  as the button; a short drag springs back; a fullscreen panel dragged
+  down only comes back to the sheet. The nine example pages also keep the
+  top 60 px clear, where the host's「显示标题栏」button sat on the first
+  character of the title. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
 - On the lab page's `route` / `app-link` cards the route came from the
   parameters first, and the parameters name the default app: choosing
   another app sent it a route it does not declare, and Drel's manifest
@@ -148,18 +207,20 @@ Each release line carries three pieces of evidence:
   pulse: the handlers read `style` / `duration` from the top level while
   the bridge nests them under `params`. 1.5.8 reads both shapes, reads
   `duration` as whole milliseconds and caps it at 10 000 ms, and reports
-  the duration that ran. Drel pins `53d52c6`, the lab's bluetooth icon is
+  the duration that ran. Drel took the pin in #99 (`53d52c6`); build 183
+  ships 1.5.9 (`5170e09`), which includes it. The lab's bluetooth icon is
   `bluetooth` instead of the `wifi` it borrowed, and
   `SDKLabHapticVibrateGateTests` drives the real bridge with the lab
   page's address. — Scope: `Bridge` — Verified: `simulator` —
   Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
 - The example panel could not show a picture the page had just received,
-  and ignored its own page's fullscreen switch (build 183). The panel
-  builds its own web-view configuration and registered no handler for
-  `wbk-blob`, so a picture from `pickImage` / `captureScreenshot` could
+  and ignored its own page's fullscreen switch (build 183, #100). The
+  panel builds its own web-view configuration and registered no handler
+  for `wbk-blob`, so a picture from `pickImage` / `captureScreenshot` could
   not be displayed; it also never answered `webBridgeKitFullscreenChanged`.
-  Both fixed: the header and the status bar go away in fullscreen, with
-  one edge control to bring them back, and the detent is remembered. —
+  Both fixed: the header goes away in fullscreen, with one edge control to
+  bring it back, and the detent is remembered. The status bar was meant to
+  go with the header and did not — see the #105 entry above. —
   Scope: `App` — Verified: `simulator` —
   Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
 - SDK Lab buttons that did not do what they say (build 183; several were
@@ -278,16 +339,26 @@ Each release line carries three pieces of evidence:
 - Build 183 has no device verification (the phone was disconnected). Not
   verified on hardware: a real Bluetooth scan and the iOS Bluetooth
   prompt, the seven haptic styles feeling different, the example panel's
-  fullscreen switch, a picture drawn from `wbk-blob`, and offline start
+  drag-to-close thresholds (120 pt / 1400 pt/s were not tuned on a finger),
+  how long a 1.5.9 screenshot takes to reach the page, and offline start
   with the network off. The lab page's 2.3.1 route fix (see Fixed) was not
   exercised in the app or on a simulator either — the page's own test
-  harness only.
-- CI had not finished on `fc5a288` when these notes were written: the
-  `smoke-tests` job that runs `SDKLabExperienceTests` was cancelled by the
-  next merge, as the earlier runs on `main` were and the `397e8ef` run was
-  by the one after it; the run for `db714af` was still queued. No complete
-  23/23 run of the guard is on record; the interfaces were shown working
-  in separate simulator runs.
+  harness only. The #104 and #105 fixes were checked on a simulator with a
+  Debug build; 183 is the first build that carries them, and they have not
+  been looked at in a released build.
+- After a drag brings a fullscreen example panel back to the sheet, the
+  page still believes it is fullscreen: the `fullscreen` contract has no
+  host → page event (#105, tracked separately).
+- In one UI run of the #105 build a fast synthetic fling on the header of
+  a fullscreen panel did not move the panel, where the same gesture had
+  before the fix. It is not evidence either way (the simulator was shared
+  with a CI run at the time) and was being re-run.
+- CI: the `main` runs for `fc5a288` through `8d5489a` were each cancelled
+  by the next merge. For `20d2cb9`, `Build`, `SwiftLint`, `Repository
+  Conventions` and `Release Purity` were green when these notes were
+  written and `Drel Smoke Tests` — which runs `SDKLabExperienceTests` — was
+  still queued. No complete 23/23 run of the guard is on record; the
+  interfaces were shown working in separate simulator runs.
 - Builds 177 and 178: `pickImage` / `pickVideo` close the app after 允许一次
   (see Fixed); 178's 从首页移除 is a no-op. Build 179 carries both fixes;
   its device pass had not been run when these notes were written.
