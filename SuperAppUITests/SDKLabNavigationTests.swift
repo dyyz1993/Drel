@@ -238,4 +238,50 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(text.contains("\"lossless\":true"), "quality 1 with WebP must be lossless, got: \(text.prefix(200))")
         XCTAssertTrue(text.contains("\"height\":"), "the page must receive the image dimensions, got: \(text.prefix(200))")
     }
+
+    /// `bluetooth` opened in build 183: its directory row runs a real call on
+    /// the lab page. The Simulator has no Bluetooth hardware, so the handler
+    /// answers `available: false` — `unknown` on the first call, before
+    /// CoreBluetooth reports in, and `unsupported` in the state event that
+    /// follows — which still proves the allowlist and the Bluetooth
+    /// authorization let the call through.
+    func testBluetoothReadsTheAdapterStateOnTheLabPage() {
+        let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+
+        let search = app.textFields["sdkLab.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("bluetooth")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "bluetooth")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        // Until the website ships the Bluetooth shape (lab page 2.1.0) the
+        // page shows its generic button, labelled with the interface's name;
+        // both run the same `getState` call.
+        let call = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["蓝牙", "扫描附近设备"])).firstMatch
+        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        call.tap()
+
+        let status = app.staticTexts["sdkLab.deviceStatus"]
+        let returned = NSPredicate(format: "label == %@", "Drel 已返回")
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: returned, object: status)], timeout: 15), .completed,
+                       "the bluetooth call must reach its handler on the online lab page, status was: \(status.label)")
+        let response = app.staticTexts["sdkLab.response"].firstMatch
+        let text = response.exists ? response.label : ""
+        XCTAssertTrue(text.contains("\"available\":false"), "the Simulator has no Bluetooth hardware, got: \(text.prefix(200))")
+        XCTAssertTrue(text.contains("\"state\":\"unsupported\"") || text.contains("\"state\":\"unknown\""),
+                      "getState must answer with the adapter state, got: \(text.prefix(200))")
+        XCTAssertFalse(app.buttons["pwa.permission.cancel"].waitForExistence(timeout: 1),
+                       "the lab page is host-owned: no consent panel for bluetooth")
+
+        // Kept with the result bundle: what the Bluetooth card looks like on
+        // the Simulator after the call, in whichever appearance is running.
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "sdkLab.bluetooth.after-getState"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

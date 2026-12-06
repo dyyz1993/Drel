@@ -94,13 +94,24 @@ Drel 1.5.0 引入动作运行时；`sensors` 从 1.5.0（130）起可用，131 �
 
 `audioLevel` 只回传 `onAudioLevelChange` 里的数值 `level`；原始 PCM、录音文件和上传路径不开放。普通浏览器中继续使用标准 `getUserMedia` 与 Web Audio 降级。
 
+### 蓝牙（`bluetooth`，1.5.9 build 183 起）
+
+`bluetooth` 读取系统蓝牙状态并扫描附近的低功耗设备。它**不是** Manifest v2 声明式动作，没有 `capabilities_v2` 条目：宿主白名单放行（1.5.9 build 183 起）、用户允许了该应用与来源的 Drel 蓝牙授权、且 iOS 里没有关掉 Drel 的蓝牙权限时，调用才会到达 handler；更早的商店版在到达 handler 之前回 `Action is not enabled by the host policy`。
+
+- `getState` → `data.available`（蓝牙已开启时为 true）与 `data.state`（`poweredOn` / `poweredOff` / `unauthorized` / `unknown` / `resetting` / `unsupported`）。
+- `startScan` → `data.status: "scanning"`；之后每发现一台设备发一次 `bark_onBluetoothDeviceFound`（`id` / `name` / `localName` / `rssi`）。蓝牙关闭时被拒绝（`Bluetooth is not powered on`）。
+- `stopScan` → `data.status: "stopped"`。
+- `bark_onBluetoothStateChange` 的 `state` 是系统原始值：0 unknown、1 resetting、2 unsupported、3 unauthorized、4 poweredOff、5 poweredOn。
+
+前置条件：需要真机（模拟器没有蓝牙硬件）；首次使用会弹系统的蓝牙权限提示。首次 `getState` 可能先回 `unknown`（蓝牙管理器还在初始化，或权限提示还在屏幕上），以随后的 `bark_onBluetoothStateChange` 为准，不要把它当成「蓝牙已关闭」。扫描会一直进行到 `stopScan`，离开页面前记得停止。
+
 ---
 
 ## 4. 未开放的能力
 
-以下能力在 Drel Store 版**明确不开放**，调用会在到达 handler 之前被拒绝（`sensors` 已在 1.5.0 开放，`audioLevel` 在 1.5.2（138）TestFlight 开放）：
+以下能力在 Drel Store 版**明确不开放**，调用会在到达 handler 之前被拒绝（`sensors` 已在 1.5.0 开放，`audioLevel` 在 1.5.2（138）TestFlight 开放，`bluetooth` 在 1.5.9（183）开放）：
 
-> 相机扫码 · 相册 · 蓝牙 · 原始麦克风访问 · 语音 · 通讯录 · 文件导入导出 · 通用设备控制 · 通用 JS Bridge
+> 相机扫码 · 相册 · 原始麦克风访问 · 语音 · 通讯录 · 文件导入导出 · 通用设备控制 · 通用 JS Bridge
 
 底层 SDK 保留了这些 handler 供其他宿主使用，但 Drel 的宿主策略在分发前就拦截它们。**不要在应用里假设它们存在**。
 

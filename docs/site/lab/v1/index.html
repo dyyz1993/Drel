@@ -28,6 +28,10 @@
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .coords { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; margin: 6px 0 2px; }
   .acc { text-align: center; font-size: 13px; color: #6b7280; margin-bottom: 8px; }
+  .devices { margin: 0; padding: 0; list-style: none; max-height: 118px; overflow: auto; }
+  .devices li { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; padding: 6px 2px; border-bottom: 1px solid #eceef4; }
+  .devices li span:last-child { color: #6b7280; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .warn { font-size: 13px; line-height: 1.45; padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; background: #fff4cc; color: #6b4e00; }
   .status { font-size: 13px; color: #4F6AF6; text-align: center; margin: 6px 0; min-height: 18px; }
   .status.failed { color: #ef4444; }
   .http { font: 13px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; padding: 10px; border-radius: 10px; background: #eceef4; max-height: 160px; overflow: auto; }
@@ -39,6 +43,8 @@
     input[type=text], textarea { border-color: #3a3f4d; }
     .preview, canvas, .http { background: #1c1f2b; }
     .hint, .legend, .acc { color: #9aa0b4; }
+    .devices li { border-color: #2a2d38; }
+    .warn { background: #3a2e0b; color: #ffd666; }
   }
 </style>
 </head>
@@ -48,7 +54,7 @@
 (function () {
   // Page/host contract version. The app loads /lab/v1/ and speaks protocol 1;
   // a change to the message shapes below ships as /lab/v2/.
-  var PAGE_VERSION = '2.0.0';
+  var PAGE_VERSION = '2.1.0';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -82,6 +88,10 @@
   var context = {};
   var enabled = true;
   var root = document.getElementById('root');
+  // Set by a shape that keeps something running (a scan, a stream). Drawing
+  // the next shape runs it first, because switching entries redraws this
+  // page in place: nothing navigates, so pagehide never fires for the old one.
+  var teardown = null;
 
   function tap(kind, action, value, extra) {
     var text;
@@ -115,9 +125,15 @@
       if (key === 'text') node.textContent = attrs[key];
       else if (key === 'class') node.className = attrs[key];
       else if (key.slice(0, 2) === 'on') node.addEventListener(key.slice(2), attrs[key]);
-      else node.setAttribute(key, attrs[key]);
+      // `children` is accepted below, in either position.
+      else if (key !== 'children') node.setAttribute(key, attrs[key]);
     });
-    (children || []).forEach(function (child) { if (child) node.appendChild(child); });
+    // Shapes pass their children inside the attribute object as often as in
+    // the third argument, and a bare string stands for a text node.
+    (children || (attrs && attrs.children) || []).forEach(function (child) {
+      if (!child) return;
+      node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+    });
     return node;
   }
 
@@ -458,6 +474,148 @@
     root.appendChild(el('div', { 'class': 'status' }));
   };
 
+  // Bluetooth: one tap reads the adapter state and scans; each device found
+  // arrives as an event. Leaving the card stops the scan.
+  shapes.bluetooth = function (p) {
+    var stateText = el('div', { 'class': 'coords', 'text': '—' });
+    var countText = el('div', { 'class': 'acc', text: '点「扫描附近设备」开始' });
+    var warn = el('div', { 'class': 'warn', style: 'display:none' });
+    var list = el('ul', { 'class': 'devices', 'aria-label': '附近蓝牙设备' });
+    var button = el('button', { id: 'call', type: 'button', 'class': 'primary', text: '扫描附近设备' });
+    var stateNames = { poweredOn: '已开启', poweredOff: '已关闭', unauthorized: '未授权', unknown: '未知', resetting: '重置中', unsupported: '不支持', unavailable: '不可用', permissionRevoked: '权限已撤销' };
+    var reasons = {
+      unsupported: '当前设备不支持蓝牙（模拟器就是这样），请用真机体验。',
+      unauthorized: '蓝牙权限未授权：在「设置 → 隐私与安全性 → 蓝牙」里允许 Drel。',
+      permissionRevoked: '蓝牙权限已被撤销，重新授权后再点一次。',
+      unavailable: '读不到蓝牙状态，请再点一次。'
+    };
+    // The state event carries the raw CBManagerState number; getState answers a name.
+    var rawStates = ['unknown', 'resetting', 'unsupported', 'unauthorized', 'poweredOff', 'poweredOn'];
+    var devices = {};
+    var scanning = false;
+    var disposed = false;
+    // CoreBluetooth answers "unknown" until the adapter reports in, and for
+    // as long as a first-use permission prompt is on screen. The state event
+    // then finishes the tap that is already under way, so one tap is enough.
+    var waiting = false;
+    var waitTimer = null;
+    // The adapter state the state event reported last. The event can land
+    // before the getState reply, so a late "unknown" is corrected from it.
+    var seenState = null;
+
+    function showState(name) { stateText.textContent = stateNames[name] || name || '未知'; }
+    function renderList() {
+      var rows = Object.keys(devices).map(function (id) { return devices[id]; });
+      rows.sort(function (a, b) { return b.rssi - a.rssi; });
+      list.textContent = '';
+      rows.slice(0, 30).forEach(function (d) {
+        list.appendChild(el('li', { children: [
+          el('span', { text: d.name || '设备 ' + d.id.slice(-6) }),
+          el('span', { text: d.rssi + ' dBm' })
+        ] }));
+      });
+      countText.textContent = scanning ? '正在扫描，已发现 ' + rows.length + ' 个设备' : (rows.length ? '已发现 ' + rows.length + ' 个设备' : '点「扫描附近设备」开始');
+    }
+    function onFound(event) {
+      var d = event.detail || {};
+      if (!d.id) return;
+      var previous = devices[d.id] || {};
+      // The framework reports "Unknown Device" for a peripheral without a name.
+      var name = d.localName || (d.name && d.name !== 'Unknown Device' ? d.name : '');
+      devices[d.id] = { id: String(d.id), name: name || previous.name || '', rssi: Number(d.rssi) || 0 };
+      renderList();
+    }
+    function onState(event) {
+      var raw = event && event.detail && event.detail.state;
+      var name = typeof raw === 'number' ? rawStates[raw] : raw;
+      showState(name);
+      if (name && name !== 'unknown' && name !== 'resetting') seenState = name;
+      if (!waiting) {
+        // The adapter went away under a running scan (Bluetooth turned off,
+        // permission withdrawn): the scan is over although nothing threw.
+        if (scanning && name !== 'poweredOn') return stop().then(function () { explain(name); });
+        return null;
+      }
+      if (name === 'unknown' || name === 'resetting') return null;
+      waiting = false;
+      clearTimeout(waitTimer);
+      return begin(name);
+    }
+    function onHidden() { if (document.hidden) stop(); }
+    function explain(name) {
+      warn.textContent = reasons[name] || '蓝牙未开启：在控制中心或设置里打开蓝牙后再点一次。';
+      warn.style.display = 'block';
+      countText.textContent = '蓝牙' + (stateNames[name] || name);
+    }
+    function begin(name) {
+      if (disposed) return Promise.resolve(null);
+      showState(name);
+      if (name !== 'poweredOn') { explain(name); button.disabled = false; return Promise.resolve(null); }
+      warn.style.display = 'none';
+      return run(p.action, { action: 'startScan' }).then(function (scan) {
+        scanning = !!(scan && scan.data && scan.data.status === 'scanning');
+        button.textContent = scanning ? '停止扫描' : '扫描附近设备';
+        button.disabled = false;
+        renderList();
+        // The entry was switched while the scan was starting: nothing on
+        // screen is left to stop it, so it is stopped here.
+        if (disposed && scanning) { scanning = false; return run(p.action, { action: 'stopScan' }); }
+        return null;
+      });
+    }
+    function stop() {
+      if (waiting) { waiting = false; clearTimeout(waitTimer); button.disabled = false; }
+      if (!scanning) return Promise.resolve(null);
+      scanning = false;
+      button.textContent = '扫描附近设备';
+      renderList();
+      return run(p.action, { action: 'stopScan' });
+    }
+    button.addEventListener('click', function () {
+      if (scanning) return stop();
+      button.disabled = true;
+      // One tap: read the state, then scan when the adapter is on.
+      run(p.action, { action: 'getState' }).then(function (state) {
+        if (!state || !state.data || disposed) { button.disabled = false; return null; }
+        var name = state.data.state;
+        if ((name === 'unknown' || name === 'resetting') && seenState) name = seenState;
+        if (name === 'unknown' || name === 'resetting') {
+          waiting = true;
+          showState(name);
+          countText.textContent = '正在读取蓝牙状态…';
+          waitTimer = setTimeout(function () {
+            if (!waiting) return;
+            waiting = false;
+            button.disabled = false;
+            countText.textContent = '还没读到蓝牙状态，请再点一次';
+          }, 8000);
+          return null;
+        }
+        return begin(state.data.available ? 'poweredOn' : name);
+      });
+    });
+    window.addEventListener('bark_onBluetoothDeviceFound', onFound);
+    window.addEventListener('bark_onBluetoothStateChange', onState);
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('visibilitychange', onHidden);
+    teardown = function () {
+      disposed = true;
+      stop();
+      window.removeEventListener('bark_onBluetoothDeviceFound', onFound);
+      window.removeEventListener('bark_onBluetoothStateChange', onState);
+      window.removeEventListener('pagehide', stop);
+      window.removeEventListener('visibilitychange', onHidden);
+    };
+    root.appendChild(stateText);
+    root.appendChild(countText);
+    root.appendChild(warn);
+    root.appendChild(list);
+    root.appendChild(el('div', { style: 'height:8px' }));
+    root.appendChild(button);
+    root.appendChild(el('div', { 'class': 'hint', style: 'text-align:center;margin-top:6px', text: '首次使用会请求蓝牙权限；离开页面会自动停止扫描。' }));
+    root.appendChild(el('div', { 'class': 'status' }));
+  };
+
   // Host protocols: the page hands off to Drel itself.
   shapes.host = function (p) {
     var apps = context.apps || [];
@@ -509,6 +667,7 @@
   }
 
   function render() {
+    if (teardown) { var quit = teardown; teardown = null; quit(); }
     root.textContent = '';
     if (!pending) return;
     var params;

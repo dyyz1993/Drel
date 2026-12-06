@@ -159,7 +159,35 @@
 
         <section>
           <h2>Not available</h2>
-          <p>Camera scanning, photo library, Bluetooth, raw microphone audio, speech recognition, contacts, file import/export, and generic device control are not exposed as managed actions in the Drel Store host. Motion sensors and foreground audio level are separate scoped actions as listed above; audioLevel is not raw audio or speech recognition.</p>
+          <p>Camera scanning, photo library, raw microphone audio, speech recognition, contacts, file import/export, and generic device control are not exposed as managed actions in the Drel Store host. Bluetooth is available from Drel 1.5.9 build 183 as described below. Motion sensors and foreground audio level are separate scoped actions as listed above; audioLevel is not raw audio or speech recognition.</p>
+        </section>
+
+        <section>
+          <h2>Bluetooth (1.5.9 build 183)</h2>
+          <p><code>bluetooth</code> reads the adapter state and scans for nearby Bluetooth Low Energy devices. It is not a Manifest v2 declared action and has no <code>capabilities_v2</code> entry. A call reaches the handler only when the host carries it (Drel 1.5.9 build 183 and later; earlier Store builds answer <code>Action is not enabled by the host policy</code>), the user has allowed Drel's Bluetooth consent for that app and origin, and iOS Bluetooth access for Drel has not been turned off in Settings. The first use shows the iOS Bluetooth permission prompt.</p>
+          <pre class="docs-code">const state = await window.BarkBridge?.callNative('bluetooth', { action: 'getState' });
+// { success: true, data: { available: true, state: 'poweredOn' } }
+
+if (state?.data?.available) {
+  window.addEventListener('bark_onBluetoothDeviceFound', (event) => {
+    const { id, name, localName, rssi } = event.detail;
+  });
+  window.addEventListener('bark_onBluetoothStateChange', (event) => {
+    // event.detail.state is the raw CBManagerState:
+    // 0 unknown, 1 resetting, 2 unsupported, 3 unauthorized, 4 poweredOff, 5 poweredOn
+  });
+
+  await window.BarkBridge.callNative('bluetooth', { action: 'startScan' });
+  // { success: true, data: { status: 'scanning' } }
+}
+
+// When the page is done with the scan:
+await window.BarkBridge.callNative('bluetooth', { action: 'stopScan' });
+// { success: true, data: { status: 'stopped' } }</pre>
+          <p><strong>Needs a physical iPhone.</strong> The Simulator has no Bluetooth hardware: <code>getState</code> answers <code>available: false</code> — <code>unknown</code> on the very first call, then <code>unsupported</code> through the state event — so a scan can only be tried on a device.</p>
+          <p><strong>The first answer can be <code>unknown</code>.</strong> The first call creates the Bluetooth manager while the adapter is still reporting in, and for as long as the first-use iOS Bluetooth permission prompt is on screen. <code>bark_onBluetoothStateChange</code> then carries the real state, so wait for that event instead of reading a first <code>unknown</code> as "Bluetooth is off".</p>
+          <p><strong>Bluetooth turned off rejects the scan.</strong> <code>getState</code> answers <code>available: false</code> with <code>state: 'poweredOff'</code>, and <code>startScan</code> rejects with <code>Bluetooth is not powered on</code>. <code>state: 'unauthorized'</code> means Bluetooth access was denied for Drel in iOS Settings.</p>
+          <p><strong>Stop the scan when the page is done.</strong> A scan keeps running, and keeps reporting devices, until <code>stopScan</code>.</p>
         </section>
 
         <section>
