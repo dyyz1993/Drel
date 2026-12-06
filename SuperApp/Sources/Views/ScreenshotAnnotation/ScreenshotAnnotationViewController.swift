@@ -17,6 +17,11 @@ final class ScreenshotAnnotationViewController: UIViewController {
 
     private let canvas: ScreenshotAnnotationCanvasView
     private let toolbar = ScreenshotAnnotationToolbar()
+    /// In-place multi-line editor for the text tool: Enter inserts a line
+    /// break, 完成 commits the whole text at the tapped spot.
+    private var textEditorBox: UIView?
+    private var textEditorView: UITextView?
+    private var hasPlacedToolbar = false
 
     init(image: UIImage, onFinish: @escaping (UIImage?) -> Void) {
         canvas = ScreenshotAnnotationCanvasView(image: image)
@@ -33,34 +38,41 @@ final class ScreenshotAnnotationViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ThemeTokens.Color.background
-        canvas.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(canvas)
         view.addSubview(toolbar)
-        // The scroll view owns its own content inset; the only extra inset
-        // here is the toolbar's height, so the safe area is applied once.
-        NSLayoutConstraint.activate([
-            canvas.topAnchor.constraint(equalTo: view.topAnchor),
-            canvas.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            canvas.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            canvas.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
-            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toolbar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
-        // The bar keeps its own height; the canvas takes everything above it.
-        toolbar.setContentHuggingPriority(.required, for: .vertical)
-        toolbar.setContentCompressionResistancePriority(.required, for: .vertical)
+        canvas.frame = view.bounds
+        canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // The pill starts centered above the home indicator; the user drags
+        // it anywhere from there.
         canvas.onDocumentChanged = { [weak self] in self?.refreshToolbar() }
-        canvas.onTextRequested = { [weak self] _ in self?.askForText() }
+        canvas.onTextRequested = { [weak self] screenPoint in self?.showTextEditor(at: screenPoint) }
         toolbar.onCancel = { [weak self] in self?.finish(nil) }
         toolbar.onUndo = { [weak self] in self?.canvas.undo() }
+        toolbar.onRedo = { [weak self] in self?.canvas.redo() }
         toolbar.onClear = { [weak self] in self?.confirmClear() }
         toolbar.onSend = { [weak self] in self?.send() }
         toolbar.onToolChange = { [weak self] tool in self?.canvas.tool = tool }
+        toolbar.onBrushWidthChange = { [weak self] width in self?.canvas.brushWidth = width }
         canvas.tool = .rect
         toolbar.select(tool: .rect)
         refreshToolbar()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard textEditorBox == nil else { return }
+        layoutFloatingToolbar()
+    }
+
+    /// Parks the floating pill centered near the bottom edge on first show;
+    /// afterwards the user's own drags place it (the toolbar clamps itself).
+    private func layoutFloatingToolbar() {
+        let size = toolbar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        guard !hasPlacedToolbar else { return }
+        hasPlacedToolbar = true
+        toolbar.frame.size = size
+        toolbar.center = CGPoint(x: view.bounds.midX,
+                                 y: view.bounds.maxY - size.height / 2 - view.safeAreaInsets.bottom - 12)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -69,21 +81,84 @@ final class ScreenshotAnnotationViewController: UIViewController {
     }
 
     private func refreshToolbar() {
-        toolbar.update(canUndo: canvas.canUndo, canClear: canvas.canUndo)
+        toolbar.update(canUndo: canvas.canUndo, canRedo: canvas.canRedo, canClear: canvas.canUndo)
     }
 
-    private func askForText() {
-        let alert = UIAlertController(title: "添加文字", message: nil, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.placeholder = "输入标注内容"
-            field.autocorrectionType = .no
-            field.accessibilityIdentifier = "annotation.textField"
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in self?.canvas.cancelText() })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak self] _ in
-            self?.canvas.commitText(alert.textFields?.first?.text ?? "")
-        })
-        present(alert, animated: true)
+    /// A small editor pinned where the user tapped: Enter inserts a line
+    /// break, 完成 hands the whole multi-line text back to the canvas.
+    private func showTextEditor(at screenPoint: CGPoint) {
+        removeTextEditor()
+        let box = UIView()
+        box.backgroundColor = ThemeTokens.Color.cardBackground
+        box.layer.cornerRadius = 10
+        box.layer.shadowColor = UIColor.black.cgColor
+        box.layer.shadowOpacity = 0.25
+        box.layer.shadowRadius = 6
+        box.accessibilityIdentifier = "annotation.textEditor"
+
+        let textView = UITextView()
+        textView.font = ThemeTokens.Typography.body
+        textView.textColor = ThemeTokens.Color.error
+        textView.backgroundColor = .clear
+        textView.textContainerInset = UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
+        textView.autocorrectionType = .no
+        textView.accessibilityIdentifier = "annotation.textField"
+
+        let commit = UIButton(type: .system)
+        commit.setTitle("完成", for: .normal)
+        commit.titleLabel?.font = ThemeTokens.Typography.rowTitle
+        commit.accessibilityIdentifier = "annotation.textCommit"
+        let cancel = UIButton(type: .system)
+        cancel.setTitle("取消", for: .normal)
+        cancel.titleLabel?.font = ThemeTokens.Typography.metadata
+        cancel.accessibilityIdentifier = "annotation.textCancel"
+
+        let buttons = UIStackView(arrangedSubviews: [cancel, commit])
+        buttons.axis = .horizontal
+        buttons.spacing = 16
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(textView)
+        box.addSubview(buttons)
+        NSLayoutConstraint.activate([
+            box.widthAnchor.constraint(equalToConstant: 220),
+            textView.heightAnchor.constraint(equalToConstant: 66),
+            textView.topAnchor.constraint(equalTo: box.topAnchor, constant: 4),
+            textView.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 4),
+            textView.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -4),
+            buttons.topAnchor.constraint(equalTo: textView.bottomAnchor, constant: 2),
+            buttons.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -6),
+            buttons.centerXAnchor.constraint(equalTo: box.centerXAnchor)
+        ])
+        commit.addTarget(self, action: #selector(commitTextEditor), for: .touchUpInside)
+        cancel.addTarget(self, action: #selector(cancelTextEditor), for: .touchUpInside)
+
+        let size = CGSize(width: 220, height: 120)
+        let origin = CGPoint(x: min(max(screenPoint.x - size.width / 2, 8), view.bounds.width - size.width - 8),
+                             y: min(max(screenPoint.y - 24, 8), view.bounds.height - size.height - 8))
+        box.frame = CGRect(origin: origin, size: size)
+        view.addSubview(box)
+        textEditorBox = box
+        textEditorView = textView
+        textView.becomeFirstResponder()
+    }
+
+    @objc private func commitTextEditor() {
+        let text = textEditorView?.text ?? ""
+        removeTextEditor()
+        canvas.commitText(text)
+    }
+
+    @objc private func cancelTextEditor() {
+        removeTextEditor()
+        canvas.cancelText()
+    }
+
+    private func removeTextEditor() {
+        textEditorView?.resignFirstResponder()
+        textEditorBox?.removeFromSuperview()
+        textEditorBox = nil
+        textEditorView = nil
     }
 
     private func confirmClear() {

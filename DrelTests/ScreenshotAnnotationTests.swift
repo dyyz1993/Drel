@@ -12,6 +12,33 @@ final class ScreenshotAnnotationTests: XCTestCase {
         }
     }
 
+    /// Reads one pixel (scale 1 bitmaps in these fixtures) as a UIColor.
+    private func pixelColor(of image: UIImage, at point: CGPoint) -> UIColor {
+        guard let cgImage = image.cgImage else { return .clear }
+        let x = Int(point.x), y = Int(point.y)
+        guard x >= 0, y >= 0, x < cgImage.width, y < cgImage.height else { return .clear }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(UIColor.black.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        // CoreGraphics is bottom-up; the caller counts y from the top. The
+        // draw origin puts the wanted pixel on the context's (0, 0) corner.
+        context.draw(cgImage, in: CGRect(x: -CGFloat(x), y: CGFloat(y + 1 - cgImage.height),
+                                         width: CGFloat(cgImage.width), height: CGFloat(cgImage.height)))
+        return UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255,
+                       blue: CGFloat(pixel[2]) / 255, alpha: CGFloat(pixel[3]) / 255)
+    }
+
+    /// True when the pixel is (near) pure white: these fixtures annotate on
+    /// white backgrounds, so unannotated pixels stay white.
+    private func isWhite(_ color: UIColor) -> Bool {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return red > 0.95 && green > 0.95 && blue > 0.95 && alpha > 0.95
+    }
+
     /// A 2 pt black/white checkerboard: the finest detail a screenshot can
     /// carry, and exactly what a mosaic has to erase.
     private func checkerboard(_ size: CGSize, cell: CGFloat = 2) -> UIImage {
@@ -335,5 +362,61 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertNotNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 30, y: 30, width: 50, height: 50)), "a rect running off the edge is clipped, not dropped")
         XCTAssertNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 60, y: 60, width: 10, height: 10)), "a rect entirely outside has nothing to pixelate")
         XCTAssertNil(ScreenshotAnnotationMosaic.render(image: image, imageRect: CGRect(x: 0, y: 0, width: 0, height: 0)))
+    }
+
+    // MARK: - Brush and redo (phone-screen editor)
+
+    func testUndoThenRedoRestoresTheMark() {
+        var document = ScreenshotAnnotationDocument()
+        document.append(.rect(CGRect(x: 0, y: 0, width: 10, height: 10)))
+        document.undo()
+        XCTAssertTrue(document.isEmpty)
+        XCTAssertTrue(document.canRedo)
+        document.redo()
+        XCTAssertEqual(document.count, 1)
+        XCTAssertFalse(document.canRedo)
+    }
+
+    func testAppendClearsTheRedoStack() {
+        var document = ScreenshotAnnotationDocument()
+        document.append(.rect(CGRect(x: 0, y: 0, width: 10, height: 10)))
+        document.undo()
+        document.append(.text("新", CGPoint(x: 1, y: 1)))
+        XCTAssertFalse(document.canRedo, "a new edit invalidates redo")
+        XCTAssertEqual(document.count, 1)
+    }
+
+    func testBrushMarkBoundsCoverTheTrack() {
+        let points = [CGPoint(x: 2, y: 3), CGPoint(x: 8, y: 9)]
+        let mark = ScreenshotAnnotation.brush(points, 5)
+        XCTAssertEqual(mark.bounds, CGRect(x: 2, y: 3, width: 6, height: 6))
+    }
+
+    /// A brush stroke over a white background leaves red pixels on the path
+    /// and none far away from it.
+    func testRenderDrawsTheBrushStroke() throws {
+        let image = solidColor(CGSize(width: 40, height: 40), color: .white)
+        var document = ScreenshotAnnotationDocument()
+        document.append(.brush([CGPoint(x: 8, y: 8), CGPoint(x: 24, y: 8)], 6))
+        let rendered = try XCTUnwrap(ScreenshotAnnotationRenderer.render(image: image, document: document))
+        XCTAssertFalse(isWhite(pixelColor(of: rendered, at: CGPoint(x: 16, y: 8))), "the path is annotated")
+        XCTAssertTrue(isWhite(pixelColor(of: rendered, at: CGPoint(x: 16, y: 30))), "far from the path the background stays")
+    }
+
+    /// A two-line text mark draws a taller backing than the same text on one
+    /// line, so Enter really adds a line.
+    func testMultiLineTextMarkDrawsTallerThanSingleLine() throws {
+        let image = solidColor(CGSize(width: 80, height: 60), color: .white)
+        var oneLine = ScreenshotAnnotationDocument()
+        oneLine.append(.text("行", CGPoint(x: 10, y: 10)))
+        var twoLines = ScreenshotAnnotationDocument()
+        twoLines.append(.text("行\n行", CGPoint(x: 10, y: 10)))
+        let single = ScreenshotAnnotationRenderer.render(image: image, document: oneLine)
+        let double = ScreenshotAnnotationRenderer.render(image: image, document: twoLines)
+        XCTAssertEqual(pixelColor(of: single, at: CGPoint(x: 12, y: 16)), pixelColor(of: double, at: CGPoint(x: 12, y: 16)),
+                       "the first line is drawn the same")
+        XCTAssertNotEqual(pixelColor(of: single, at: CGPoint(x: 12, y: 16 + ScreenshotAnnotationMarkFont.font(scale: 1).lineHeight)),
+                          pixelColor(of: double, at: CGPoint(x: 12, y: 16 + ScreenshotAnnotationMarkFont.font(scale: 1).lineHeight)),
+                          "the second line only exists in the two-line mark")
     }
 }

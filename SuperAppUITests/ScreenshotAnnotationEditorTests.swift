@@ -92,11 +92,11 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         app.buttons["annotation.tool.text"].tap()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
-        let field = app.textFields["annotation.textField"]
+        let field = app.textViews["annotation.textField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("这里不对")
-        app.alerts.buttons["确定"].tap()
+        app.buttons["annotation.textCommit"].tap()
         XCTAssertTrue(app.buttons["annotation.undo"].isEnabled, "a committed text mark can be undone")
     }
 }
