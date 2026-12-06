@@ -1,16 +1,18 @@
 {
-  "generatedAt": "2026-12-04T01:06:36.939Z",
+  "generatedAt": "2026-12-06T09:35:16.917Z",
   "skills": [
     {
       "id": "drel-app-development",
       "name": "Drel App Development",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "sdkVersion": "1.0.0",
       "category": "development",
       "summary": "构建运行在 Drel 里的网页应用：应用清单、签名网关清单、强离线包、推送路由、声明式原生能力调用、无桥接时的优雅降级，以及三种自托管方案。",
       "docUrl": "https://drel.app/skills/drel-app-development/",
-      "downloadUrl": "https://drel.app/skills/drel-app-development/drel-app-development-1.2.0.zip",
-      "install": "下载 zip，解压到 Agent 的 skills/ 目录（含 SKILL.md、agents、references）"
+      "downloadUrl": "https://drel.app/skills/drel-app-development/drel-app-development-1.3.0.zip",
+      "install": "下载 zip，解压到 Agent 的 skills/ 目录（含 SKILL.md、agents、references）",
+      "bytes": 14157,
+      "sha256": "b666773130b9608b99f8335b5f4afee7fa2582fce04cbf3548e9e467cd88b937"
     },
     {
       "id": "web-preview",
@@ -18,10 +20,48 @@
       "version": "1.0.0",
       "sdkVersion": "1.4.6",
       "category": "sdk",
+      "interface": "open-web-preview",
       "summary": "网页预览 SDK（drel-web-preview.v1.js，协议 1）：能力协商后把一次性 URL 打开为半屏/全屏原生 WebView，关闭回到原位置；不支持时回退 iframe。",
-      "docUrl": "https://github.com/dyyz1993/Drel/blob/codex/drel-preview-integrated/docs/sdk/drel-web-preview.v1.md",
+      "docUrl": "https://github.com/dyyz1993/Drel/blob/main/docs/sdk/drel-web-preview.v1.md",
       "downloadUrl": null,
-      "install": "从 Drel 仓库 docs/sdk/drel-web-preview.v1.js 复制固定版本（校验 SHA-256）"
+      "install": "从 Drel 仓库 docs/sdk/drel-web-preview.v1.js 复制固定版本（校验 SHA-256）",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.8 (172)",
+          "title": "需要 Drel 1.5.8 (172) 及以上",
+          "detail": "1.5.8 起随 Drel 提供；更早的版本和普通浏览器里 getCapabilities 返回 unavailable。",
+          "summary": "Drel ≥ 1.5.8 (172)"
+        },
+        {
+          "kind": "registeredApp",
+          "value": null,
+          "title": "仅对 VOT 开放",
+          "detail": "调用页必须来自 https://vot.19930810.xyz:8443，且本机已注册 VOT 应用；其他网页得到 unavailable。",
+          "summary": "Registered app on the device"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要点击带标记的按钮",
+          "detail": "按钮要带 data-drel-web-preview 属性并由用户点击；一次点击只在 10 秒内授权一次打开。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "需要联网",
+          "detail": "预览页从网络加载，加载失败会关闭并返回 failed，可按文档降级到 iframe。",
+          "summary": "Network"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "URL 必须是一次性授权地址",
+          "detail": "只接受 https://p-<32 位十六进制>.vot.19930810.xyz:8443/__grant?t=… 形式的地址，普通网址返回 blocked。",
+          "summary": "One-time grant URL only"
+        }
+      ]
     },
     {
       "id": "media-pick",
@@ -29,10 +69,664 @@
       "version": "1.0.0",
       "sdkVersion": "1.4.6",
       "category": "sdk",
+      "interface": "pickImage",
       "summary": "原生选图/拍照 + 端侧压缩（pickImage，协议 1）：参数可选、进度事件、取消，结果为 wbk-blob:// 临时文件 URL。",
-      "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/codex/media-pick/docs/api/media-pick-v1.md",
+      "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/1.4.6/docs/api/media-pick-v1.md",
       "downloadUrl": null,
-      "install": "无需安装：宿主内置 BarkBridge，用 getCapabilities().actions.pickImage 发现能力"
+      "install": "无需安装：宿主内置 BarkBridge，用 getCapabilities().actions.pickImage 发现能力",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.8",
+          "title": "需要 Drel 1.5.8 及以上",
+          "detail": "1.5.8 起提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.8"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明能力",
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "summary": "Capability declared in the signed manifest"
+        },
+        {
+          "kind": "systemPermission",
+          "value": "camera",
+          "title": "拍照时需要相机权限",
+          "detail": "source 为 library 时用系统相册选择器，不需要权限；source 为 camera 时首次会弹出相机授权。",
+          "summary": "iOS permission: Camera"
+        },
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "拍照需要真机",
+          "detail": "模拟器没有摄像头，source 为 camera 时返回不可用；相册选图在模拟器上可以体验。",
+          "summary": "Physical device (not the simulator)"
+        }
+      ]
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "sensors",
+      "name": "陀螺仪与加速度计",
+      "category": "设备与传感器",
+      "preconditions": [
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机",
+          "detail": "模拟器没有陀螺仪和加速度计，调用会返回 Gyroscope not available 或 Accelerometer not available。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明并授权",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "summary": "Declared in the signed manifest + Drel consent"
+        }
+      ]
+    },
+    {
+      "id": "audioLevel",
+      "name": "麦克风音量",
+      "category": "设备与传感器",
+      "preconditions": [
+        {
+          "kind": "systemPermission",
+          "value": "microphone",
+          "title": "首次点击弹出麦克风授权",
+          "detail": "点「允许」后开始采集；点「不允许」后要到系统设置里重新开启。",
+          "summary": "iOS permission: Microphone"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "仅在前台采集",
+          "detail": "切到后台、锁屏或被来电打断时会自动停止，回到页面后需要重新开始。",
+          "summary": "Foreground only"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明并授权",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "summary": "Declared in the signed manifest + Drel consent"
+        },
+        {
+          "kind": "hostBuild",
+          "value": "1.5.2 (138)",
+          "title": "需要 Drel 1.5.2 (138) 及以上",
+          "detail": "1.5.2 (138) 起的 TestFlight 和 1.5.4 起的 App Store 版本提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.2 (138)"
+        }
+      ]
+    },
+    {
+      "id": "bluetooth",
+      "name": "蓝牙",
+      "category": "设备与传感器",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.9 (183)",
+          "title": "需要 Drel 1.5.9 (183) 及以上",
+          "detail": "1.5.9 (183) 起提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.9 (183)"
+        },
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机",
+          "detail": "模拟器没有蓝牙硬件，状态会返回 unsupported 或 unknown；扫描附近设备要用真机。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "systemPermission",
+          "value": "bluetooth",
+          "title": "首次调用弹出蓝牙授权",
+          "detail": "iOS 会询问是否允许使用蓝牙；拒绝后要到「设置 → 隐私与安全性 → 蓝牙」里重新允许。",
+          "summary": "iOS permission: Bluetooth"
+        }
+      ]
+    },
+    {
+      "id": "getLocation",
+      "name": "定位",
+      "category": "设备与传感器",
+      "preconditions": [
+        {
+          "kind": "systemPermission",
+          "value": "location",
+          "title": "首次点击弹出定位授权",
+          "detail": "先点 Drel 的「允许」，iOS 再询问位置权限；拒绝后要到系统设置里重新开启。",
+          "summary": "iOS permission: Location"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "模拟器需先设定位置",
+          "detail": "模拟器默认没有位置数据，要先在 Features ▸ Location 里选一个位置；真机首次定位可能要等几秒。",
+          "summary": "Simulator: set a location first"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明并授权",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "summary": "Declared in the signed manifest + Drel consent"
+        }
+      ]
+    },
+    {
+      "id": "vibrate",
+      "name": "短振动",
+      "category": "界面与交互",
+      "preconditions": [
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机才能感觉到",
+          "detail": "模拟器没有振动马达：调用会成功返回，但不会有振动。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "summary": "Declared in the signed manifest"
+        }
+      ]
+    },
+    {
+      "id": "haptic",
+      "name": "触感反馈",
+      "category": "界面与交互",
+      "preconditions": [
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机才能感觉到",
+          "detail": "模拟器没有 Taptic Engine：调用会成功返回，但不会有触感。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "summary": "Declared in the signed manifest"
+        }
+      ]
+    },
+    {
+      "id": "share",
+      "name": "系统分享",
+      "category": "界面与交互",
+      "preconditions": [
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "summary": "Declared in the signed manifest"
+        }
+      ]
+    },
+    {
+      "id": "fullscreen",
+      "name": "当前页面全屏",
+      "category": "界面与交互",
+      "preconditions": [
+        {
+          "kind": "other",
+          "value": null,
+          "title": "只影响网页容器",
+          "detail": "切换的是承载当前网页的 Drel 导航栏和状态栏，边缘保留返回控件；网页嵌在别的 App 里时没有效果。",
+          "summary": "Affects the Drel web container only"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "summary": "Declared in the signed manifest"
+        }
+      ]
+    },
+    {
+      "id": "clipboard",
+      "name": "剪贴板",
+      "category": "界面与交互",
+      "preconditions": [
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明并授权",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "summary": "Declared in the signed manifest + Drel consent"
+        }
+      ]
+    },
+    {
+      "id": "addToHomeScreen",
+      "name": "添加到应用页",
+      "category": "界面与交互",
+      "preconditions": [
+        {
+          "kind": "registeredApp",
+          "value": null,
+          "title": "当前网页须属于已注册应用",
+          "detail": "只能把当前网页所属、已在本机注册的应用加到 Drel 应用页；体验室页面不属于任何应用，调用会返回「当前应用未注册」。",
+          "summary": "Registered app on the device"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要用户点击",
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明",
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "summary": "Declared in the signed manifest"
+        }
+      ]
+    },
+    {
+      "id": "captureScreenshot",
+      "name": "截图标注",
+      "category": "图片与网页",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.9",
+          "title": "需要 Drel 1.5.9 及以上",
+          "detail": "1.5.9 起提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.9"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明能力",
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "summary": "Capability declared in the signed manifest"
+        }
+      ]
+    },
+    {
+      "id": "pickImage",
+      "name": "选择图片 / 拍照",
+      "category": "图片与网页",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.8",
+          "title": "需要 Drel 1.5.8 及以上",
+          "detail": "1.5.8 起提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.8"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明能力",
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "summary": "Capability declared in the signed manifest"
+        },
+        {
+          "kind": "systemPermission",
+          "value": "camera",
+          "title": "拍照时需要相机权限",
+          "detail": "source 为 library 时用系统相册选择器，不需要权限；source 为 camera 时首次会弹出相机授权。",
+          "summary": "iOS permission: Camera"
+        },
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "拍照需要真机",
+          "detail": "模拟器没有摄像头，source 为 camera 时返回不可用；相册选图在模拟器上可以体验。",
+          "summary": "Physical device (not the simulator)"
+        }
+      ]
+    },
+    {
+      "id": "pickVideo",
+      "name": "选择视频",
+      "category": "图片与网页",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.8",
+          "title": "需要 Drel 1.5.8 及以上",
+          "detail": "1.5.8 起提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.8"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明能力",
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "summary": "Capability declared in the signed manifest"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "相册里要有视频",
+          "detail": "从系统相册选择器里挑一条视频；相册是空的就先拍一条或导入一段。",
+          "summary": "A video in the photo library"
+        }
+      ]
+    },
+    {
+      "id": "open-web-preview",
+      "name": "网页预览",
+      "category": "图片与网页",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.8 (172)",
+          "title": "需要 Drel 1.5.8 (172) 及以上",
+          "detail": "1.5.8 起随 Drel 提供；更早的版本和普通浏览器里 getCapabilities 返回 unavailable。",
+          "summary": "Drel ≥ 1.5.8 (172)"
+        },
+        {
+          "kind": "registeredApp",
+          "value": null,
+          "title": "仅对 VOT 开放",
+          "detail": "调用页必须来自 https://vot.19930810.xyz:8443，且本机已注册 VOT 应用；其他网页得到 unavailable。",
+          "summary": "Registered app on the device"
+        },
+        {
+          "kind": "userGesture",
+          "value": null,
+          "title": "需要点击带标记的按钮",
+          "detail": "按钮要带 data-drel-web-preview 属性并由用户点击；一次点击只在 10 秒内授权一次打开。",
+          "summary": "User tap"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "需要联网",
+          "detail": "预览页从网络加载，加载失败会关闭并返回 failed，可按文档降级到 iframe。",
+          "summary": "Network"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "URL 必须是一次性授权地址",
+          "detail": "只接受 https://p-<32 位十六进制>.vot.19930810.xyz:8443/__grant?t=… 形式的地址，普通网址返回 blocked。",
+          "summary": "One-time grant URL only"
+        }
+      ]
+    },
+    {
+      "id": "runtime",
+      "name": "运行环境",
+      "category": "运行环境",
+      "preconditions": []
+    },
+    {
+      "id": "getCapabilities",
+      "name": "能力查询",
+      "category": "运行环境",
+      "preconditions": []
+    },
+    {
+      "id": "push",
+      "name": "发送推送",
+      "category": "推送与审批",
+      "preconditions": [
+        {
+          "kind": "other",
+          "value": null,
+          "title": "本机已生成推送地址",
+          "detail": "先在 Drel 首页生成「你的推送地址」；体验室会自动填入，日志里只显示掩码。",
+          "summary": "Push address created in Drel"
+        },
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机接收",
+          "detail": "推送经 APNs 送达，模拟器收不到；设备还没完成推送注册时返回 404 no paired recipient。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "notificationsEnabled",
+          "value": null,
+          "title": "要看到通知需开启通知权限",
+          "detail": "返回 200 只表示服务端已发出；通知权限关闭时，通知中心里不会出现这条推送。",
+          "summary": "Notifications allowed"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "需要联网",
+          "detail": "请求发往 api.drel.app。",
+          "summary": "Network"
+        }
+      ]
+    },
+    {
+      "id": "bark-push",
+      "name": "使用 Bark 地址发送",
+      "category": "推送与审批",
+      "preconditions": [
+        {
+          "kind": "other",
+          "value": null,
+          "title": "本机已生成推送地址",
+          "detail": "先在 Drel 首页生成「你的推送地址」；体验室会自动填入，日志里只显示掩码。",
+          "summary": "Push address created in Drel"
+        },
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机接收",
+          "detail": "推送经 APNs 送达，模拟器收不到；设备还没完成推送注册时返回 404 no paired recipient。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "notificationsEnabled",
+          "value": null,
+          "title": "要看到通知需开启通知权限",
+          "detail": "返回 200 只表示服务端已发出；通知权限关闭时，通知中心里不会出现这条推送。",
+          "summary": "Notifications allowed"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "需要联网",
+          "detail": "请求发往 api.drel.app。",
+          "summary": "Network"
+        }
+      ]
+    },
+    {
+      "id": "approval-status",
+      "name": "查询审批状态",
+      "category": "推送与审批",
+      "preconditions": [
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机",
+          "detail": "接口用 Bearer 设备密钥鉴权，密钥要对应已注册的推送设备；模拟器拿不到 APNs 令牌，会返回 401 Invalid device key。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "需要一条真实的审批请求",
+          "detail": "requestId 要是服务端已有的审批；默认的 approval-42 只是示例，查询会返回 404。先发一条带 approval 的推送创建审批，再用它的 requestId。",
+          "summary": "An existing approval request"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "需要联网",
+          "detail": "请求发往 api.drel.app。",
+          "summary": "Network"
+        }
+      ]
+    },
+    {
+      "id": "approval-response",
+      "name": "提交审批响应",
+      "category": "推送与审批",
+      "preconditions": [
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "需要真机",
+          "detail": "接口用 Bearer 设备密钥鉴权，密钥要对应已注册的推送设备；模拟器拿不到 APNs 令牌，会返回 401 Invalid device key。",
+          "summary": "Physical device (not the simulator)"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "需要一条真实的审批请求",
+          "detail": "requestId 要是服务端已有的审批；默认的 approval-42 只是示例，提交会返回 404。先发一条带 approval 的推送创建审批，再用它的 requestId。",
+          "summary": "An existing approval request"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "只能响应等待中的审批",
+          "detail": "审批要仍处于 pending，expectedRevision 要等于当前版本；重复提交或版本不符返回 409。",
+          "summary": "Approval still pending"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "需要联网",
+          "detail": "请求发往 api.drel.app。",
+          "summary": "Network"
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "name": "点通知进入应用",
+      "category": "应用路由与离线",
+      "preconditions": [
+        {
+          "kind": "registeredApp",
+          "value": null,
+          "title": "本机需已注册该应用",
+          "detail": "appId 必须是本机已注册并受信任的应用，route 要在它的签名清单里；未注册或路由不符时不会打开。",
+          "summary": "Registered app on the device"
+        }
+      ]
+    },
+    {
+      "id": "app-link",
+      "name": "从外部链接打开应用",
+      "category": "应用路由与离线",
+      "preconditions": [
+        {
+          "kind": "registeredApp",
+          "value": null,
+          "title": "本机需已注册该应用",
+          "detail": "只打开本机已注册并受信任的应用；未注册的 app_id 会提示无法打开，不会转去浏览器。",
+          "summary": "Registered app on the device"
+        },
+        {
+          "kind": "hostBuild",
+          "value": "1.4.0 (75)",
+          "title": "需要 Drel 1.4.0 (75) 及以上",
+          "detail": "外部链接协议自 Drel 1.4.0 (75) 起支持。",
+          "summary": "Drel ≥ 1.4.0 (75)"
+        }
+      ]
+    },
+    {
+      "id": "offline",
+      "name": "离线包启动",
+      "category": "应用路由与离线",
+      "preconditions": [
+        {
+          "kind": "registeredApp",
+          "value": null,
+          "title": "应用需声明离线包",
+          "detail": "所选应用要在签名清单里声明离线包（资源清单地址和摘要）；没有离线包的应用不会出现在可选项里。",
+          "summary": "Registered app on the device"
+        },
+        {
+          "kind": "network",
+          "value": null,
+          "title": "首次需联网下载",
+          "detail": "离线包要先联网下载并校验，之后才能从本地包启动。",
+          "summary": "Network"
+        },
+        {
+          "kind": "realDevice",
+          "value": null,
+          "title": "断网验证需要真机",
+          "detail": "模拟器和 Mac 共用网络；要验证断网启动，请在真机上开飞行模式。",
+          "summary": "Physical device (not the simulator)"
+        }
+      ]
     }
   ]
 }

@@ -87,7 +87,13 @@ enum SDKLabHostContext {
                     row["offline"] = ["version": version, "resourceManifestURL": url, "resourceManifestSHA256": digest]
                 }
                 return row
-            }
+            },
+            // The interface's preconditions travel with every prepare so the
+            // page can draw the same notice as the native callout. The detail
+            // page draws the callout itself above the device card, so it
+            // tells the page not to repeat it.
+            "preconditions": (SDKLabPreconditions.table[interfaceID] ?? []).map(\.jsonObject),
+            "preconditionsSurface": "native",
         ]
         // The key only goes to the four interfaces that call the server with
         // it; nothing else on the page can read it.

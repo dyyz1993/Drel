@@ -13,6 +13,8 @@ Checks:
    resource manifest, gateway manifest).
 4. ``sitemap.xml`` only lists pages that exist.
 5. ``_headers`` covers the manifest/package MIME rules of every demo.
+6. The SDK Lab page keeps the precondition renderer its host relies on, and
+   the published ``lab/v1/preconditions.json`` mirror is well formed.
 
 Usage:
     python3 tools/verify-drel-site.py [--dir build/drel-site-staging]
@@ -396,9 +398,12 @@ def check_lab_pages(site: Site, failures: list[str]) -> int:
         html = page.read_text(encoding="utf-8")
         scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
         if page.name == "index.html" and page.parent.as_posix().endswith("v1") and "examples" not in rel:
-            for marker in ("window.drelLab", "DrelSDKLabet", "prepare:", "setEnabled:", "callNow:"):
+            # `renderPreconditions` draws the「使用前须知」notice from the
+            # context the host injects; without it the page silently loses it.
+            for marker in ("window.drelLab", "DrelSDKLabet", "prepare:", "setEnabled:", "callNow:",
+                           "function renderPreconditions("):
                 if marker not in html:
-                    failures.append(f"[lab] {rel} no longer defines {marker}")
+                    failures.append(f"[lab] {rel} no longer defines {marker.rstrip('(')}")
         if not scripts:
             continue
         if node is None:
@@ -417,6 +422,52 @@ def check_lab_pages(site: Site, failures: list[str]) -> int:
             )
             failures.append(f"[lab] {rel} inline script does not parse: {first_error.strip()}")
     return len(pages)
+
+
+def check_lab_preconditions(site: Site, failures: list[str]) -> int:
+    """The published mirror of the SDK Lab's preconditions is complete.
+
+    ``docs/site/lab/v1/preconditions.json`` is generated from the Swift table;
+    a truncated or stale copy would leave readers of the docs and of
+    ``skills.json`` without the notice. Every interface needs a list (it may
+    be empty) and every row needs the words the page shows.
+    """
+    mirror = site.root / "lab" / "v1" / "preconditions.json"
+    if not mirror.is_file():
+        failures.append("[lab] lab/v1/preconditions.json is missing")
+        return 0
+    try:
+        document = json.loads(mirror.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        failures.append(f"[lab] lab/v1/preconditions.json is not valid JSON: {error}")
+        return 0
+    interfaces = document.get("interfaces")
+    if document.get("schemaVersion") != 1 or not isinstance(interfaces, list) or not interfaces:
+        failures.append("[lab] lab/v1/preconditions.json has no schemaVersion 1 interface list")
+        return 0
+    rows = 0
+    for interface in interfaces:
+        name = interface.get("id") if isinstance(interface, dict) else None
+        preconditions = interface.get("preconditions") if isinstance(interface, dict) else None
+        if not isinstance(name, str) or not isinstance(preconditions, list):
+            failures.append(f"[lab] {name!r}: every interface needs an id and a preconditions list")
+            continue
+        for row in preconditions:
+            rows += 1
+            if not isinstance(row, dict) or not all(
+                isinstance(row.get(field), str) and row.get(field).strip()
+                for field in ("kind", "title", "detail")
+            ):
+                failures.append(f"[lab] {name}: a precondition is missing its kind, title or detail")
+    skills = site.root / "skills.json"
+    if skills.is_file():
+        try:
+            published = json.loads(skills.read_text(encoding="utf-8")).get("interfaces")
+        except json.JSONDecodeError:
+            published = None
+        if published != interfaces:
+            failures.append("[lab] skills.json does not carry the same interfaces as lab/v1/preconditions.json")
+    return rows
 
 
 def check_universal_links(site: Site, failures: list[str]) -> int:
@@ -492,6 +543,7 @@ def main() -> int:
     action_contract = check_action_demo_contract(site, failures)
     universal_links = check_universal_links(site, failures)
     lab_pages = check_lab_pages(site, failures)
+    lab_preconditions = check_lab_preconditions(site, failures)
 
     print(f"Site root: {root}")
     print(f"Links checked:       {links}")
@@ -503,6 +555,7 @@ def main() -> int:
     print(f"Action declarations: {action_contract:>4}")
     print(f"Universal-link rules:{universal_links:>4}")
     print(f"SDK Lab pages:      {lab_pages:>4}")
+    print(f"Lab preconditions:  {lab_preconditions:>4}")
 
     if failures:
         print()

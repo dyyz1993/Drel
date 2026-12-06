@@ -64,6 +64,11 @@ jobs:
           python3 tools/verify-repo-hygiene.py
           python3 tools/verify-release-notes.py
           bash tools/verify-deliverable-boundaries.sh
+          # SDK Lab preconditions: complete, published, and matching what the
+          # pinned framework asks iOS for.
+          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
+          node tools/build-drel-skills-index.mjs --check
+          node --test tools/test-drel-lab-page.mjs
 
   macos:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
