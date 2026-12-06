@@ -146,6 +146,41 @@ final class DrelHostPageFullscreenTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(controller.pageWebView).frame.minY, top, accuracy: 0.5)
     }
 
+    /// `prefersStatusBarHidden` reads `presentation`. UIKit has to be asked
+    /// about the status bar only once `presentation` is the new one: asked
+    /// while the panel was still on the sheet, it was told "shown" and a
+    /// fullscreen page kept the status bar (seen on a simulator after #100).
+    func testTheStatusBarIsAskedAboutOnlyOnceThePresentationChanged() {
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController()
+        var answers: [Bool] = []
+        controller.onStatusBarAppearanceRefresh = { [weak controller] in
+            answers.append(controller?.prefersStatusBarHidden ?? false)
+        }
+
+        switchFullscreen(controller, true)
+        controller.view.layoutIfNeeded()
+        XCTAssertEqual(answers.last, true, "fullscreen: the last answer UIKit gets is「hidden」")
+        XCTAssertFalse(answers.contains(false), "and nothing asked before the presentation changed: \(answers)")
+
+        answers.removeAll()
+        switchFullscreen(controller, false)
+        controller.view.layoutIfNeeded()
+        XCTAssertEqual(answers.last, false, "back on the sheet the status bar is shown again")
+
+        // The user dragging a fullscreen panel down to the sheet is not a
+        // `fullscreen` call, so the status bar comes back through `settle`.
+        switchFullscreen(controller, true)
+        controller.view.layoutIfNeeded()
+        answers.removeAll()
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 80, velocityY: 1200)
+        controller.dragHeader(state: .ended, translationY: 80, velocityY: 1200)
+        controller.view.layoutIfNeeded()
+        XCTAssertEqual(controller.presentation, .sheet)
+        XCTAssertEqual(answers.last, false, "dragged back to the sheet: shown again")
+    }
+
     // MARK: - The edge control
 
     func testTheEdgeControlBringsTheHeaderBackWithoutEndingThePagesFullscreen() throws {

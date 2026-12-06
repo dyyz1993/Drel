@@ -41,6 +41,15 @@ extension DrelHostPageViewController {
             name: .webBridgeKitFullscreenChanged,
             object: pageWebView
         )
+        // Coming back to the foreground, UIKit does not always ask about the
+        // status bar again on its own; a page that is still fullscreen then
+        // kept a status bar the system had put back.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(applicationBecameActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
     }
 
     @objc func runtimeFullscreenDidChange(_ notification: Notification) {
@@ -48,11 +57,18 @@ extension DrelHostPageViewController {
         applyRuntimeFullscreen(enabled)
     }
 
+    @objc private func applicationBecameActive() {
+        refreshStatusBarAppearance()
+    }
+
     /// What the page's `fullscreen({ enabled })` means for this panel.
+    ///
+    /// The status bar is not asked about here: `prefersStatusBarHidden`
+    /// reads `presentation`, which only `settle` changes, and `settle` asks
+    /// once the presentation is the new one.
     func applyRuntimeFullscreen(_ enabled: Bool) {
         guard enabled != runtimeFullscreenEnabled else { return }
         runtimeFullscreenEnabled = enabled
-        setNeedsStatusBarAppearanceUpdate()
         if enabled {
             detentBeforeRuntimeFullscreen = presentation
             setHeaderHidden(true)
