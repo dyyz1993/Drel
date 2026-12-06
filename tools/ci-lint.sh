@@ -56,8 +56,13 @@ check ".opencode not tracked in git" \
     'git ls-files .opencode/ 2>/dev/null || true'
 
 # 7. Crash logs
+#    `booted` matches any booted device. On a machine that other sessions
+#    also use, it can select their simulator and report their crash logs
+#    (2026-12-06: PR #94 went red on a log written by another session's
+#    simulator). Look at the CI simulator by name; fall back to `booted`
+#    only when that device is not registered.
 check "No crash logs in simulator" \
-    'APP_DATA=$(xcrun simctl get_app_container booted com.webbridgekit.superapp data 2>/dev/null); if [ -d "$APP_DATA/Documents/crash_logs" ]; then ls "$APP_DATA/Documents/crash_logs/"*.json 2>/dev/null; fi'
+    'SIM=$(xcrun simctl list devices | awk -F "[()]" "/Drel iPhone CI \(/ {print \$2; exit}"); SIM=${SIM:-booted}; APP_DATA=$(xcrun simctl get_app_container "$SIM" com.webbridgekit.superapp data 2>/dev/null); if [ -d "$APP_DATA/Documents/crash_logs" ]; then ls "$APP_DATA/Documents/crash_logs/"*.json 2>/dev/null; fi'
 
 # 8. Token JSON parseable
 check "design-tokens.json parseable" \
