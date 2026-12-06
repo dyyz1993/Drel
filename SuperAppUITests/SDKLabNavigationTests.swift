@@ -74,8 +74,11 @@ final class SDKLabNavigationTests: XCTestCase {
         entry.tap()
 
         // `sensors` reads a data stream. On a third-party page this would
-        // ask first; the lab page is host-owned, so the stream starts on the
-        // tap and no panel appears.
+        // ask first; the lab page is host-owned, so the call runs on the tap
+        // and no panel appears. The simulator has no gyroscope, so the call
+        // ends in「调用失败」with the handler's own「not available」— which is
+        // still the proof that matters: the call reached the handler. On a
+        // device the same call succeeds.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sensors")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -85,9 +88,15 @@ final class SDKLabNavigationTests: XCTestCase {
         call.tap()
 
         let status = app.staticTexts["sdkLab.deviceStatus"]
-        let returned = NSPredicate(format: "label == %@", "Drel 已返回")
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: returned, object: status)], timeout: 15), .completed,
-                       "a grant-based action must run on the host-owned lab page, status was: \(status.label)")
+        let settled = NSPredicate(format: "label IN %@", ["Drel 已返回", "调用失败"])
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: settled, object: status)], timeout: 15), .completed,
+                       "the call must reach the handler on the host-owned lab page, status was: \(status.label)")
+        if status.label == "调用失败" {
+            let response = app.staticTexts["sdkLab.response"].firstMatch
+            let text = response.exists ? response.label : ""
+            XCTAssertTrue(text.contains("not available"),
+                          "on the simulator the only acceptable failure is the missing hardware, got: \(text.prefix(200))")
+        }
         XCTAssertFalse(app.buttons["pwa.permission.cancel"].waitForExistence(timeout: 1),
                        "the consent panel must not appear for the host's own page")
     }
@@ -133,6 +142,55 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertFalse(close.exists, "the panel is gone")
     }
 
+    /// The example page itself must reach the SDK from inside the panel.
+    /// On build 180 the panel's web view carried no `window.BarkBridge`, so
+    /// 开始充能 answered「这个页面要在 Drel 里打开才能读取陀螺仪」while
+    /// running inside Drel. With the bridge script installed the page gets a
+    /// real answer: on a device the button turns into 充能中…转动手机; on the
+    /// simulator, which has no gyroscope, the page reports the handler's own
+    /// error. Either way it must not say it has to be opened in Drel.
+    func testTheExampleInThePanelCanCallTheBridge() {
+        let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+
+        let search = app.textFields["sdkLab.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("sensors")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sensors")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        let open = app.buttons["sdkLab.example.sheet.gyro-charge"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        XCTAssertTrue(app.buttons["DrelHostPage.close"].waitForExistence(timeout: 10), "the example panel is on screen")
+
+        // The example page is online; its button only exists once it loaded.
+        let start = app.webViews.buttons["开始充能"]
+        XCTAssertTrue(start.waitForExistence(timeout: 60), "the online example page must load")
+        start.tap()
+
+        let web = app.webViews.firstMatch
+        // The page's own texts: 充能中 when the stream started (a device),
+        // 未能启动陀螺仪… when the handler answered with an error (the
+        // simulator has no gyroscope). Either proves the page reached the
+        // bridge. 「要在 Drel 里打开」is what it says when it did not.
+        let texts = web.staticTexts
+        let answered = texts.matching(
+            NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "充能中", "未能启动陀螺仪")
+        ).firstMatch
+        XCTAssertTrue(answered.waitForExistence(timeout: 20),
+                      "the example page must get an answer from the bridge through the panel")
+        XCTAssertFalse(texts.matching(NSPredicate(format: "label CONTAINS %@", "要在 Drel 里打开")).firstMatch.exists,
+                       "the page still believes it is not running inside Drel — the bridge script is missing")
+        XCTAssertFalse(app.buttons["pwa.permission.cancel"].waitForExistence(timeout: 1),
+                       "the example page is host-owned: no consent panel for sensors")
+
+        app.buttons["DrelHostPage.close"].firstMatch.tap()
+    }
+
     func testCaptureScreenshotRunsThroughConsentAndTheAnnotationEditor() {
         let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
@@ -152,17 +210,16 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
         call.tap()
 
-        // Screenshots are a grant-based capability: the branded consent panel
-        // comes first, and nothing is captured until the user allows it.
-        let allow = app.buttons["pwa.permission.scope.once"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 10), "captureScreenshot must show the consent panel")
-        allow.tap()
-
-        // Allowing runs the snapshot and hands it to the host annotation editor.
-        // The container is not itself an accessibility element (that would hide
-        // its buttons), so wait for the editor's own controls.
+        // Screenshots are a grant-based capability: on a third-party page the
+        // branded consent panel comes first. The lab page is the host's own
+        // page, so the tap runs the snapshot and goes straight to the host
+        // annotation editor. The container is not itself an accessibility
+        // element (that would hide its buttons), so wait for the editor's own
+        // controls.
         let send = app.buttons["annotation.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 10), "the annotation editor must open on the captured image")
+        XCTAssertTrue(send.waitForExistence(timeout: 20), "the annotation editor must open on the captured image")
+        XCTAssertFalse(app.buttons["pwa.permission.cancel"].waitForExistence(timeout: 1),
+                       "the lab page is host-owned: no consent panel for captureScreenshot")
         XCTAssertTrue(app.buttons["annotation.tool.rect"].exists)
         XCTAssertTrue(app.buttons["annotation.tool.text"].exists)
 
