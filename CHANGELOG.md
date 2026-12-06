@@ -91,10 +91,14 @@ Each release line carries three pieces of evidence:
   navigation policy, so 在 Drel 里打开 did nothing (build 182). The policy
   now hands a `drel://app` link to the system, which routes it back through
   Drel's own trusted-app check; other custom schemes are still cancelled.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-182.md](docs/release/1.5.9/verification-182.md)
 - The Worker answered the lab page's CORS preflight with 404, so 发送测试推送
   was stopped by the browser before it was sent (build 182). `OPTIONS` on the
   push and approval routes from `https://drel.app` now answers 204 with an
   exact allow-origin (no `*`); other origins get no CORS header.
+  — Scope: `Worker` — Verified: `server-test` —
+  Evidence: [docs/release/1.5.9/verification-182.md](docs/release/1.5.9/verification-182.md)
 - A lab example opened in the new panel answered「这个页面要在 Drel 里打开才能
   读取陀螺仪」— while running inside Drel (build 181, found on a device
   running build 180). `window.BarkBridge` is not injected by the bridge
