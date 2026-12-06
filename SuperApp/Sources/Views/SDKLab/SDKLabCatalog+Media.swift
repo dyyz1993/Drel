@@ -27,15 +27,16 @@ extension SDKLabCatalog {
 
     static let mediaInterfaces: [SDKLabInterface] = [
         interface(.init(id: "captureScreenshot", kind: .javascript, category: .media, name: "截图标注", symbol: "captureScreenshot",
-                        summary: "截取当前网页，可先标注再交回页面；默认 WebP 无损。",
+                        summary: "截取当前手机屏幕，标注后交回页面；默认 WebP 无损。",
                         version: "Capture v1", hostSupport: "Drel 1.5.9 起",
                         support: captureSupport, parameters: [
+                            parameter("scope", .enumeration(["screen", "page"]), default: "screen", description: "screen = 整个手机屏幕（默认）；page = 仅当前网页"),
                             parameter("edit", .boolean, default: "true", description: "截图后进入标注界面"),
                             parameter("format", .enumeration(["webp", "jpeg", "png"]), default: "webp", description: "输出格式"),
                             parameter("quality", .number, default: "1", description: "0–1；webp/png 为 1 时无损"),
                             parameter("maxDimension", .integerEnumeration([0, 1280, 1920, 2560]), default: "0", description: "最长边像素，0 = 原始尺寸")
                         ], returns: "字段在顶层（没有 success / data 包裹）：临时 URL（wbk-blob://）、尺寸、大小、格式与是否无损；取消时 status: cancelled",
-                        usage: call("captureScreenshot", "{ edit: true, format: 'webp', quality: 1 }"),
+                        usage: call("captureScreenshot", "{ scope: 'screen', edit: true, format: 'webp', quality: 1 }"),
                         demo: "capture",
                         outputParameters: [
                             .init(name: "url", type: "string", required: true, defaultValue: nil, description: "图片的临时 URL", options: nil),

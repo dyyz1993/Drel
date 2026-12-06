@@ -19,17 +19,30 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         case text
         /// One finger drags out a region to pixelate; pinch zooms.
         case mosaic
+        /// One finger draws a freehand stroke; pinch zooms.
+        case brush
 
         /// Whether a one-finger drag draws (and so takes over the scroll
         /// view's pan) rather than panning the canvas.
-        var drags: Bool { self == .rect || self == .mosaic }
+        var drags: Bool { self != .text }
+    }
+
+    /// 细 / 中 / 粗 three presets the toolbar cycles through; image points.
+    static let brushWidthPresets: [CGFloat] = [3, 5, 9]
+
+    /// Width of brush strokes in image points; the toolbar cycles it.
+    var brushWidth: CGFloat = 5 {
+        didSet { setNeedsDisplay() }
     }
 
     var tool: Tool = .rect {
-        // With a dragging tool (rect / mosaic) a one-finger drag draws, so the
-        // scroll view's pan is off (the text tool does not drag, so panning is
-        // fine there). Pinch-to-zoom is a separate recognizer and stays available.
-        didSet { scrollView.panGestureRecognizer.isEnabled = !tool.drags }
+        // With a drawing tool a one-finger drag draws and panning takes two
+        // fingers; with the text tool one finger pans the canvas. Pinch
+        // zoom is a separate recognizer and stays available either way.
+        didSet {
+            scrollView.panGestureRecognizer.minimumNumberOfTouches = tool.drags ? 2 : 1
+            setNeedsDisplay()
+        }
     }
     /// The user tapped a spot with the text tool; the canvas expects
     /// `commitText(_:)` or `cancelText()` next.
@@ -41,6 +54,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     let scrollView = UIScrollView()
     private let imageView = UIImageView()
     private var drafting: CGRect?
+    private var draftingStroke: [CGPoint]?
     private var pendingTextPoint: CGPoint?
 
     private var fittedScale: CGFloat = 1
@@ -58,8 +72,6 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         // One accessibility entry point for automation: the scroll view. The
         // canvas around it stays a plain container so its children show up.
         scrollView.accessibilityIdentifier = "annotation.canvas"
-        scrollView.minimumZoomScale = 1
-        scrollView.maximumZoomScale = 5
         scrollView.showsVerticalScrollIndicator = false
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.bouncesZoom = true
@@ -84,6 +96,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
 
     var image: UIImage? { imageView.image }
     var canUndo: Bool { !document.isEmpty }
+    var canRedo: Bool { document.canRedo }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -91,30 +104,43 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         layoutImage()
     }
 
-    /// Sizes the content so the image fits the canvas at zoom 1 and fills it
-    /// edge to edge when zoomed in.
+    /// Sizes the content so the image fills the whole canvas at zoom 1 —
+    /// "缩回最小就是整个屏幕" — and can be magnified up to 8× from there.
     private func layoutImage() {
         guard let image, bounds.width > 0, bounds.height > 0 else { return }
-        let ratio = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        let ratio = max(bounds.width / image.size.width, bounds.height / image.size.height)
         fittedScale = ratio
         let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
         imageView.frame = CGRect(origin: .zero, size: size)
         scrollView.contentSize = size
-        centerContent()
+        updateInsets()
         setNeedsDisplay()
+        scrollView.minimumZoomScale = 1
+        scrollView.maximumZoomScale = 8
     }
 
-    private func centerContent() {
-        let horizontal = max(0, (bounds.width - scrollView.contentSize.width * scrollView.zoomScale) / 2)
-        let vertical = max(0, (bounds.height - scrollView.contentSize.height * scrollView.zoomScale) / 2)
-        scrollView.contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+    /// At the minimum zoom the image already covers the whole canvas, so no
+    /// inset. Zoomed in, a 20 pt margin on every side lets the user park the
+    /// region of interest 20 pt away from the screen edges — room for the
+    /// floating toolbar and for the finger drawing the mark.
+    private func updateInsets() {
+        let margin: CGFloat = scrollView.zoomScale > scrollView.minimumZoomScale + 0.001 ? 20 : 0
+        scrollView.contentInset = UIEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        centerContent()
+        updateInsets()
         setNeedsDisplay()
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        scrollView.panGestureRecognizer.isEnabled = false
+    }
+
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        scrollView.panGestureRecognizer.isEnabled = true
     }
 
     // MARK: - Marks
@@ -122,6 +148,13 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     func undo() {
         document.undo()
         drafting = nil
+        draftingStroke = nil
+        setNeedsDisplay()
+        onDocumentChanged?()
+    }
+
+    func redo() {
+        document.redo()
         setNeedsDisplay()
         onDocumentChanged?()
     }
@@ -170,12 +203,18 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         // Mosaic marks read the source pixels, so they are drawn first and
         // the vector marks on top of them.
         for mark in document.marks {
-            guard case .mosaic(let imageRect) = mark else { continue }
-            guard let image, let tile = ScreenshotAnnotationMosaic.render(image: image, imageRect: imageRect) else { continue }
-            let covered = ScreenshotAnnotationMosaic.coveredRect(for: imageRect, image: image)
-            let frame = CGRect(origin: toScreen(covered.origin),
-                               size: CGSize(width: covered.width * scale, height: covered.height * scale))
-            UIImage(cgImage: tile).draw(in: frame)
+            switch mark {
+            case .mosaic(let imageRect):
+                guard let image, let tile = ScreenshotAnnotationMosaic.render(image: image, imageRect: imageRect) else { continue }
+                let covered = ScreenshotAnnotationMosaic.coveredRect(for: imageRect, image: image)
+                let frame = CGRect(origin: toScreen(covered.origin),
+                                   size: CGSize(width: covered.width * scale, height: covered.height * scale))
+                UIImage(cgImage: tile).draw(in: frame)
+            case .brush(let points, let width):
+                drawBrush(points, width: width, screenScale: scale, toScreen: toScreen)
+            case .rect, .text:
+                continue
+            }
         }
         for mark in document.marks {
             switch mark {
@@ -185,22 +224,34 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
                 let frame = CGRect(origin: toScreen(imageRect.origin),
                                    size: CGSize(width: imageRect.width * scale, height: imageRect.height * scale))
                 let path = UIBezierPath(roundedRect: frame, cornerRadius: 2)
-                path.lineWidth = 3
+                path.lineWidth = 2.5
                 path.lineJoinStyle = .round
                 ThemeTokens.Color.error.setStroke()
                 path.stroke()
+            case .brush:
+                continue
             case .text(let text, let point):
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: ScreenshotAnnotationMarkFont.font(scale: scale),
                     .foregroundColor: ThemeTokens.Color.error
                 ]
-                let size = ScreenshotAnnotationMarkFont.size(of: text, scale: scale)
+                let lines = text.components(separatedBy: "\n")
+                let lineFont = ScreenshotAnnotationMarkFont.font(scale: scale)
+                let lineAdvance = lineFont.lineHeight
+                let widest = lines.map { ($0 as NSString).size(withAttributes: [.font: lineFont]).width }.max() ?? 0
+                let size = CGSize(width: widest, height: lineAdvance * CGFloat(lines.count))
                 let box = CGRect(x: toScreen(point).x - 3 * scale, y: toScreen(point).y - 2 * scale,
                                  width: size.width + 6 * scale, height: size.height + 4 * scale)
                 ThemeTokens.Color.errorSoft.setFill()
                 UIBezierPath(roundedRect: box, cornerRadius: 3 * scale).fill()
-                (text as NSString).draw(at: toScreen(point), withAttributes: attributes)
+                for (index, line) in lines.enumerated() {
+                    (line as NSString).draw(at: CGPoint(x: toScreen(point).x, y: toScreen(point).y + lineAdvance * CGFloat(index)),
+                                            withAttributes: [.font: lineFont, .foregroundColor: ThemeTokens.Color.error])
+                }
             }
+        }
+        if let stroke = draftingStroke {
+            drawBrush(stroke, width: brushWidth, screenScale: scale, toScreen: toScreen)
         }
         if let drafting {
             let frame = CGRect(origin: toScreen(drafting.origin),
@@ -211,10 +262,26 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
                 UIImage(cgImage: tile).draw(in: frame)
             }
             let path = UIBezierPath(roundedRect: frame.standardized, cornerRadius: 2)
-            path.lineWidth = 3
+            path.lineWidth = 2.5
             ThemeTokens.Color.error.setStroke()
             path.stroke()
         }
+    }
+
+    /// One freehand stroke on screen: a rounded polyline whose width follows
+    /// the current brush setting (scaled with the zoom so it stays WYSIWYG).
+    private func drawBrush(_ points: [CGPoint], width: CGFloat, screenScale: CGFloat,
+                           toScreen: (CGPoint) -> CGPoint) {
+        guard let first = points.first else { return }
+        let path = UIBezierPath()
+        path.move(to: toScreen(first))
+        for point in points.dropFirst() { path.addLine(to: toScreen(point)) }
+        if points.count == 1 { path.addLine(to: toScreen(first)) }
+        path.lineWidth = max(1, width * screenScale)
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        ThemeTokens.Color.error.setStroke()
+        path.stroke()
     }
 
     // MARK: - Gestures
@@ -232,13 +299,28 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         switch recognizer.state {
         case .began:
             guard tool.drags, imageView.frame.contains(point) else { return }
-            drafting = CGRect(origin: toImage(point), size: .zero)
+            if tool == .brush {
+                draftingStroke = [toImage(point)]
+            } else {
+                drafting = CGRect(origin: toImage(point), size: .zero)
+            }
         case .changed:
-            guard let start = drafting?.origin else { return }
-            drafting = CGRect(origin: start, size: .zero).union(CGRect(origin: toImage(point), size: .zero))
+            if tool == .brush {
+                guard draftingStroke != nil else { return }
+                let imagePoint = toImage(point)
+                if let last = draftingStroke?.last,
+                   abs(last.x - imagePoint.x) < 0.5, abs(last.y - imagePoint.y) < 0.5 { return }
+                draftingStroke?.append(imagePoint)
+            } else {
+                guard let start = drafting?.origin else { return }
+                drafting = CGRect(origin: start, size: .zero).union(CGRect(origin: toImage(point), size: .zero))
+            }
             setNeedsDisplay()
         case .ended, .cancelled:
-            if let rect = drafting?.standardized {
+            if tool == .brush, let stroke = draftingStroke {
+                document.append(.brush(stroke, brushWidth))
+                onDocumentChanged?()
+            } else if let rect = drafting?.standardized {
                 let screen = CGRect(origin: .zero, size: CGSize(width: rect.width * fittedScale * scrollView.zoomScale,
                                                                  height: rect.height * fittedScale * scrollView.zoomScale))
                 if screen.width >= 6, screen.height >= 6 {
@@ -247,6 +329,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
                 }
             }
             drafting = nil
+            draftingStroke = nil
             setNeedsDisplay()
         default:
             break

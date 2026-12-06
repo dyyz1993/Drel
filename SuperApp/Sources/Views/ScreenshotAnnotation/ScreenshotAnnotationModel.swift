@@ -16,6 +16,10 @@ enum ScreenshotAnnotation: Equatable {
     /// not stored; the region is re-pixelated from the source on every draw
     /// and on export, so the document stays a list of shapes.
     case mosaic(CGRect)
+    /// A freehand stroke in image points, drawn with the brush at the given
+    /// width. The points are the raw finger track, so undo removes the whole
+    /// stroke in one step.
+    case brush([CGPoint], CGFloat)
 
     /// Normalized rect for `case rect` / `case mosaic`, or the anchor point's
     /// bounding box for text.
@@ -24,6 +28,11 @@ enum ScreenshotAnnotation: Equatable {
         case .rect(let rect): return rect.standardized
         case .mosaic(let rect): return rect.standardized
         case .text(_, let point): return CGRect(x: point.x, y: point.y, width: 0, height: 0)
+        case .brush(let points, _):
+            guard let first = points.first else { return .zero }
+            return points.dropFirst().reduce(CGRect(x: first.x, y: first.y, width: 0, height: 0)) {
+                $0.union(CGRect(x: $1.x, y: $1.y, width: 0, height: 0))
+            }
         }
     }
 }
@@ -33,22 +42,37 @@ enum ScreenshotAnnotation: Equatable {
 /// and the model never needs to store the image.
 struct ScreenshotAnnotationDocument: Equatable {
     private(set) var marks: [ScreenshotAnnotation] = []
+    /// Marks undone since the last edit; redo pops them back in order.
+    private(set) var redoMarks: [ScreenshotAnnotation] = []
 
     var isEmpty: Bool { marks.isEmpty }
     var count: Int { marks.count }
+    var canRedo: Bool { !redoMarks.isEmpty }
 
     mutating func append(_ mark: ScreenshotAnnotation) {
         marks.append(mark)
+        redoMarks.removeAll()
     }
 
     /// Removes the last mark and returns it, or nil when there is nothing to undo.
     @discardableResult
     mutating func undo() -> ScreenshotAnnotation? {
-        marks.popLast()
+        guard let mark = marks.popLast() else { return nil }
+        redoMarks.append(mark)
+        return mark
+    }
+
+    /// Puts the most recently undone mark back, or nil when redo is empty.
+    @discardableResult
+    mutating func redo() -> ScreenshotAnnotation? {
+        guard let mark = redoMarks.popLast() else { return nil }
+        marks.append(mark)
+        return mark
     }
 
     mutating func removeAll() {
         marks.removeAll()
+        redoMarks.removeAll()
     }
 }
 
@@ -128,7 +152,19 @@ enum ScreenshotAnnotationRenderer {
             UIImage(cgImage: tile).draw(in: ScreenshotAnnotationMosaic.coveredRect(for: rect.standardized, image: image))
         case .rect(let rect):
             let path = UIBezierPath(roundedRect: rect, cornerRadius: 2)
-            path.lineWidth = 3
+            path.lineWidth = 2.5
+            path.lineJoinStyle = .round
+            ThemeTokens.Color.error.setStroke()
+            path.stroke()
+        case .brush(let points, let width):
+            guard let first = points.first else { return }
+            let path = UIBezierPath()
+            path.move(to: first)
+            for point in points.dropFirst() { path.addLine(to: point) }
+            // A single tap still leaves a dot, not an invisible empty path.
+            if points.count == 1 { path.addLine(to: first) }
+            path.lineWidth = width
+            path.lineCapStyle = .round
             path.lineJoinStyle = .round
             ThemeTokens.Color.error.setStroke()
             path.stroke()
@@ -141,12 +177,18 @@ enum ScreenshotAnnotationRenderer {
                 .font: ScreenshotAnnotationMarkFont.font(scale: 1),
                 .foregroundColor: ThemeTokens.Color.error
             ]
-            let drawn = (text as NSString).size(withAttributes: attributes)
+            let lines = text.components(separatedBy: "\n")
+            let widest = lines.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
+            let lineHeight = attributes[.font] as? UIFont
+            let lineAdvance = lineHeight?.lineHeight ?? ScreenshotAnnotationMarkFont.size(of: "国", scale: 1).height
+            let drawn = CGSize(width: widest, height: lineAdvance * CGFloat(lines.count))
             // A pale backing keeps typed notes legible over any content.
             let box = CGRect(x: point.x - 3, y: point.y - 2, width: drawn.width + 6, height: drawn.height + 4)
             ThemeTokens.Color.errorSoft.setFill()
             UIBezierPath(roundedRect: box, cornerRadius: 3).fill()
-            (text as NSString).draw(at: point, withAttributes: attributes)
+            for (index, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: point.x, y: point.y + lineAdvance * CGFloat(index)), withAttributes: attributes)
+            }
         }
     }
 }

@@ -67,7 +67,7 @@
   // the page global instead of asked of the bridge; the sensor button says
   // 开始 until the stream runs. 2.3.1: the host-shaped entries take the
   // route from the selected app.
-  var PAGE_VERSION = '2.3.1';
+  var PAGE_VERSION = '2.3.2';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -230,7 +230,7 @@
 
   shapes.capture = function (p) {
     var image = el('img', { 'class': 'preview', alt: '截图结果', style: 'height:120px;display:none' });
-    var facts = el('div', { 'class': 'hint', text: '授权后进入标注界面，可以框选、打马赛克、写字，再发送回这里。' });
+    var facts = el('div', { 'class': 'hint', text: '截取当前手机屏幕后进入标注：双指缩放、单指标注，工具条可拖动；支持马赛克、画笔、框选和文字。' });
     root.appendChild(el('button', { id: 'call', type: 'button', 'class': 'primary', text: '截图并标注', onclick: async function () {
       var result = await run(p.action, p.params);
       if (!result || result.cancelled || !result.url) return;
