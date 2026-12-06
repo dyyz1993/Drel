@@ -20,6 +20,50 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- `bluetooth` is open in the SDK Lab (build 183). It answered「宿主未开放」
+  although the framework's handler was complete: Drel's action allowlist
+  never carried it. `Drel15Release` opts in with `DREL_183_BLUETOOTH` and
+  the lab page gets a Bluetooth card — one tap reads the adapter state and
+  scans for nearby low-energy devices, listed by signal strength; the scan
+  stops when the card is left. The action scans and reports (`getState` /
+  `startScan` / `stopScan`); it never connects to, pairs with or reads a
+  peripheral. The Simulator has no Bluetooth hardware and the card says
+  so. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- Every SDK Lab interface states its preconditions (build 183): what has
+  to be true before it can be tried — a real device, an iOS permission, a
+  tap in the page, a registered app — in a yellow「使用前须知」notice above
+  the device card and in the same words on the lab page, in the developer
+  guide, the Bridge reference, the skill's `SKILL.md` and `skills.json`.
+  One table (`SDKLabCatalog+Preconditions.swift`) is the source for all of
+  them (23 interfaces; `runtime` and `getCapabilities` have none and say
+  so); a CI check fails when a copy drifts. — Scope: `App` — Verified:
+  `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- Seven example apps for the SDK Lab interfaces that had none (build 183):
+  触感节拍器, 找不同, 剪贴板中转, 图片压缩对比, 我在哪, 音量条 and 沉浸阅读 —
+  single offline pages that open in the 80% draggable panel, each with the
+  same shell: a description, the「使用前须知」rows copied from
+  `preconditions.json`, and a live status line that explains a refusal, a
+  cancel or a missing bridge. A gate fails when the registry, the disk and
+  the catalogue disagree. — Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- `SDKLabExperienceTests`, the「全量可体验」guard (build 183): it takes the
+  interface list from the running app's directory and walks all 23 on the
+  simulator — one launch each, directory → detail → primary control →
+  answer — and fails an entry on `error`, `cancelled`, `not enabled`,
+  `未开放`, `denied`, an answer that never comes (20 s) or an app link Drel
+  refuses. It runs in CI's smoke job. A drag that starts inside the page is
+  that page's own gesture, so each drag now starts on a stretch of the
+  screen no web view covers; with that, the eight interfaces re-verified on
+  the production page pass there (8/8). — Scope: `App` — Verified:
+  `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- The lab page, `preconditions.json` and the nine example pages are live
+  on drel.app: 2.3.0 with `preconditions.json` and the example pages in
+  deployment `9e021f05` (from `fc5a288`), then 2.3.1 in deployment
+  `95405395` (from `db714af`). — Scope: `Website` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
 - A debug button on every one of the SDK Lab's 23 interfaces (build 182),
   shaped by what the interface does: `pickVideo` plays the picked video,
   `audioLevel` is a hold-to-record button with a live waveform, `sensors`
@@ -87,6 +131,51 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- On the lab page's `route` / `app-link` cards the route came from the
+  parameters first, and the parameters name the default app: choosing
+  another app sent it a route it does not declare, and Drel's manifest
+  check refused the link every time — `HTML app launch route is invalid or
+  expired` (build 183, lab page 2.3.1). The route now belongs to the
+  selected app: the route the app declares itself always wins, the
+  parameters' route is used only for the app they name and only when that
+  app declares none, and a selected app with no route leaves the button
+  disabled with「该应用没有声明路由」. Host validation is not touched. —
+  Scope: `Website` — Verified: `manual` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- `haptic` and `vibrate` ignored the arguments a page sends through the
+  bridge (build 183; WebBridgeKit 1.5.8). `callNative('haptic', { style:
+  'heavy' })` always ran a medium impact and `vibrate` a single default
+  pulse: the handlers read `style` / `duration` from the top level while
+  the bridge nests them under `params`. 1.5.8 reads both shapes, reads
+  `duration` as whole milliseconds and caps it at 10 000 ms, and reports
+  the duration that ran. Drel pins `53d52c6`, the lab's bluetooth icon is
+  `bluetooth` instead of the `wifi` it borrowed, and
+  `SDKLabHapticVibrateGateTests` drives the real bridge with the lab
+  page's address. — Scope: `Bridge` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- The example panel could not show a picture the page had just received,
+  and ignored its own page's fullscreen switch (build 183). The panel
+  builds its own web-view configuration and registered no handler for
+  `wbk-blob`, so a picture from `pickImage` / `captureScreenshot` could
+  not be displayed; it also never answered `webBridgeKitFullscreenChanged`.
+  Both fixed: the header and the status bar go away in fullscreen, with
+  one edge control to bring them back, and the detent is remembered. —
+  Scope: `App` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
+- SDK Lab buttons that did not do what they say (build 183; several were
+  seen on an iPhone 13 running build 182, which is not a device pass of
+  183): `maxDimension` left as the string `"0"` (now a number), 入参 /
+  出参 printed `0.10000000000000001` for `0.1` (now the shortest text that
+  parses back to the same value), `addToHomeScreen` had no effect in the
+  lab (now a host card through the app's own two-step path), `fullscreen`
+  had no visible effect (now the bars hide, 退出全屏 stays, everything is
+  restored), `runtime` was sent as a bridge action (now read from
+  `window.DrelRuntime`), the `offline` link passed the start URL as `route`
+  — which Drel refuses every time (now the app's own start route; 13 of 13
+  on the 2.3.0 page), and the location and clipboard cards rendered without
+  a button (`el()` ignored `children`). — Scope: `App` — Verified:
+  `simulator` —
+  Evidence: [docs/release/1.5.9/verification-183.md](docs/release/1.5.9/verification-183.md)
 - `drel://app` links from the lab page were cancelled by the web view's
   navigation policy, so 在 Drel 里打开 did nothing (build 182). The policy
   now hands a `drel://app` link to the system, which routes it back through
@@ -186,6 +275,19 @@ Each release line carries three pieces of evidence:
 
 ### Known issues
 
+- Build 183 has no device verification (the phone was disconnected). Not
+  verified on hardware: a real Bluetooth scan and the iOS Bluetooth
+  prompt, the seven haptic styles feeling different, the example panel's
+  fullscreen switch, a picture drawn from `wbk-blob`, and offline start
+  with the network off. The lab page's 2.3.1 route fix (see Fixed) was not
+  exercised in the app or on a simulator either — the page's own test
+  harness only.
+- CI had not finished on `fc5a288` when these notes were written: the
+  `smoke-tests` job that runs `SDKLabExperienceTests` was cancelled by the
+  next merge, as the earlier runs on `main` were and the `397e8ef` run was
+  by the one after it; the run for `db714af` was still queued. No complete
+  23/23 run of the guard is on record; the interfaces were shown working
+  in separate simulator runs.
 - Builds 177 and 178: `pickImage` / `pickVideo` close the app after 允许一次
   (see Fixed); 178's 从首页移除 is a no-op. Build 179 carries both fixes;
   its device pass had not been run when these notes were written.
