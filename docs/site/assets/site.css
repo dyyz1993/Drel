@@ -243,6 +243,20 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
 .docs-card h3 { margin: 0 0 9px; }.docs-card p { margin: 0; }.docs-card a { display: inline-block; margin-top: 15px; font-weight: 700; text-decoration: none; }
 .docs-callout { padding: 20px 22px; border: 1px solid rgba(76,99,232,.2); border-radius: 18px; background: rgba(76,99,232,.06); color: #505a7e; font-size: 14px; line-height: 1.7; }
 .docs-callout strong { color: var(--ink); }
+/* 使用前须知 / Before you call — the yellow notice, same colors as the app's warning tokens. */
+.docs-callout-warning { border-color: rgba(217,119,6,.3); background: #FFF4E5; }
+.docs-callout-warning strong { color: #1A1D2E; }
+.docs-callout-warning p, .docs-callout-warning li, .docs-callout-warning td { color: #5B3A0A; }
+.lab-preconditions-icon { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; color: inherit; flex: none; }
+.lab-preconditions-list, .lab-preconditions-list ul { margin: 10px 0 0; padding-left: 18px; }
+.lab-preconditions-list > li { margin-top: 10px; }
+.lab-preconditions-list > li > code { font-weight: 600; }
+.lab-preconditions-list li li { display: flex; align-items: flex-start; gap: 2px; margin-top: 6px; }
+.lab-preconditions-list li li .lab-preconditions-icon { margin-top: 4px; }
+.lab-preconditions-list li li span { flex: 1; }
+.lab-preconditions-table { margin-top: 14px; background: rgba(255,255,255,.6); }
+.lab-preconditions-table table { min-width: 520px; }
+.lab-preconditions-table td:first-child { white-space: nowrap; }
 .docs-code { margin: 18px 0; padding: 19px; border-radius: 16px; background: #111528; color: #e5e8ff; overflow: auto; font: 12px/1.75 "DM Mono", monospace; white-space: pre; }
 .docs-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 19px; background: rgba(255,255,255,.76); }
 .docs-table table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; }

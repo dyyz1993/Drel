@@ -70,6 +70,39 @@
 | 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17） | 有（选择图片） | 无 |
 | 23 | `pickVideo` | 图片与网页 | `camera` | FW `WebVideoPickTests`（5 条**本地是红的**，见下） | 有（选择视频） | 无 |
 
+## 前置条件
+
+每个接口调用前要满足的条件（系统权限、真机、联网、已注册的应用、需要用户点击、最低 Drel 版本）只写在一处：
+`SuperApp/Sources/Views/SDKLab/SDKLabCatalog+Preconditions.swift` 的 `SDKLabPreconditions.table`，
+23 个接口各有一行，没有前置条件的显式写 `[]`。每一条都对着框架的 handler 或门禁写，依据写在行旁的注释里。
+
+同一份声明出现在四个地方，文案逐字相同：
+
+| 位置 | 怎么来 |
+|---|---|
+| App 接口详情页「设备体验卡」上方的黄色「使用前须知」 | `SDKLabPreconditionCallout.swift` 直接读表；VoiceOver 先读标题再逐行读 |
+| 体验室网页（`docs/site/lab/v1/index.html`） | 宿主经 `prepare()` 的 context 注入 `preconditions`；详情页自己画了提示，所以同时传 `preconditionsSurface: "native"`，页面不重复画 |
+| 中文开发指南、Bridge 参考、Skill 页、`SKILL.md` | `python3 tools/build-drel-lab-preconditions.py` 从表生成，写在 `lab-preconditions:start/end` 标记之间 |
+| `skills.json` 的 `interfaces`（以及单个接口的 Skill 的 `preconditions`） | `node tools/build-drel-skills-index.mjs` 从 `docs/site/lab/v1/preconditions.json` 合并 |
+
+门禁：
+
+- `DrelTests/SDKLabPreconditionsTests`（本机 `xcodebuild test`）：每个接口都有结论；框架会向 iOS 请求权限的接口
+  必须声明对应的 `systemPermission`，也不能声明框架不会弹的权限；文案长度；提示框正文对比度 ≥ 4.5:1；
+  镜像文件与 Swift 表一致。
+- `python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework`（CI）：同一组检查的
+  可移植版本，权限对照直接从固定的框架源码推导，并确认生成物没有过期。`DrelTests` 不在 CI 里跑，所以这条才是 CI 的卡点。
+- `node --test tools/test-drel-lab-page.mjs`（CI，体验室页面的回归）：在假 DOM 里跑页面的真实脚本，其中「使用前须知」几条确认提示框画在
+  演示卡顶部、用的是发布出来的 `preconditions.json`、宿主说 `native` 时不重复画、没有前置条件时不画。
+- `SDKLabPreconditionsUITests`（CI 冒烟）：浅色 / 深色各截三张图——需要麦克风权限的 `audioLevel`、需要真机的 `sensors`、
+  无前置条件的 `runtime`。
+- 验证口径：`sensors` 在模拟器上返回「Gyroscope not available」、`bluetooth` 返回 `available: false`，由 CI 冒烟里的
+  `SDKLabNavigationTests`（`testGrantBasedActionRunsOnTheLabPageWithoutAsking`、`testBluetoothReadsTheAdapterStateOnTheLabPage`）每次断言；其余「模拟器做不到」的行（振动、触感、拍照、蓝牙、APNs）是代码和平台事实，未逐项实跑。剪贴板读取是否弹 iOS「允许粘贴」
+  未证实：`WebClipboardHandler` 在 UI 测试环境下直接返回空串（`isTestEnvironment`），要在真机上手动验证。
+
+改表之后要跑：`python3 tools/build-drel-lab-preconditions.py && node tools/build-drel-skills-index.mjs`。
+新增 `other` 类型的标题时，要在工具的 `OTHER_SUMMARY` 里补一句英文摘要（英文文档页用），否则生成会报错。
+
 ## 缺口
 
 ### 没有专属单元测试的动作
