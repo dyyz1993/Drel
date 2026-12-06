@@ -47,14 +47,14 @@
 | # | 接口 | 分类 | 图标 | 单元测试 | 设备体验 | 示例应用 |
 |---|---|---|---|---|---|---|
 | 1 | `sensors` | 设备与传感器 | `compass` | FW `WebSensorsHandlerTests`（10） | 有（点「开始」启动，三轴曲线） | 有：陀螺充能、旋转指针 |
-| 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13） | 有（按住录音 + 波形） | 无 |
+| 2 | `audioLevel` | 设备与传感器 | `mic` | FW `WebAudioLevelHandlerTests`（13） | 有（按住录音 + 波形） | 有：音量条 |
 | 3 | `bluetooth` | 设备与传感器 | `wifi` | FW `WebBluetoothHandlerTests`（11）、Drel `SDKLabBluetoothTests`（6）、`SDKLabBluetoothGateTests`（4，经真实 Bridge 的门禁） | 有（`bluetooth` 形态：一次点击 getState → startScan，按信号强度列出设备；Store 1.5.9 build 183 起开放，要真机才能扫描） | 无 |
-| 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有（读取位置 + 复制坐标） | 无 |
-| 5 | `vibrate` | 界面与交互 | `vibrate` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
-| 6 | `haptic` | 界面与交互 | `hand` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 无 |
+| 4 | `getLocation` | 设备与传感器 | `map-pin` | FW `WebLocationHandlerTests`（9）、`WebGeolocationHandlerTests`（6） | 有（读取位置 + 复制坐标） | 有：我在哪 |
+| 5 | `vibrate` | 界面与交互 | `vibrate` | FW `WebVibrationHandlerTests`（6）、`WebVibrateHandlerTests`（6）、`PayloadVibrateHapticTests`（12） | 有 | 有：触感节拍器（节拍垫 + 跟拍） |
+| 6 | `haptic` | 界面与交互 | `hand` | FW `WebHapticHandlerTests`（12）、`PayloadVibrateHapticTests`（12） | 有 | 有：触感节拍器（节拍垫 + 跟拍） |
 | 7 | `share` | 界面与交互 | `share-2` | FW `WebShareHandlerTests`（8） | 有 | 无 |
-| 8 | `fullscreen` | 界面与交互 | `square-pen` | FW `WebLayoutHandlerTests`（13）、`LayoutHandlerTests`（5）、`WebBrowserParamsTests`（42） | 有（隐藏 / 恢复体验室的导航栏和状态栏，「退出全屏」一键恢复） | 无 |
-| 9 | `clipboard` | 界面与交互 | `clipboard` | FW `WebClipboardHandlerTests`（10）、`NavigationModalClipboardTests`（21） | 有（读取 / 写入） | 无 |
+| 8 | `fullscreen` | 界面与交互 | `square-pen` | FW `WebLayoutHandlerTests`（13）、`LayoutHandlerTests`（5）、`WebBrowserParamsTests`（42） | 有（隐藏 / 恢复体验室的导航栏和状态栏，「退出全屏」一键恢复） | 有：沉浸阅读 |
+| 9 | `clipboard` | 界面与交互 | `clipboard` | FW `WebClipboardHandlerTests`（10）、`NavigationModalClipboardTests`（21） | 有（读取 / 写入） | 有：剪贴板中转 |
 | 10 | `addToHomeScreen` | 界面与交互 | `layout-grid` | Drel `DrelHomeScreenScopeTests`（归属判定，12）、`SDKLabHostStepTests`（体验室的宿主添加流程，4）；**Bridge 动作本身无** | 有（宿主卡片：选一个已注册应用，以它的身份走宿主添加流程） | 无 |
 | 11 | `open-web-preview` | 图片与网页 | `app-window` | Drel `DrelWebPreviewPolicyTests`（5）、`DrelWebPreviewHeaderDragTests`（4） | 有（半屏打开示例页 + SDK 调用序列） | 有（经示例面板） |
 | 12 | `runtime` | 运行环境 | `info` | Drel `SDKLabLogTests.testHostInstallsTheRuntimeContract`（仅体验室安装）、`tools/test-drel-lab-page.mjs`（页面读取，不调桥） | 有（读取） | 无 |
@@ -66,8 +66,8 @@
 | 18 | `route` | 应用路由与离线 | `arrow-right` | FW `HTMLAppRuntimeModelsTests`（3 条 route 用例）、Worker `html-app-route.test.js`（2）；Drel `DrelAppOpenFallbackTests`、`HTMLAppLaunchSlotTests` | 有（在 Drel 里打开） | 无 |
 | 19 | `app-link` | 应用路由与离线 | `external-link` | FW `DrelExternalAppLinkTests`；Drel `DrelTrustedAppLinkOpenerTests`（7）、`DrelUniversalLinkTests` | 有（在 Drel 里打开） | 无 |
 | 20 | `offline` | 应用路由与离线 | `archive` | FW `HTMLAppOfflinePackageInstallerTests`（19）、`HTMLAppOfflineStaleFallbackTests`（18）、`WebPageOfflineCacheManagerTests`（12）；Drel `HTMLAppOfflineEndToEndTests` | 有（离线打开所选应用） | 无 |
-| 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureTests`（18）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏） | 有（截图并标注） | 无 |
-| 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17） | 有（选择图片） | 无 |
+| 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureTests`（18）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏） | 有（截图并标注） | 有：找不同 |
+| 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17） | 有（选择图片） | 有：图片压缩对比 |
 | 23 | `pickVideo` | 图片与网页 | `camera` | FW `WebVideoPickTests`（5 条**本地是红的**，见下） | 有（选择视频） | 无 |
 
 ## 前置条件
@@ -84,6 +84,7 @@
 | 体验室网页（`docs/site/lab/v1/index.html`） | 宿主经 `prepare()` 的 context 注入 `preconditions`；详情页自己画了提示，所以同时传 `preconditionsSurface: "native"`，页面不重复画 |
 | 中文开发指南、Bridge 参考、Skill 页、`SKILL.md` | `python3 tools/build-drel-lab-preconditions.py` 从表生成，写在 `lab-preconditions:start/end` 标记之间 |
 | `skills.json` 的 `interfaces`（以及单个接口的 Skill 的 `preconditions`） | `node tools/build-drel-skills-index.mjs` 从 `docs/site/lab/v1/preconditions.json` 合并 |
+| 示例应用页（`docs/site/lab/examples/<id>/v1/index.html`）顶部的「使用前须知」 | 只抄与该示例有关的条目，每行带 `data-source="<接口>:<序号>"`；`tools/test-drel-lab-examples.mjs` 逐行对照 `preconditions.json` |
 
 门禁：
 
@@ -94,6 +95,9 @@
   可移植版本，权限对照直接从固定的框架源码推导，并确认生成物没有过期。`DrelTests` 不在 CI 里跑，所以这条才是 CI 的卡点。
 - `node --test tools/test-drel-lab-page.mjs`（CI，体验室页面的回归）：在假 DOM 里跑页面的真实脚本，其中「使用前须知」几条确认提示框画在
   演示卡顶部、用的是发布出来的 `preconditions.json`、宿主说 `native` 时不重复画、没有前置条件时不画。
+- `node --test tools/test-drel-lab-examples.mjs`（CI，示例应用页的回归）：示例页里的「使用前须知」必须逐字等于
+  `preconditions.json` 里对应的条目，凡是能让调用失败或没有效果的条目（真机、系统权限、最低版本、模拟器要先设定位置、
+  只在前台采集等）都必须列出，「需要用户点击」可列可不列，「网页应用需先声明…」那一条不列（体验室页面由 Drel 担保）。
 - `SDKLabPreconditionsUITests`（CI 冒烟）：浅色 / 深色各截三张图——需要麦克风权限的 `audioLevel`、需要真机的 `sensors`、
   无前置条件的 `runtime`。
 - 验证口径：`sensors` 在模拟器上返回「Gyroscope not available」、`bluetooth` 返回 `available: false`，由 CI 冒烟里的
@@ -102,6 +106,8 @@
 
 改表之后要跑：`python3 tools/build-drel-lab-preconditions.py && node tools/build-drel-skills-index.mjs`。
 新增 `other` 类型的标题时，要在工具的 `OTHER_SUMMARY` 里补一句英文摘要（英文文档页用），否则生成会报错。
+改表之后示例页里的提示行会过期：`node --test tools/test-drel-lab-examples.mjs` 会逐行报出是哪一行，
+照着 `preconditions.json` 改回页面里对应的 `.warn-row` 即可。
 
 ## 体验护栏
 
@@ -174,19 +180,66 @@
 打开示例面板并打印 SDK 调用序列。`drel://` 在体验室 WKWebView 里的跳转、`push` 的跨域
 请求都已由 `SDKLabExperienceTests` 走通（见「体验护栏」）。
 
-### 没有示例应用的 21 个（仍是最大缺口）
+### 示例应用：9 个接口有了，13 个还没有
 
-只有 `sensors` 有示例页（陀螺充能、旋转指针）。按「用户能立刻感知效果」排序，建议补：
+第一批 7 个示例页（分支 `codex/sdk-lab-examples-batch1`）按「用户能立刻感知效果」补上了 8 个接口，加上原有的 `sensors`：
 
-1. `vibrate` / `haptic` — 一个「节拍器」页：不同 style 的触感连成节奏。
-2. `captureScreenshot` — 一个「找不同」页：故意画错的 UI，让用户截图标注后交回。
-3. `clipboard` — 一个「剪贴板中转」页：写入一段文字再读回来。
-4. `pickImage` — 一个「图片压缩对比」页：选图后显示原图和压缩后的大小。
-5. `getLocation` — 一个「我在哪」页：显示坐标和精度（不接地图 SDK）。
-6. `audioLevel` — 一个「音量条」页：实时柱状图。
-7. `fullscreen` — 一个「沉浸阅读」页：一段长文，按钮切换全屏。
-8. `addToHomeScreen` / `share` — 需要一个已注册的应用身份，示例页本身可以作为
-   那个应用（体验室的示例都在 `drel.app/lab/examples/` 下，目前不被任何 manifest 认领）。
+| 示例页 | 接口 | 做什么 |
+|---|---|---|
+| `haptic-metronome` 触感节拍器 | `vibrate` `haptic` | 跟着节拍点圆垫，一小节四种触感；七种 style 逐个试；一段长振动 |
+| `spot-the-bug` 找不同 | `captureScreenshot` | 一张有 3 处错误的订单页，截图进标注界面圈出来，图片交回页面 |
+| `clipboard-relay` 剪贴板中转 | `clipboard` | 写入一段文字，再读回来比对 |
+| `image-compress` 图片压缩对比 | `pickImage` | 选图或拍照，显示尺寸、体积和相对原图的百分比 |
+| `where-am-i` 我在哪 | `getLocation` | 坐标与精度，不接地图 SDK |
+| `sound-meter` 音量条 | `audioLevel` | 按住采集，28 根柱子显示音量 |
+| `immersive-reading` 沉浸阅读 | `fullscreen` | 一篇长文，按钮切换网页容器全屏 |
+
+还没有示例应用的 13 个接口：`bluetooth`、`share`、`addToHomeScreen`、`runtime`、`getCapabilities`、
+`push`、`bark-push`、`approval-status`、`approval-response`、`route`、`app-link`、`offline`、`pickVideo`。
+其中 `addToHomeScreen` / `share` 需要一个已注册的应用身份，示例页本身可以作为那个应用
+（体验室的示例都在 `drel.app/lab/examples/` 下，目前不被任何 manifest 认领）；服务端接口（`push`、审批）
+需要本机推送密钥，适合复用体验室页已经注入的上下文。
+
+#### 示例页的约定
+
+- 一个示例一个目录 `docs/site/lab/examples/<id>/v1/index.html`，单文件、无外部依赖、离线可用、深色模式，
+  `viewport-fit=cover`，底部安全区由页面自己预留；不使用 emoji，图标用内联 SVG。
+- 页面顶部：一句说明、一行「示例应用 · 下滑可关闭，标题栏上推可全屏」、黄色的「使用前须知」。
+- 末尾有一个 `role="status"` 的 `#status`：宿主拒绝、没有桥（页面在普通浏览器里打开）、用户取消，都写在这里，
+  按钮立刻恢复可用，不会卡住。
+- **一次点击只发一次受保护调用。** 桥的手势门一次触摸只放行一次（`WBKUserGestureRecognizer.consumeRecentUserGesture`
+  消费后清空，1.5 秒内有效），所以节拍器不能靠定时器触发触感、剪贴板的「写入」和「读取」是两个按钮。
+  定时器只负责画面，原生调用全部来自点击。
+- 参数用原生类型：数字是数字、布尔是布尔（`vibrate({ duration: 4000 })`、`fullscreen({ enabled: true })`）。
+- **示例页以宿主的回执为准。** 页面按文档发参数，并读回宿主实际执行的值（`data.style` / `data.duration`）；
+  回执和请求不一致时，状态行用黄色写「请求 heavy（重）；以下为 Drel 实际执行的参数：style = medium（中）」，
+  不把没发生的效果显示成发生了。写这批页面时钉住的框架（`9c9572f`，1.5.7 及更早）经桥调用 `haptic` / `vibrate`
+  就属于这种情况：`style` 和 `duration` 被忽略，回执恒为 `medium` / `1000`（2026-12-06 iOS 18.3 模拟器实测）。
+  **已由 WebBridgeKit 1.5.8 修复（框架 #32，Drel #99）**，回执与请求一致，这行说明不再出现；
+  1.5.8 把 `duration` 封顶在 10000 毫秒，超出时回执仍是不同的值，所以这段逻辑保留。
+
+#### 示例页的门禁
+
+| 门禁 | 在哪跑 | 管什么 |
+|---|---|---|
+| `tools/test-drel-lab-examples.mjs` | CI（`repo-conventions`），`node --test`，不起浏览器 | 注册表 ↔ 磁盘 ↔ 接口目录三方互查；`build-drel-lab-site.sh` 的清单；本文件的「示例应用」列；每页的基线（离线、深色、安全区、单个内联脚本、标题与注册名一致）和「使用前须知」逐行对照；7 个页面共 59 条行为用例（假 DOM + 框架真实的 `bridgeScriptSource`） |
+| `DrelTests/SDKLabExampleAppsTests` | 本机 `xcodebuild test` | 同一组三方互查（注册的页面必须存在、磁盘上的页面必须注册、接口必须真实存在），外加对坏样本的断言 |
+
+坏样本（2026-12-06 实跑）：删掉 `where-am-i/v1/index.html`、在磁盘上放一个没注册的 `orphan-demo`、
+从注册表里去掉 `sound-meter`，三种情况 `node --test` 都退出 1，并指名道姓报出是哪一项；恢复后退出 0。
+
+#### 宿主侧为示例页补的两处
+
+- 示例面板自己建 `WKWebViewConfiguration`，原来没有注册 `wbk-blob` 的 scheme handler，
+  `pickImage` / `captureScreenshot` 交回的临时地址在面板里显示不出来。`DrelHostPageViewController.makeWebView`
+  现在注册 `WebBlobURLSchemeHandler`；`DrelHostPageFullscreenTests.testThePageWebViewShowsABlobImageAndReportsAMissingOne`
+  在模拟器里真的加载一张暂存图片。体验室页面自己的 WebView（`SDKLabBridgeHost`）是另一份配置，没有在这次改动里，
+  那里的图片预览是否同样受影响尚未验证。
+- `fullscreen` 动作只发 `webBridgeKitFullscreenChanged` 通知，原来只有框架自己的浏览器控制器响应，
+  在示例面板里调用会成功返回却什么都不变。`DrelHostPageViewController+Fullscreen.swift` 让面板响应自己页面的通知：
+  进入时收起标题栏和状态栏、整屏留给页面，左上角留一个「显示标题栏」的箭头；退出时恢复到进入前的档位。
+  面板只监听自己那个 web view 的通知；体验室页面自己的 WebView 由 #98 的 `SDKLabFullscreenSupport`
+  （`SDKLabBridgeHost.onFullscreen`）响应，两处互不相干。
 
 ### 存量红灯
 
