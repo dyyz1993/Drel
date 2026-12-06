@@ -87,6 +87,47 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertNotEqual(status.label, "Drel 已返回", "declining the panel must not run the call")
     }
 
+    /// An example opens in the host's own draggable panel: 80% of the height,
+    /// a 全屏 button that expands it in place, and a close that returns to
+    /// the interface it was opened from.
+    func testExampleOpensInTheDraggablePanelAndClosesBackToTheInterface() {
+        let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+
+        let search = app.textFields["sdkLab.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("sensors")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sensors")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        // The examples live on the website; their button only appears once
+        // the card has rendered.
+        let open = app.buttons["sdkLab.example.sheet.gyro-charge"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the sensors entry lists the gyro example")
+        open.tap()
+
+        let fullscreen = app.buttons["DrelHostPage.fullscreen"]
+        XCTAssertTrue(fullscreen.waitForExistence(timeout: 10), "the example panel is on screen")
+        let close = app.buttons["DrelHostPage.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        fullscreen.tap()
+        // Expanded in place: the same panel stays, only its expand button goes.
+        let expanded = NSPredicate(format: "exists == false")
+        XCTAssertEqual(
+            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: expanded, object: fullscreen)], timeout: 5),
+            .completed,
+            "fullscreen hides the 全屏 button"
+        )
+        XCTAssertTrue(close.exists, "the panel stays after expanding")
+
+        close.firstMatch.tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "closing returns to the interface detail")
+        XCTAssertFalse(close.exists, "the panel is gone")
+    }
+
     func testCaptureScreenshotRunsThroughConsentAndTheAnnotationEditor() {
         let entry = app.descendants(matching: .any)["pwaHome.sdkLab"].firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
