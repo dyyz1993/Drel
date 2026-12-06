@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 import WebBridgeKit
 
@@ -50,6 +51,29 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         static func isExampleURL(_ url: URL) -> Bool {
             guard isLabURL(url) else { return false }
             return normalizedPath(url.path).hasPrefix(examplePathPrefix)
+        }
+
+        /// What the web view does with a navigation the lab page starts.
+        ///
+        /// The lab's own pages load in place. A `drel://` link is Drel's one
+        /// external surface — the host-shaped buttons (`route`, `app-link`,
+        /// `offline`) hand control to the app that way — so the web view must
+        /// not load it; the caller opens it through `UIApplication`, which
+        /// delivers it to `application(_:open:)` and the registered-app check
+        /// (`DrelExternalAppLink` → `DrelTrustedAppLinkOpener`). Anything else
+        /// is cancelled: other https origins, and every other scheme.
+        static func navigationPolicy(for url: URL?) -> (policy: WKNavigationActionPolicy, opensExternally: Bool) {
+            if isLabURL(url) { return (.allow, false) }
+            if isDrelAppLink(url) { return (.cancel, true) }
+            return (.cancel, false)
+        }
+
+        /// `drel://app?…` exactly: Drel's scheme, the `app` host, no user or
+        /// password. The query is validated later by `DrelExternalAppLink`.
+        static func isDrelAppLink(_ url: URL?) -> Bool {
+            guard let url, url.scheme?.lowercased() == "drel", url.host?.lowercased() == "app",
+                  url.user == nil, url.password == nil else { return false }
+            return true
         }
 
         private static func normalizedPath(_ path: String) -> String {
@@ -221,7 +245,13 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        decisionHandler(LabSite.isLabURL(navigationAction.request.url) ? .allow : .cancel)
+        let verdict = LabSite.navigationPolicy(for: navigationAction.request.url)
+        // `WKNavigationDelegate` callbacks run on the main thread; the class
+        // is `@MainActor`, and `UIApplication` must be used from it.
+        if verdict.opensExternally, let url = navigationAction.request.url {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+        decisionHandler(verdict.policy)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
