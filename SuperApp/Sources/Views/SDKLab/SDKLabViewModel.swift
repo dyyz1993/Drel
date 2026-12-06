@@ -63,13 +63,38 @@ final class SDKLabViewModel: ObservableObject {
         requestPreview = interface.sampleParametersJSON
         deviceOutput = "等待调用"
         deviceStatus = ""
-        host.prepare(action: interface.id, parametersJSON: parametersJSON, label: interface.name)
+        arm()
     }
 
     func parametersEdited(_ text: String) {
         parametersJSON = text
         requestPreview = store.limiter.process(text).payload
-        if selected != nil { host.prepare(action: selected!.id, parametersJSON: text, label: selected!.name) }
+        arm()
+    }
+
+    /// Hands the page the selected interface together with the host's own
+    /// values (push key, registered apps). Re-armed whenever the parameters
+    /// change so the page always has the current form.
+    private func arm() {
+        guard let selected else { return }
+        host.prepare(
+            action: selected.id,
+            parametersJSON: parametersJSON,
+            label: selected.name,
+            layout: selected.presentation,
+            contextJSON: SDKLabHostContext.payload(for: selected.id, using: contextDependencies)
+        )
+    }
+
+    /// Injectable so tests can hand the page a known push key and app list.
+    var contextDependencies: SDKLabHostContext.Dependencies = .live
+
+    /// How tall the page's web view is for the selected shape. A video, a
+    /// sensor stream or a clipboard needs room to show its result; a plain
+    /// call only needs the button.
+    var pageHeight: CGFloat {
+        guard let selected else { return 44 }
+        return selected.presentation.pageHeight
     }
 
     func refreshCapabilities() {
