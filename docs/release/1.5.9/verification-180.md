@@ -42,4 +42,11 @@ an icon on every interface. No bridge or host-policy change.
 - action-policy PASS, architecture-lint 0 errors, design-lint 0 errors.
 - Not run: the new UI test `testExampleOpensInTheDraggablePanel…` (needs the
   simulator and the online example page); no screenshot before build 180.
-- Device pass on 180: pending.
+- Device pass on 180 (iPhone 13, iOS 18.7.3, 2026-12-06 10:15–10:19):
+  - Icons ✓ every interface row shows its own Lucide badge.
+  - The 80% panel ✓ 示例应用 → 半屏体验 opens the gyro example in a sheet
+    covering 80% of the height with 全屏 and ✕ on the title bar
+    (`~/.local/share/iphone-use/artifacts/20261206T021906387473Z-ecbe19d3.jpg`).
+  - ✗ The example page could not reach the bridge: 开始充能 answered
+    「这个页面要在 Drel 里打开才能读取陀螺仪」. The panel's web view had no
+    `window.BarkBridge`. Fixed in 181 (`verification-181.md`).
