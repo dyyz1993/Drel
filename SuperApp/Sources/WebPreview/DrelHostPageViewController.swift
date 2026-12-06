@@ -4,9 +4,12 @@ import WebBridgeKit
 
 /// A page the host itself publishes (the SDK Lab examples under
 /// `drel.app/lab/examples/`), shown in a draggable panel: 80% of the height
-/// by default, dragged up to full screen or back down, closed by the button
-/// or an escape gesture. The same web view serves both detents, so the page
-/// keeps its state and scroll position while the panel moves.
+/// by default, dragged up to full screen, and dragged on down past the
+/// sheet's own top edge to close; the button and an escape gesture close it
+/// too. A full-screen panel dragged down only comes back to the sheet, so a
+/// full-screen page is never closed by accident. The same web view serves
+/// both detents, so the page keeps its state and scroll position while the
+/// panel moves.
 ///
 /// The page is wired to the real bridge exactly like the lab page: the host
 /// vouches for the document (`isHostOwnedDocument`), so gesture-gated and
@@ -67,6 +70,9 @@ final class DrelHostPageViewController: UIViewController {
     /// Test seam: replaces the UIKit dismissal, which is a no-op on a
     /// controller that was never presented.
     var dismissForTesting: ((@escaping () -> Void) -> Void)?
+    /// Set by a test to see what UIKit is told each time the status bar is
+    /// asked about again.
+    var onStatusBarAppearanceRefresh: (() -> Void)?
     var presentationFinished = false
     var pendingDismissal = false
     var dragOrigin: CGFloat?
@@ -261,6 +267,7 @@ final class DrelHostPageViewController: UIViewController {
         presentation = expanded ? .fullscreen : .sheet
         expandButton.isHidden = expanded
         updateHeaderAccessibilityActions()
+        refreshStatusBarAppearance()
         let distance = abs(panelTopConstant - target)
         let movesUp = panelTopConstant > target
         let assists = (movesUp && releaseVelocityY < 0) || (!movesUp && releaseVelocityY > 0)
@@ -285,6 +292,15 @@ final class DrelHostPageViewController: UIViewController {
         } completion: { _ in
             self.isSettling = false
         }
+    }
+
+    /// Asks UIKit about the status bar again. `prefersStatusBarHidden` reads
+    /// `presentation`, so this must come after `presentation` has its new
+    /// value: asked before the panel settled, it answered for the old
+    /// presentation and a page that went fullscreen kept the status bar.
+    func refreshStatusBarAppearance() {
+        setNeedsStatusBarAppearanceUpdate()
+        onStatusBarAppearanceRefresh?()
     }
 
     func updateHeaderAccessibilityActions() {

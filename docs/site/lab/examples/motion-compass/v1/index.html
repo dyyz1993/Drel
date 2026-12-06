@@ -7,7 +7,8 @@
 <style>
 body { margin:0; font:16px -apple-system,BlinkMacSystemFont,sans-serif; background:#f7f8fc; color:#1d2033; }
 @media (prefers-color-scheme: dark) { body { background:#15161c; color:#eceef4; } p, .tip { color:#9aa0b4 !important; } .dial { border-color:#3a3d4c !important; background:repeating-conic-gradient(from -3deg,#33364a 0 1deg,transparent 1deg 15deg),#1c1e28 !important; } }
-.wrap { padding:24px 20px calc(24px + env(safe-area-inset-bottom)); text-align:center; }
+/* Top 60px: runtime fullscreen starts the page at the panel's top edge, under the host's 44pt「显示标题栏」button (8pt down); the page cannot tell that state from the sheet. */
+.wrap { padding:60px 20px calc(24px + env(safe-area-inset-bottom)); text-align:center; }
 h1 { font-size:24px; margin:0 0 8px; }
 p { margin:0 0 16px; color:#61667e; line-height:1.5; }
 .dial { position:relative; width:110px; height:110px; margin:0 auto 12px; border:1px solid #ddd7f5; border-radius:50%; background:repeating-conic-gradient(from -3deg,#d8d0f1 0 1deg,transparent 1deg 15deg),#f1edfc; }

@@ -15,8 +15,10 @@
 // integrity  every example in `SDKLabExampleApps.all` has a page on disk,
 //            every page on disk is registered, every example hangs on a real
 //            catalogue interface, the site build lists them all, the coverage
-//            doc agrees, and every「使用前须知」line is copied verbatim from
-//            preconditions.json;
+//            doc agrees, every「使用前须知」line is copied verbatim from
+//            preconditions.json, and every page keeps its top clear of the
+//            host's floating「显示标题栏」button, and a fixed status line sits
+//            above a floating button, opaque, not beside it;
 // contract   the pages talk to the bridge script the framework injects
 //            (`WebBridgePool.bridgeScriptSource`) and send action names and
 //            JSON types the handlers validate;
@@ -736,6 +738,27 @@ function pageProblems(entry, html, preconditions) {
   need(html.includes('示例应用 · 下滑可关闭，标题栏上推可全屏'), 'does not tell the user how the panel closes and expands');
   need(html.includes('@media (prefers-color-scheme: dark)'), 'has no dark mode');
   need(html.includes('env(safe-area-inset-bottom)'), 'does not reserve the bottom safe area');
+  // Runtime fullscreen starts the page at the panel's top edge, where the host
+  // floats its 44pt「显示标题栏」button 8pt down. The page cannot tell that state
+  // from the sheet, so both get the same top padding: at least the button's 56pt.
+  const wrapRule = /\.wrap\s*\{([^}]*)\}/.exec(html)?.[1] ?? '';
+  const wrapTop = /(?:^|;)\s*padding:\s*([\d.]+)px\b/.exec(wrapRule);
+  need(
+    wrapTop && Number(wrapTop[1]) >= 56,
+    `does not keep the top 56px clear of the host's floating「显示标题栏」button (.wrap top padding is ${wrapTop ? `${wrapTop[1]}px` : 'not a plain px value'})`,
+  );
+  // A page with a floating button and a fixed status line keeps the line on a
+  // row of its own above the button, out of the touches, and opaque in every
+  // theme: a 94% background let the article scrolled underneath read through.
+  const fab = /\n\.fab \{ position: fixed;([^}]*)\}/.exec(html)?.[1];
+  const statusLine = /\n\.status \{ position: fixed;([^}]*)\}/.exec(html)?.[1];
+  if (fab && statusLine) {
+    const fromBottom = (declarations) => Number(/(?:^|;)\s*bottom:\s*calc\(([\d.]+)px/.exec(declarations)?.[1] ?? NaN);
+    const buttonTop = fromBottom(fab) + Number(/(?:^|;)\s*min-height:\s*([\d.]+)px/.exec(fab)?.[1] ?? NaN);
+    need(fromBottom(statusLine) >= buttonTop, 'the status line shares the floating button\'s row instead of sitting above it');
+    need(/pointer-events:\s*none/.test(statusLine), 'the status line takes touches');
+    need(!/\.status\s*\{[^}]*rgba\(/.test(html), 'the status line is see-through');
+  }
   need(!/<script\s+[^>]*src=/.test(html), 'loads an external script');
   need(!/<link\b/.test(html), 'loads an external stylesheet or resource');
   need(!/url\(\s*["']?https?:/.test(html), 'loads an external CSS resource');
@@ -904,6 +927,27 @@ test('a page that drifted from the contract is reported', () => {
   assert.deepEqual(
     lint('clipboard-relay', realInputs.readPage('clipboard-relay').replace('<h1>剪贴板中转</h1>', '<h1>中转站</h1>')),
     ['clipboard-relay: heading does not carry the registered name'],
+  );
+  // The layout from before the top was reserved (20px, 24px) is the known-bad
+  // sample: it put the first glyph of the heading under the host's button.
+  assert.deepEqual(
+    lint('spot-the-bug', realInputs.readPage('spot-the-bug').replace('padding: 60px 20px', 'padding: 20px 20px')),
+    ['spot-the-bug: does not keep the top 56px clear of the host\'s floating「显示标题栏」button (.wrap top padding is 20px)'],
+  );
+  assert.deepEqual(
+    lint('gyro-charge', realInputs.readPage('gyro-charge').replace('padding:60px 20px', 'padding:24px 20px')),
+    ['gyro-charge: does not keep the top 56px clear of the host\'s floating「显示标题栏」button (.wrap top padding is 24px)'],
+  );
+  // The reading page's footer before the fix: the line squeezed into the
+  // button's row, 13pt to spare, over a 94% background.
+  assert.deepEqual(
+    lint('immersive-reading', realInputs.readPage('immersive-reading')
+      .replace('right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); left: 16px;', 'right: 124px; bottom: calc(22px + env(safe-area-inset-bottom)); left: 16px;')
+      .replace('border-radius: 10px; background: #fff; text-align: left;', 'border-radius: 10px; background: rgba(255,255,255,.94); text-align: left;')),
+    [
+      'immersive-reading: the status line shares the floating button\'s row instead of sitting above it',
+      'immersive-reading: the status line is see-through',
+    ],
   );
 });
 

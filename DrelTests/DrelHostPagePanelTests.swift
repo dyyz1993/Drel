@@ -182,4 +182,105 @@ final class DrelHostPagePanelTests: XCTestCase {
         controller.closePanel()
         XCTAssertEqual(dismissals, 1, "a second close is a no-op")
     }
+
+    // MARK: - Dragging the sheet on down closes it
+
+    /// A presented panel whose dismissal reaches the test instead of UIKit.
+    private func makeClosableController(
+        presentation: DrelHostPageViewController.Presentation = .sheet,
+        onDismiss: @escaping () -> Void
+    ) -> DrelHostPageViewController {
+        let controller = DrelHostPageViewController(
+            document: DrelHostPageDocument(initialURL: exampleURL, allowsURL: allowsExample),
+            title: "陀螺充能",
+            presentation: presentation,
+            onDismiss: onDismiss
+        )
+        controller.loadViewIfNeeded()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        controller.view.layoutIfNeeded()
+        controller.dismissForTesting = { completion in completion() }
+        controller.didPresent()
+        return controller
+    }
+
+    func testDraggingASheetOnDownPastItsTopEdgeClosesItLikeTheButton() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        var dismissed = false
+        let controller = makeClosableController { dismissed = true }
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 130, velocityY: 300)
+        XCTAssertEqual(
+            controller.panelTopConstant, controller.sheetTopInset, accuracy: 0.5,
+            "the panel waits at the sheet while the finger goes on down"
+        )
+        XCTAssertFalse(dismissed, "nothing is closed before the finger lifts")
+        controller.dragHeader(state: .ended, translationY: 130, velocityY: 300)
+
+        XCTAssertTrue(dismissed)
+        XCTAssertTrue(controller.streamsWereStopped, "the drag closes through the same path as the button")
+        XCTAssertTrue(controller.bridgeWasRecycled)
+    }
+
+    func testAShortDragDownFromTheSheetLeavesItOpenOnTheSheet() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        var dismissed = false
+        let controller = makeClosableController { dismissed = true }
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 80, velocityY: 300)
+        controller.dragHeader(state: .ended, translationY: 80, velocityY: 300)
+
+        XCTAssertFalse(dismissed, "80 pt is short of \(Int(DrelHostPageViewController.dismissDragDistance))")
+        XCTAssertEqual(controller.presentation, .sheet)
+        XCTAssertEqual(controller.panelTopConstant, controller.sheetTopInset, accuracy: 0.5, "it springs back to the 80% line")
+    }
+
+    func testAFlingDownFromTheSheetClosesIt() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        var dismissed = false
+        let controller = makeClosableController { dismissed = true }
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 60, velocityY: 1600)
+        controller.dragHeader(state: .ended, translationY: 60, velocityY: 1600)
+
+        XCTAssertTrue(dismissed, "a short but fast downward fling is a close as well")
+    }
+
+    func testAFlingThatIsLetGoAboveTheSheetDoesNotCloseThePanel() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        var dismissed = false
+        let controller = makeClosableController { dismissed = true }
+
+        // Up towards full screen, then back down fast, let go 10 pt above
+        // the 80% line: the speed alone must not close the panel.
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: -200, velocityY: -800)
+        controller.dragHeader(state: .changed, translationY: -10, velocityY: 1600)
+        controller.dragHeader(state: .ended, translationY: -10, velocityY: 1600)
+
+        XCTAssertFalse(dismissed)
+        XCTAssertEqual(controller.presentation, .sheet)
+    }
+
+    func testDraggingDownFromAFullscreenPanelOnlyRestoresTheSheet() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        var dismissed = false
+        let controller = makeClosableController(presentation: .fullscreen) { dismissed = true }
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 300, velocityY: 1500)
+        controller.dragHeader(state: .ended, translationY: 300, velocityY: 1500)
+
+        XCTAssertFalse(dismissed, "a full-screen page is closed with the button, not by a drag")
+        XCTAssertEqual(controller.presentation, .sheet, "the first drag down brings it back to the 80% line")
+        XCTAssertEqual(controller.panelTopConstant, controller.sheetTopInset, accuracy: 0.5)
+    }
 }
