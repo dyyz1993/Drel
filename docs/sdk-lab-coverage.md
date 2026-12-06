@@ -245,8 +245,11 @@
 - 示例面板自己建 `WKWebViewConfiguration`，原来没有注册 `wbk-blob` 的 scheme handler，
   `pickImage` / `captureScreenshot` 交回的临时地址在面板里显示不出来。`DrelHostPageViewController.makeWebView`
   现在注册 `WebBlobURLSchemeHandler`；`DrelHostPageFullscreenTests.testThePageWebViewShowsABlobImageAndReportsAMissingOne`
-  在模拟器里真的加载一张暂存图片。体验室页面自己的 WebView（`SDKLabBridgeHost`）是另一份配置，没有在这次改动里，
-  那里的图片预览是否同样受影响尚未验证。
+  在模拟器里真的加载一张暂存图片。体验室页面自己的 WebView（`SDKLabBridgeHost`）是另一份配置，#100 部署后
+  实测同样缺这个注册：`captureScreenshot` / `pickImage` 的卡片里尺寸、格式都对，图片是一块空白
+  （2026-12-06 模拟器截图）。`SDKLabBridgeHost` 现在注册同一个 handler；
+  `SDKLabBridgeHostBlobTests` 在体验室真实的 WebView 和导航策略下加载一张暂存图片——去掉那一行注册，
+  这条用例变红（`the staged picture decoded with a real width: 0`），实测过。
 - `fullscreen` 动作只发 `webBridgeKitFullscreenChanged` 通知，原来只有框架自己的浏览器控制器响应，
   在示例面板里调用会成功返回却什么都不变。`DrelHostPageViewController+Fullscreen.swift` 让面板响应自己页面的通知：
   进入时收起标题栏和状态栏、整屏留给页面，左上角留一个「显示标题栏」的箭头；退出时恢复到进入前的档位。
