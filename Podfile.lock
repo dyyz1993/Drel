@@ -36,7 +36,7 @@ PODS:
   - RxSwift (6.9.0)
   - SnapKit (5.7.1)
   - SwiftSoup (2.11.3)
-  - WebBridgeKit (1.5.5):
+  - WebBridgeKit (1.5.7):
     - Moya/RxSwift (~> 15.0)
     - RealmSwift (~> 10.42)
     - RxCocoa (~> 6.0)
@@ -44,9 +44,9 @@ PODS:
     - RxSwift (~> 6.0)
     - SnapKit
     - SwiftSoup (~> 2.6)
-    - WebBridgeKit/Capture (= 1.5.5)
+    - WebBridgeKit/Capture (= 1.5.7)
     - ZIPFoundation (~> 0.9)
-  - WebBridgeKit/Capture (1.5.5):
+  - WebBridgeKit/Capture (1.5.7):
     - libwebp/webp (~> 1.6)
     - Moya/RxSwift (~> 15.0)
     - RealmSwift (~> 10.42)
@@ -104,7 +104,7 @@ SPEC CHECKSUMS:
   RxSwift: 31649ace6aceeb422e16ff71c60804f9c3281ed9
   SnapKit: d612e99e678a2d3b95bf60b0705ed0a35c03484a
   SwiftSoup: 959c9ac70d7053fbf476341bfac90ab228523f2a
-  WebBridgeKit: 90d22f9d35c7f9cc535e5120f421a78119c340c5
+  WebBridgeKit: c11c64394e52e3caed631e3abf6ddbb3235f5dba
   ZIPFoundation: 615b6d5e72037b6d5d83eb77efcb8b55f0eca272
 
 PODFILE CHECKSUM: a35a7f32b14e1aea784e17360b98c76a9de6d119
