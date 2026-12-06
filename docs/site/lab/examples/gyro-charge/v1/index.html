@@ -23,7 +23,7 @@ button:disabled { opacity:.55; }
   <p>轻转手机，把能量充到 100。</p>
   <div class="bar"><span id="fill"></span></div>
   <button id="start">开始充能</button>
-  <div class="tip" id="tip">示例应用 · 原生半屏</div>
+  <div class="tip" id="tip">示例应用 · 下滑可关闭，标题栏上推可全屏</div>
 </div>
 <script>
 (function () {
@@ -61,7 +61,7 @@ button:disabled { opacity:.55; }
     running = true;
     start.disabled = true;
     start.textContent = '充能中…转动手机';
-    tip.textContent = '示例应用 · 原生半屏';
+    tip.textContent = '示例应用 · 下滑可关闭，标题栏上推可全屏';
     // A user gesture on the page is what lets the bridge start the stream.
     window.BarkBridge.callNative('sensors', { action: 'startGyroscope', interval: 0.05 }).then(function () {
       setTimeout(function () { if (running && value < 100) { running = false; start.disabled = false; start.textContent = '继续充能'; tip.textContent = '没有检测到转动，点一下再试'; window.BarkBridge.callNative('sensors', { action: 'stopGyroscope' }); } }, 20000);

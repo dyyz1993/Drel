@@ -23,7 +23,7 @@ button:disabled { opacity:.55; }
   <p>左右转动手机，观察指针方向。</p>
   <div class="dial"><div class="needle" id="needle"></div></div>
   <button id="toggle">开始</button>
-  <div class="tip" id="tip">示例应用 · 原生半屏</div>
+  <div class="tip" id="tip">示例应用 · 下滑可关闭，标题栏上推可全屏</div>
 </div>
 <script>
 (function () {
@@ -56,7 +56,7 @@ button:disabled { opacity:.55; }
       window.BarkBridge.callNative('sensors', { action: 'stopGyroscope' });
       return;
     }
-    running = true; toggle.textContent = '停止'; tip.textContent = '示例应用 · 原生半屏';
+    running = true; toggle.textContent = '停止'; tip.textContent = '示例应用 · 下滑可关闭，标题栏上推可全屏';
     // A user gesture on the page is what lets the bridge start the stream.
     window.BarkBridge.callNative('sensors', { action: 'startGyroscope', interval: 0.05 }).catch(function (error) {
       running = false; toggle.textContent = '开始';
