@@ -355,10 +355,11 @@ Each release line carries three pieces of evidence:
   with a CI run at the time) and was being re-run.
 - CI: the `main` runs for `fc5a288` through `8d5489a` were each cancelled
   by the next merge. For `20d2cb9`, `Build`, `SwiftLint`, `Repository
-  Conventions` and `Release Purity` were green when these notes were
-  written and `Drel Smoke Tests` — which runs `SDKLabExperienceTests` — was
-  still queued. No complete 23/23 run of the guard is on record; the
-  interfaces were shown working in separate simulator runs.
+  Conventions` and `Release Purity` were green and `Drel Smoke Tests` —
+  which runs `SDKLabExperienceTests` — was cancelled before it completed;
+  the `10bfea8` run was cancelled to free the machine for the archive. No
+  complete 23/23 run of the guard is on record; the interfaces were shown
+  working in separate simulator runs.
 - Builds 177 and 178: `pickImage` / `pickVideo` close the app after 允许一次
   (see Fixed); 178's 从首页移除 is a no-op. Build 179 carries both fixes;
   its device pass had not been run when these notes were written.
