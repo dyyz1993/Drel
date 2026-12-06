@@ -141,6 +141,14 @@ ACTUAL_FRAMEWORK="$(git -C "$FRAMEWORK_POD_PATH" rev-parse HEAD 2>/dev/null || t
   || bad "参与编译的框架检出 $FRAMEWORK_POD_PATH 在 ${ACTUAL_FRAMEWORK:-未知提交}，framework-revision.txt 钉的是 $PINNED_FRAMEWORK。先把它切到钉住的提交再归档。"
 ok "框架检出与钉子一致：$PINNED_FRAMEWORK"
 
+say "生成工程门禁（Drel.xcodeproj 与 project.yml / Podfile.lock 一致）"
+# build 182 事故：新增的 Swift 文件不在旧的生成工程里，归档进去的是旧工程。
+# Drel.xcodeproj/ 和 Pods/ 是生成物且被 git 忽略，合并/切分支/增删文件后悄悄过期；
+# 归档前核对生成物，缺什么按脚本输出的 run 提示补。
+bash tools/verify-project-generated.sh \
+  || bad "生成工程校验失败：Drel.xcodeproj / Pods 与 project.yml、Podfile.lock 不一致，按上面的 run 提示修复后再归档"
+ok "Drel.xcodeproj 与 project.yml、Podfile.lock 一致"
+
 say "归档 Drel $MARKETING_VERSION ($BUILD)"
 ARCHIVE_SIGN_ARGS=()
 if [[ "$ARCHIVE_SIGNING" == "project" ]]; then

@@ -69,6 +69,9 @@ run_gate "Documentation links" "python3 tools/verify-docs-links.py"
 run_gate "Repository hygiene" "python3 tools/verify-repo-hygiene.py"
 run_gate "SwiftLint" "'$SWIFTLINT_BIN' --quiet"
 run_gate "Design lint" "bash tools/ci-lint.sh"
+# Drel.xcodeproj/ and Pods/ are generated and ignored: prove they match
+# project.yml, Podfile.lock and the sources before anything is built.
+run_gate "Generated project is current" "bash tools/verify-project-generated.sh"
 run_gate "Build Debug" "xcodebuild build -workspace Drel.xcworkspace -scheme Drel -sdk iphonesimulator -arch arm64 -derivedDataPath '$DERIVED_DATA' CODE_SIGNING_ALLOWED=NO"
 run_gate "Crash scan" "bash scripts/scan-crash-logs.sh --json | grep '\"total\": 0'"
 # Keep archive intermediates separate from any interactive/simulator build.
