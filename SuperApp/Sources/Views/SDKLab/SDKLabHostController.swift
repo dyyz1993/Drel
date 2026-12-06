@@ -17,21 +17,34 @@ final class SDKLabHostController: UIHostingController<SDKLabView> {
     }
 }
 
-/// Opens a lab example page in the host's native half-screen browser. The
-/// examples live on the website under `/lab/examples/`; anything else is
-/// refused, so the lab only ever presents pages it vouches for.
+/// The panel a lab example opens in: the 80% sheet by default, or full screen.
+enum SDKLabExamplePresentation {
+    case sheet, fullscreen
+}
+
+/// Opens a lab example page in the host's own draggable panel (80% sheet
+/// that drags up to full screen). The examples live on the website under
+/// `/lab/examples/`; anything else is refused, so the lab only ever presents
+/// pages it vouches for.
 @MainActor
 enum SDKLabExampleAppOpener {
-    static func open(_ app: SDKLabExampleApp) {
+    static func open(_ app: SDKLabExampleApp, as presentation: SDKLabExamplePresentation = .sheet) {
         guard SDKLabBridgeHost.LabSite.isExampleURL(app.url),
               let presenter = topViewController() else { return }
-        let params = WebBrowserParams(
-            displayMode: .modal,
-            modalSize: .half,
-            customTitle: app.name,
-            useManifestLoader: false
+        let controller = DrelHostPageViewController(
+            document: DrelHostPageDocument(
+                initialURL: app.url,
+                // Every later navigation stays on the lab's own site and
+                // inside its example pages; the panel never leaves them.
+                allowsURL: { SDKLabBridgeHost.LabSite.isExampleURL($0) }
+            ),
+            title: app.name,
+            presentation: presentation == .sheet ? .sheet : .fullscreen,
+            onDismiss: {}
         )
-        WebBrowserManager.shared.openBrowser(url: app.url, params: params, from: presenter)
+        presenter.present(controller, animated: !UIAccessibility.isReduceMotionEnabled) {
+            controller.didPresent()
+        }
     }
 
     private static func topViewController() -> UIViewController? {

@@ -1,0 +1,167 @@
+import XCTest
+import WebKit
+@testable import Drel
+
+@MainActor
+final class DrelHostPagePanelTests: XCTestCase {
+    private let exampleURL = URL(string: "https://drel.app/lab/examples/gyro-charge/v1/index.html")!
+    private let allowsExample: (URL) -> Bool = { SDKLabBridgeHost.LabSite.isExampleURL($0) }
+
+    private func makeController(
+        presentation: DrelHostPageViewController.Presentation = .sheet
+    ) -> DrelHostPageViewController {
+        let controller = DrelHostPageViewController(
+            document: DrelHostPageDocument(initialURL: exampleURL, allowsURL: allowsExample),
+            title: "陀螺充能",
+            presentation: presentation,
+            onDismiss: {}
+        )
+        controller.loadViewIfNeeded()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        controller.view.layoutIfNeeded()
+        return controller
+    }
+
+    // MARK: - The sheet detent
+
+    func testSheetShowsEightyPercentOfTheHeight() {
+        let controller = makeController()
+        XCTAssertEqual(controller.sheetTopInset, 169, accuracy: 1, "844 * 0.2, rounded")
+        XCTAssertEqual(controller.panelTopConstant, controller.sheetTopInset, accuracy: 0.5)
+        XCTAssertEqual(controller.presentation, .sheet)
+        XCTAssertFalse(controller.expandButton.isHidden, "the sheet offers 全屏")
+    }
+
+    func testFullscreenStartsAtTheTopAndHidesTheExpandButton() {
+        let controller = makeController(presentation: .fullscreen)
+        XCTAssertEqual(controller.panelTopConstant, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.presentation, .fullscreen)
+        XCTAssertTrue(controller.expandButton.isHidden)
+    }
+
+    // MARK: - Dragging keeps the same web view
+
+    func testDraggingUpExpandsWithoutReplacingTheWebView() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController()
+        let webView = controller.pageWebView
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: -60, velocityY: -300)
+        XCTAssertEqual(controller.panelTopConstant, controller.sheetTopInset - 60, accuracy: 0.5)
+        XCTAssertEqual(controller.presentation, .sheet, "presentation only changes on release")
+
+        controller.dragHeader(state: .ended, translationY: -60, velocityY: -300)
+        XCTAssertEqual(controller.presentation, .fullscreen)
+        XCTAssertEqual(controller.panelTopConstant, 0, accuracy: 0.5)
+        XCTAssertTrue(controller.expandButton.isHidden)
+        XCTAssertTrue(controller.pageWebView === webView, "the panel reuses its web view")
+    }
+
+    func testDraggingDownFromFullscreenRestoresTheSheet() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController(presentation: .fullscreen)
+        let webView = controller.pageWebView
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 80, velocityY: 1200)
+        controller.dragHeader(state: .ended, translationY: 80, velocityY: 1200)
+        XCTAssertEqual(controller.presentation, .sheet)
+        XCTAssertEqual(controller.panelTopConstant, controller.sheetTopInset, accuracy: 0.5)
+        XCTAssertFalse(controller.expandButton.isHidden)
+        XCTAssertTrue(controller.pageWebView === webView)
+    }
+
+    func testShortDragStaysOnTheSheetAndCannotOvershoot() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController()
+        let inset = controller.sheetTopInset
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: -20, velocityY: -80)
+        controller.dragHeader(state: .ended, translationY: -20, velocityY: -80)
+        XCTAssertEqual(controller.presentation, .sheet)
+        XCTAssertEqual(controller.panelTopConstant, inset, accuracy: 0.5)
+
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: 500, velocityY: 900)
+        XCTAssertEqual(controller.panelTopConstant, inset, accuracy: 0.5, "cannot drag below the sheet detent")
+        controller.dragHeader(state: .changed, translationY: -2000, velocityY: -900)
+        XCTAssertEqual(controller.panelTopConstant, 0, accuracy: 0.5, "cannot drag past full screen")
+        controller.dragHeader(state: .cancelled, translationY: -2000, velocityY: -900)
+    }
+
+    func testCancelledDragReturnsToWhereItStarted() {
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        let controller = makeController()
+        controller.dragHeader(state: .began, translationY: 0, velocityY: 0)
+        controller.dragHeader(state: .changed, translationY: -120, velocityY: -600)
+        controller.dragHeader(state: .cancelled, translationY: -120, velocityY: -600)
+        XCTAssertEqual(controller.presentation, .sheet)
+        XCTAssertEqual(controller.panelTopConstant, controller.sheetTopInset, accuracy: 0.5)
+    }
+
+    // MARK: - Navigation stays on the lab's example pages
+
+    func testNavigationDecisionAllowsOnlyLabExampleURLsInTheMainFrame() {
+        func decision(_ url: String, mainFrame: Bool = true, method: String = "GET") -> WKNavigationActionPolicy {
+            DrelHostPagePolicy.navigationDecision(
+                url: URL(string: url), isMainFrame: mainFrame, method: method, allowsURL: allowsExample
+            )
+        }
+        XCTAssertEqual(decision(exampleURL.absoluteString), .allow)
+        XCTAssertEqual(decision("https://drel.app/lab/examples/motion-compass/v1/index.html"), .allow)
+
+        for blocked in [
+            "https://example.com/lab/examples/gyro-charge/v1/index.html",
+            "http://drel.app/lab/examples/gyro-charge/v1/index.html",
+            "https://drel.app/lab/v1/",
+            "https://drel.app/other/page.html",
+            "https://drel.app.evil.io/lab/examples/gyro-charge/v1/index.html",
+        ] {
+            XCTAssertEqual(decision(blocked), .cancel, blocked)
+        }
+        XCTAssertEqual(decision(exampleURL.absoluteString, mainFrame: false), .cancel, "subframes never navigate")
+        XCTAssertEqual(decision(exampleURL.absoluteString, method: "POST"), .cancel, "only GET and HEAD")
+        XCTAssertEqual(
+            DrelHostPagePolicy.navigationDecision(url: nil, isMainFrame: true, method: "GET", allowsURL: allowsExample),
+            .cancel
+        )
+    }
+
+    func testTheLabPageItselfIsNotAnExampleURL() {
+        XCTAssertTrue(SDKLabBridgeHost.LabSite.isExampleURL(exampleURL))
+        XCTAssertFalse(SDKLabBridgeHost.LabSite.isExampleURL(URL(string: "https://drel.app/lab/v1/")!))
+        XCTAssertFalse(SDKLabBridgeHost.LabSite.isExampleURL(URL(string: "https://drel.app/")!))
+    }
+
+    // MARK: - Closing
+
+    func testClosingStopsSensorStreamsBeforeRecyclingTheBridge() {
+        let controller = makeController()
+        controller.didPresent()
+        controller.closePanel()
+        XCTAssertTrue(controller.streamsWereStopped, "a gyroscope the example forgot to stop must not keep sampling")
+        XCTAssertTrue(controller.bridgeWasRecycled)
+    }
+
+    func testCloseBeforeThePanelIsOnScreenWaitsForItAndDismissesOnce() {
+        let controller = makeController()
+        var dismissals = 0
+        controller.dismissForTesting = { completion in
+            dismissals += 1
+            completion()
+        }
+        controller.closePanel()
+        XCTAssertEqual(dismissals, 0, "a dismissal before the panel is presented would be dropped by UIKit")
+        XCTAssertTrue(controller.streamsWereStopped, "streams stop at once either way")
+        controller.didPresent()
+        XCTAssertEqual(dismissals, 1)
+        controller.closePanel()
+        XCTAssertEqual(dismissals, 1, "a second close is a no-op")
+    }
+}
