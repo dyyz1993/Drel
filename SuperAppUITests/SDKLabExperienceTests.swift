@@ -559,34 +559,51 @@ final class SDKLabExperienceTests: XCTestCase {
     }
 
     /// The notice above a device card pushes its control down the page. A tap
-    /// on a control that sits under the navigation bar, under the home
-    /// indicator or below the screen goes nowhere — `isHittable` still says
-    /// yes there — so the control is dragged, a little at a time, into the
-    /// middle of the screen before it is tapped.
+    /// on a control that sits under the navigation bar or in the home
+    /// indicator's stretch of the screen goes nowhere — `isHittable` still
+    /// says yes there — so the control is dragged, a little at a time, until
+    /// its centre is clear of both, then it is tapped.
     ///
-    /// A full-screen swipe is not precise enough: it moves the page by more
-    /// than a screen, and the control it was meant to clear the bar ended up
-    /// under it (offline, 2026-12-06: the tap landed on the navigation bar).
-    /// A drag that ends with a lift keeps the page coasting, so the frame
-    /// that was measured is not the one that gets tapped: the finger holds
-    /// still before it lifts, and a frame only counts once it has stopped
-    /// moving.
+    /// Two things a plain swipe gets wrong. It moves the page by more than a
+    /// screen, and the control it was meant to clear the bar ended up under
+    /// it (offline, 2026-12-06). And a drag that starts inside the page's own
+    /// web view is that page's gesture: the detail's scroll view never moves
+    /// (approval-status, 2026-12-06: ten drags, the button stayed put). So
+    /// each drag is a third of a screen, the finger holds still before it
+    /// lifts, a frame only counts once it has stopped moving, and the drag
+    /// starts on a stretch of the screen no web view covers.
+    ///
     /// Returns false when the control could not be brought into reach.
     private func bringIntoView(_ element: XCUIElement) -> Bool {
         let screen = app.windows.firstMatch.frame
-        let top = screen.minY + 110
-        let bottom = screen.maxY - 140
+        let highest = screen.minY + 110
+        let lowest = screen.maxY - 50
+        var previous = CGRect.null
         for _ in 0..<10 {
             guard element.exists else { return false }
             let frame = settledFrame(element)
             guard frame != .null else { return false }
-            if frame.minY >= top, frame.maxY <= bottom { return element.isHittable }
-            let tooLow = frame.midY > bottom
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tooLow ? 0.8 : 0.2))
-            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+            if frame.midY >= highest, frame.midY <= lowest, element.isHittable { return true }
+            // A page that is scrolled as far as it goes does not move again.
+            if frame == previous { break }
+            previous = frame
+            let tooLow = frame.midY > lowest
+            let covered = app.webViews.allElementsBoundByIndex.map(\.frame)
+            let shares: [CGFloat] = tooLow ? [0.8, 0.7, 0.6, 0.9] : [0.2, 0.3, 0.4, 0.12]
+            let height = screen.height
+            let start = shares
+                .map { screen.minY + $0 * height }
+                .first { y in !covered.contains { $0.minY - 8 <= y && y <= $0.maxY + 8 } } ?? screen.midY
+            let travel = height * 0.3 * (tooLow ? -1 : 1)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: screen.width / 2, dy: start - screen.minY))
+                .press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: screen.width / 2, dy: start - screen.minY + travel)), withVelocity: .slow, thenHoldForDuration: 0.4)
         }
-        return false
+        // Nothing moved: a control that is on screen and clear of the bar is
+        // still tapped; the caller's verdict says if that went nowhere.
+        guard element.exists else { return false }
+        let frame = element.frame
+        return element.isHittable && frame.midY >= screen.minY + 100 && frame.midY <= screen.maxY - 30
     }
 
     /// The control's frame once it has stopped moving — while the page is
