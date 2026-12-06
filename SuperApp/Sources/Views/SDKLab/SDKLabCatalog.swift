@@ -672,23 +672,35 @@ struct SDKLabExampleApp: Identifiable, Equatable {
 enum SDKLabExampleApps {
     private static let base = URL(string: "https://drel.app/lab/examples/")!
 
+    /// Every page lives at `<id>/v1/index.html`, so the id is all an entry
+    /// needs to name its page. `SDKLabExampleAppsTests` and
+    /// `tools/test-drel-lab-examples.mjs` read this array back from the source
+    /// and check each id against the disk; register an example through the
+    /// helper so those checks can see it.
     static let all: [SDKLabExampleApp] = [
-        SDKLabExampleApp(
-            id: "gyro-charge", name: "陀螺充能",
-            summary: "轻转手机，在 20 秒内把能量充到 100。",
-            url: base.appendingPathComponent("gyro-charge/v1/index.html"),
-            interfaces: ["sensors"]
-        ),
-        SDKLabExampleApp(
-            id: "motion-compass", name: "旋转指针",
-            summary: "把 Z 轴角速度映射到指针，观察转动方向和快慢。",
-            url: base.appendingPathComponent("motion-compass/v1/index.html"),
-            interfaces: ["sensors"]
-        ),
+        example("gyro-charge", "陀螺充能", "轻转手机，在 20 秒内把能量充到 100。", ["sensors"]),
+        example("motion-compass", "旋转指针", "把 Z 轴角速度映射到指针，观察转动方向和快慢。", ["sensors"]),
+        example("haptic-metronome", "触感节拍器", "跟着节拍点按圆垫，一小节四种触感；每个触感都标着名字。", ["vibrate", "haptic"]),
+        example("spot-the-bug", "找不同", "这张订单页有 3 处错误：截图、圈出来，标注好的图片会交回这里。", ["captureScreenshot"]),
+        example("clipboard-relay", "剪贴板中转", "写一段文字进系统剪贴板，再读回来，看看是不是原样。", ["clipboard"]),
+        example("image-compress", "图片压缩对比", "选一张照片，看压缩后的尺寸、体积和画质。", ["pickImage"]),
+        example("where-am-i", "我在哪", "读出当前坐标和精度，不接地图也能看懂离得多准。", ["getLocation"]),
+        example("sound-meter", "音量条", "按住圆垫采集麦克风音量，松开就停；柱子越高声音越大。", ["audioLevel"]),
+        example("immersive-reading", "沉浸阅读", "读一篇长文，点一下把 Drel 的标题栏收起来，整屏都留给文字。", ["fullscreen"]),
     ]
 
     static func apps(for interfaceID: String) -> [SDKLabExampleApp] {
         all.filter { $0.interfaces.contains(interfaceID) }
+    }
+
+    private static func example(
+        _ id: String, _ name: String, _ summary: String, _ interfaces: [String]
+    ) -> SDKLabExampleApp {
+        SDKLabExampleApp(
+            id: id, name: name, summary: summary,
+            url: base.appendingPathComponent("\(id)/v1/index.html"),
+            interfaces: interfaces
+        )
     }
 }
 

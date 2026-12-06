@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>我在哪 · Drel SDK 示例</title>
+<style>* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: #f7f8fc; color: #1d2033; }
+body { font: 16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; line-height: 1.45; -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 560px; margin: 0 auto; padding: 20px 20px calc(28px + env(safe-area-inset-bottom)); }
+h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; letter-spacing: -.3px; }
+h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.lede { margin: 0 0 4px; color: #61667e; font-size: 15px; line-height: 1.5; }
+.meta { margin: 0 0 14px; color: #8a8fa3; font-size: 12px; }
+.card { margin-top: 12px; padding: 16px; border: 1px solid #e7e9f4; border-radius: 14px; background: #fff; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
+.row { display: flex; gap: 8px; }
+.row > * { flex: 1; min-width: 0; }
+.primary { display: block; width: 100%; min-height: 44px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 12px; background: #4f6af6; color: #fff; font-size: 17px; font-weight: 600; }
+.primary:disabled { background: #c9ced6; }
+.secondary { min-height: 44px; padding: 0 12px; border: 1px solid #c9ced6; border-radius: 12px; background: transparent; color: inherit; font-size: 15px; font-weight: 500; }
+.secondary:disabled { opacity: .5; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid #c9ced6; border-radius: 22px; background: transparent; color: inherit; font-size: 14px; font-weight: 500; }
+.chip small { font-size: 12px; font-weight: 400; opacity: .75; }
+.chip[aria-pressed="true"] { border-color: #4f6af6; background: #4f6af6; color: #fff; }
+.hint { margin: 8px 0 0; color: #6b7280; font-size: 12px; line-height: 1.45; }
+.status { min-height: 18px; margin: 12px 0 0; color: #4f6af6; font-size: 13px; text-align: center; }
+.status.failed { color: #ef4444; }
+.value { font-variant-numeric: tabular-nums; font-weight: 700; }
+.mono { font: 13px ui-monospace, Menlo, monospace; }
+.hint code { font: 12px ui-monospace, Menlo, monospace; }
+[hidden] { display: none !important; }
+/* 使用前须知 — the SDK Lab page's notice (warning / warningSoft tokens). */
+.warn { margin-bottom: 12px; padding: 10px 12px 10px 11px; border-left: 3px solid #d97706; border-radius: 12px; background: #fff4e5; color: #1a1d2e; font-size: 12px; line-height: 1.5; }
+.warn-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.warn-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.warn svg { flex: none; width: 14px; height: 14px; margin-top: 2px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.warn-title svg { margin-top: 0; }
+.center { text-align: center; }
+.coords { font-size: 24px; letter-spacing: .2px; }
+.acc { min-height: 18px; margin: 2px 0 6px; color: #6b7280; font-size: 13px; }
+.radar { display: block; width: 100%; max-height: 170px; margin: 0 auto; }
+.radar line { stroke: #d8dbea; stroke-width: 1; }
+.radar .ring { fill: none; stroke: #e7e9f4; stroke-width: 1; }
+.radar .uncertainty { fill: rgba(217,119,6,.14); stroke: #d97706; stroke-width: 1.5; stroke-dasharray: 4 3; transition: r .25s; }
+.radar .uncertainty.invalid { fill: none; }
+.radar .dot { fill: #4f6af6; }
+
+@media (prefers-color-scheme: dark) {
+  html, body { background: #15161c; color: #eceef4; }
+  .lede, .meta { color: #9aa0b4; }
+  .card { border-color: #2a2d38; background: #1c1f2b; }
+  .primary:disabled { background: #484c58; color: #b9bdc8; }
+  .secondary, .chip { border-color: #3a3f4d; color: #eceef4; }
+  .hint { color: #9aa0b4; }
+  .warn { background: rgba(251,191,36,.14); color: #fbbf24; border-left-color: #fbbf24; }
+}
+@media (prefers-color-scheme: dark) {
+  .radar line { stroke: #2f3342; }
+  .radar .ring { stroke: #2a2d38; }
+}
+</style>
+</head>
+<body>
+<main class="wrap" id="example" data-example="where-am-i">
+  <h1>我在哪</h1>
+  <p class="lede">读出当前坐标和精度，不接地图也能看懂离得多准。</p>
+  <p class="meta">示例应用 · 下滑可关闭，标题栏上推可全屏</p>
+  <section class="warn" role="note" aria-label="使用前须知" data-preconditions="getLocation">
+    <div class="warn-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>使用前须知</div>
+    <div class="warn-row" data-source="getLocation:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>首次点击弹出定位授权</strong> 先点 Drel 的「允许」，iOS 再询问位置权限；拒绝后要到系统设置里重新开启。</span></div>
+    <div class="warn-row" data-source="getLocation:1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>模拟器需先设定位置</strong> 模拟器默认没有位置数据，要先在 Features ▸ Location 里选一个位置；真机首次定位可能要等几秒。</span></div>
+  </section>
+  <section class="card center">
+    <div class="coords value" id="coords">— · —</div>
+    <div class="acc" id="acc">点「读取位置」获取坐标</div>
+    <svg class="radar" id="radar" viewBox="0 0 320 150" aria-hidden="true">
+      <line x1="160" y1="8" x2="160" y2="142"></line>
+      <line x1="20" y1="75" x2="300" y2="75"></line>
+      <circle class="ring" cx="160" cy="75" r="30"></circle>
+      <circle class="ring" cx="160" cy="75" r="58"></circle>
+      <circle class="uncertainty" id="uncertainty" cx="160" cy="75" r="0"></circle>
+      <circle class="dot" cx="160" cy="75" r="5"></circle>
+    </svg>
+    <button class="primary" id="locate" type="button">读取位置</button>
+    <p class="hint">参数：<code>getLocation({ accuracy: 'high' })</code>。橙色的圈越大，表示精度越差（对数刻度，不是真实比例尺）。</p>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+  var locateButton = document.getElementById('locate');
+  var coordsEl = document.getElementById('coords');
+  var accEl = document.getElementById('acc');
+  var uncertainty = document.getElementById('uncertainty');
+  var pending = false;
+
+  function say(text, failed) {
+    statusEl.textContent = text || '';
+    statusEl.classList.toggle('failed', !!failed);
+  }
+  function fail(error) {
+    var message = error && error.message ? String(error.message) : String(error);
+    if (message.indexOf('Location services disabled') >= 0) message = '系统定位服务已关闭，请到「设置 → 隐私与安全性 → 定位服务」里打开';
+    else if (message.indexOf('权限被拒绝') >= 0) message = '定位权限被拒绝，请到系统设置里允许 Drel 使用位置';
+    say('getLocation 没有成功：' + message, true);
+  }
+  function bridge() {
+    return window.BarkBridge && typeof window.BarkBridge.callNative === 'function' ? window.BarkBridge : null;
+  }
+  function needHost() {
+    say('这个页面要在 Drel 里打开，才能调用 getLocation。', true);
+  }
+  /** Accuracy in metres → a radius in the 320 × 150 picture. */
+  function radiusFor(accuracy) {
+    if (!(accuracy >= 0)) return 66;
+    // 5 m → 12, 100 m → 34, 1 km → 52, 10 km → 66.
+    return Math.max(8, Math.min(66, 12 + 18 * (Math.log(accuracy / 5) / Math.LN10)));
+  }
+  function quality(accuracy) {
+    if (!(accuracy >= 0)) return '没有精度信息';
+    if (accuracy <= 20) return '很准';
+    if (accuracy <= 100) return '较准';
+    if (accuracy <= 1000) return '粗略';
+    return '很粗略';
+  }
+  function show(data) {
+    coordsEl.textContent = Number(data.latitude).toFixed(5) + ' · ' + Number(data.longitude).toFixed(5);
+    var accuracy = Number(data.accuracy);
+    accEl.textContent = (accuracy >= 0 ? '精度约 ' + Math.round(accuracy) + ' 米 · ' : '') + quality(accuracy);
+    uncertainty.setAttribute('r', radiusFor(accuracy).toFixed(1));
+    uncertainty.classList.toggle('invalid', !(accuracy >= 0));
+  }
+
+  locateButton.addEventListener('click', function () {
+    var bark = bridge();
+    if (!bark) { needHost(); return; }
+    if (pending) return;
+    pending = true;
+    locateButton.disabled = true;
+    accEl.textContent = '正在读取…首次会先弹 Drel 的位置权限提示，再弹系统授权';
+    say('');
+    bark.callNative('getLocation', { accuracy: 'high' }).then(function (result) {
+      pending = false;
+      locateButton.disabled = false;
+      var data = result && result.data;
+      if (!data || typeof data.latitude !== 'number' || typeof data.longitude !== 'number') {
+        say('宿主没有返回坐标。', true);
+        accEl.textContent = '没有拿到位置';
+        return;
+      }
+      show(data);
+      say('已读到位置。');
+    }, function (error) {
+      pending = false;
+      locateButton.disabled = false;
+      accEl.textContent = '没有拿到位置';
+      fail(error);
+    });
+  });
+})();
+</script>
+</body>
+</html>

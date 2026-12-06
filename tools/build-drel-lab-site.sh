@@ -17,7 +17,10 @@ case "$STAGE" in
 esac
 
 [[ -f "$SOURCE/v1/index.html" ]] || { echo "SDK Lab page missing: $SOURCE/v1/index.html" >&2; exit 1; }
-for example in gyro-charge motion-compass; do
+# One entry per page in `SDKLabExampleApps.all`; tools/test-drel-lab-examples.mjs
+# and `SDKLabExampleAppsTests` check the two lists against each other.
+for example in gyro-charge motion-compass haptic-metronome spot-the-bug \
+  clipboard-relay image-compress where-am-i sound-meter immersive-reading; do
   [[ -f "$SOURCE/examples/$example/v1/index.html" ]] || { echo "SDK Lab example missing: $example" >&2; exit 1; }
 done
 
