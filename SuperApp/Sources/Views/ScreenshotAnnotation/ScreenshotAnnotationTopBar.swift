@@ -78,7 +78,7 @@ final class ScreenshotAnnotationTopBar: UIView {
 private func makeBackButton(identifier: String) -> UIButton {
     let button = UIButton(type: .system)
     let configuration = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-    button.setImage(UIImage(systemName: "chevron.left", withConfiguration: configuration), for: .normal)
+    button.setImage(LucideIcon.chevronLeft.templateImage(pointSize: 17, weight: .semibold), for: .normal)
     button.setTitle("返回", for: .normal)
     button.titleLabel?.font = ThemeTokens.Typography.rowTitle
     button.tintColor = ThemeTokens.Color.primary
@@ -90,9 +90,8 @@ private func makeBackButton(identifier: String) -> UIButton {
 }
 
 private func makeIconButton(symbol: String, label: String, identifier: String) -> UIButton {
-    let configuration = UIImage.SymbolConfiguration(pointSize: 20, weight: .bold)
-    let image = UIImage(systemName: symbol, withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
-    return makeIconButton(image, label: label, identifier: identifier)
+    return makeIconButton(LucideIcon.fallbackTemplateImage(sfName: symbol, pointSize: 20, weight: .bold),
+                          label: label, identifier: identifier)
 }
 
 private func makeIconButton(_ icon: LucideIcon, label: String, identifier: String) -> UIButton {
