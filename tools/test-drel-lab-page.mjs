@@ -199,10 +199,16 @@ function createLab(answer = async () => ({success: true, data: {}})) {
   };
   document.body.appendChild(root);
   const windowTarget = new FakeNode('window');
+  // The server shapes call `fetch`; a test installs the gateway's answer.
+  let fetchHandler = null;
   const sandbox = {
     console,
     document,
     navigator: {userAgent: 'drel-lab-page-harness'},
+    fetch(url, init) {
+      if (!fetchHandler) return Promise.reject(new Error('harness: no fetch installed'));
+      return Promise.resolve(fetchHandler(url, init));
+    },
     CustomEvent: class {
       constructor(type, init) {
         this.type = type;
@@ -285,6 +291,10 @@ function createLab(answer = async () => ({success: true, data: {}})) {
     setRuntime(value) {
       sandbox.DrelRuntime = value;
     },
+    /** The gateway's next answers: `{status, body}` per call in order. */
+    setFetch(handler) {
+      fetchHandler = handler;
+    },
     prepareEntry(action, params, label, layout, contextJSON = '{}') {
       sandbox.drelLab.prepare(action, params, label, layout, contextJSON);
     },
@@ -355,8 +365,8 @@ test('the page announces its version and draws the bluetooth shape with one butt
   // 2.1.0: the bluetooth scan shape. 2.2.0: the context may carry preconditions.
   // 2.3.0: `runtime` is read from the page global; the sensor button says 开始.
   // 2.3.1: the host-shaped entries take the route from the selected app.
-  // 2.3.2: the capture card captures the whole phone screen.
-  assert.equal(ready.payload.pageVersion, '2.3.2');
+  // 2.3.4: the approval entries can create a real approval; 「复制坐标」 reports its write.
+  assert.equal(ready.payload.pageVersion, '2.3.4');
   assert.equal(lab.text('.coords'), '—');
   assert.equal(lab.text('.acc'), '点「扫描附近设备」开始');
   assert.equal(lab.button().textContent, '扫描附近设备');
@@ -563,6 +573,101 @@ test('el() appends children passed inside the attributes, so the other shapes ke
   assert.equal(lab.node('.legend').children[0].children[0].style.background, '#ef4444');
   assert.equal(lab.calls.length, 0, 'drawing a shape calls nothing on its own');
   t.diagnostic('location → 读取位置 / 复制坐标; clipboard → 读取 / 写入; sensor legend → x y z');
+});
+
+test('复制坐标 waits for the clipboard write and says so (it was silent on a device)', async (t) => {
+  const lab = createLab(async (message) => {
+    if (message.action === 'getLocation') {
+      return { success: true, data: { latitude: 23.15339, longitude: 113.40565, accuracy: 5 } };
+    }
+    return { success: true, data: {} };
+  });
+  lab.prepareEntry('getLocation', '{"accuracy":"high"}', '定位', 'location');
+  lab.clickButton();
+  await settle();
+  assert.equal(lab.text('.coords'), '23.15339 · 113.40565');
+  assert.equal(lab.text('.status'), '', 'nothing copied yet');
+
+  const copy = lab.node('.row').children[1];
+  assert.equal(copy.textContent, '复制坐标');
+  copy.click();
+  assert.equal(lab.text('.status'), '', 'no success text before the host answers');
+  await settle();
+  assert.deepEqual(lab.actions(), ['getLocation:undefined', 'clipboard:write']);
+  assert.equal(lab.calls[1].params.text, '23.15339 · 113.40565（精度 5 米）');
+  assert.equal(lab.text('.status'), '已复制坐标，可以粘贴到别处');
+  assert.equal(lab.node('.status').classList.contains('failed'), false);
+  t.diagnostic(`calls ${lab.actions().join(' → ')}; status "${lab.text('.status')}"`);
+});
+
+test('复制坐标 before a fix says nothing instead of writing "— · —"', async () => {
+  const lab = createLab();
+  lab.prepareEntry('getLocation', '{"accuracy":"high"}', '定位', 'location');
+  lab.node('.row').children[1].click();
+  await settle();
+  assert.equal(lab.calls.length, 0, 'no clipboard call without a fix');
+  assert.equal(lab.text('.status'), '');
+});
+
+const approvalContext = JSON.stringify({pushKey: 'lab-key-ad7d', pushBaseURL: 'https://api.test'});
+const jsonResponse = (status, body) => ({
+  status,
+  statusText: status === 200 ? 'OK' : 'Error',
+  ok: status >= 200 && status < 300,
+  text: async () => JSON.stringify(body),
+});
+
+test('创建示例审批 posts a real pending approval and shows its requestId for 入参', async (t) => {
+  const requests = [];
+  const lab = createLab();
+  lab.setFetch(async (url, init) => {
+    requests.push({url, init});
+    return jsonResponse(200, {code: 200, attempted: 1, accepted: 1, requestId: 'lab-x'});
+  });
+  lab.prepareEntry('approval-status', '{"requestId":"approval-42"}', '查询审批状态', 'http', approvalContext);
+  assert.deepEqual(lab.buttonTexts(), ['查询审批状态', '创建示例审批']);
+  lab.node('.secondary').click();
+  assert.equal(lab.text('.status'), '', 'nothing claimed before the gateway answers');
+  await settle();
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://api.test/push');
+  assert.equal(requests[0].init.method, 'POST');
+  const body = JSON.parse(requests[0].init.body);
+  assert.equal(body.device_key, 'lab-key-ad7d');
+  assert.equal(body.type, 'approval');
+  assert.equal(body.state, 'pending');
+  assert.equal(body.revision, 1);
+  assert.equal(body.presentation, 'native');
+  assert.equal(body.requestId, body.id);
+  assert.match(body.requestId, /^lab-[0-9a-z]+$/);
+  assert.equal(body.approval.responseMode, 'poll');
+  assert.deepEqual(body.approval.actions.map((action) => [action.id, action.resultState]), [['approve', 'approved'], ['reject', 'rejected']]);
+  assert.match(body.approval.actions[0].title, /同意/);
+
+  const created = lab.node('input');
+  assert.equal(created.style.display, 'block');
+  assert.equal(created.value, body.requestId, 'the requestId to paste into 入参');
+  assert.match(lab.text('.status'), /已创建审批/);
+  const http = lab.text('.http');
+  assert.match(http, /HTTP 200 OK/);
+  assert.ok(!http.includes('lab-key-ad7d'), 'the device key stays masked in the request echo');
+  assert.ok(!JSON.stringify(lab.taps).includes('lab-key-ad7d'), 'the device key never reaches the host log');
+  assert.deepEqual(lab.records().map((record) => `${record.kind}:${record.action}`), ['response:approval-status'],
+    'the creation is one request/response of the entry; no stray clipboard or "created" tap');
+  t.diagnostic(`POST /push type=approval requestId=${body.requestId}; status "${lab.text('.status')}"`);
+});
+
+test('创建示例审批 that the gateway refuses hides the requestId and shows the status', async () => {
+  const lab = createLab();
+  lab.setFetch(async () => jsonResponse(500, {error: 'boom'}));
+  lab.prepareEntry('approval-response', '{"requestId":"approval-42","actionId":"approve","expectedRevision":1,"values":{}}', '提交审批响应', 'http', approvalContext);
+  lab.node('.secondary').click();
+  await settle();
+  assert.equal(lab.node('input').style.display, 'none');
+  assert.ok(!lab.node('input').value, 'no requestId to paste');
+  assert.match(lab.text('.status'), /HTTP 500/);
+  assert.ok(!lab.text('.status').includes('已创建'));
 });
 
 test('switching to another entry stops the scan and detaches the page listeners', async (t) => {
