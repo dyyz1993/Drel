@@ -1,6 +1,6 @@
 # Drel 1.5.9 What's New
 
-Status: release notes for 1.5.9 (build 185), prepared 2026-12-07.
+Status: release notes for 1.5.9 (build 186), prepared 2026-12-08.
 
 1.5.9 lets an authorized web app take a screenshot of itself and hand it back after the user marks it, so a chat can look at what is wrong in the UI.
 The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on every interface and seven example apps.
@@ -10,10 +10,12 @@ The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on ev
 ```text
 Drel 1.5.9 更新
 
-• 修复：标注时看不到自己画的框、笔迹和文字（之前只有发送后的图片里才有），现在编辑时实时显示
-
-• 截图反馈升级：现在截取的是当前应用的完整画面（之前只截网页卡片本身），标注工具也全部换新——工具条悬浮可拖动，避开要标注的位置
-• 标注界面支持双指缩放：最小是整个画面，放大到 8 倍查看细节，放大后四周留出 20pt 余量，把要标注的角落挪离屏幕边缘也好操作
+• 标注工具换成一枚悬浮球：显示当前工具，可拖到任意位置，点一下收起或展开旁边的工具；返回、撤销、重做、清空、发送移到顶部固定栏
+• 标注界面更醒目：面板底色更鲜明，撤销、重做用弯箭头，马赛克和框选的图标一眼能认；「文字」工具直接写文字，文字标注不再带底色框
+• 标注界面双指缩放：缩到最小（100%）能看到整张截图，放大到 8 倍查看细节；放大后四周留出足够余量，右下角等任何角落都能挪到屏幕中间来标注
+• 修复：在「找不同」等示例应用里点「截图并标注」，现在截的是整个应用画面（之前只截了半屏面板里的那一块）
+• 修复：在屏幕下半部点文字标注时，「完成」按钮被键盘挡住
+• 修复：网页应用查询能力列表（getCapabilities）时现在包含蓝牙（之前蓝牙能用，但列表里没有）
 • 新增画笔工具：细 / 中 / 粗三种笔触一键切换；新增「重做」；文字标注支持换行（Enter 换行，「完成」落图）；框选默认线宽更细
 
 • 已授权的网页应用可以截图反馈：点击页面上的按钮后弹出授权确认，截图进入标注界面，可双指放大、框选、打字、马赛克、撤销；可以直接发送，也可以标完再发
@@ -40,9 +42,12 @@ Drel 1.5.9 更新
 ```text
 Drel 1.5.9
 
-• Fixed: frames, strokes and text were invisible while annotating (they only appeared in the sent picture); they now show live while editing
-• Screenshot feedback now captures the app's full interface as the user sees it (previously only the web card itself), and the annotation tools are all new — the toolbar floats and can be dragged anywhere, out of the way of what you are marking
-• The editor supports pinch zoom: minimum shows the whole picture, zoom in up to 8x for detail, and a 20pt margin on every side lets you park the corner you are annotating clear of the screen edges
+• The annotation tools are a floating ball: it shows the current tool, drags anywhere, and one tap folds the tools beside it away or back; back, undo, redo, clear and send sit in a fixed bar at the top
+• The editor stands out more: a more vivid surface, curved undo / redo arrows, and mosaic and frame glyphs that read at a glance; the text tool is the word 文字, and text marks no longer sit on a tinted box
+• Pinch zoom in the editor: zoomed all the way out (100%) the whole screenshot is visible, zoom in up to 8x for detail; zoomed in, every side has enough room that any corner — the bottom-right included — can be dragged to the middle to annotate
+• Fixed: 截图并标注 in the 找不同 example now captures the whole app screen (it captured only the half-sheet panel's page)
+• Fixed: tapping a text mark in the lower half of the screen hid 完成 under the keyboard
+• Fixed: getCapabilities now lists Bluetooth (the feature worked, but the list did not show it)
 • New brush tool with three widths (fine / medium / thick), a redo button, text marks now support line breaks (Enter for a new line, Done to commit), and the rectangle defaults to a thinner line
 
 • Authorized web apps can now capture a screenshot for feedback: tap a button in the page, confirm the permission, annotate (pinch to zoom, rectangles, mosaic, text, undo), and send with or without marking

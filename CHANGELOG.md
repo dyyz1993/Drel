@@ -165,7 +165,8 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
-- The screenshot annotation editor (user feedback on build 185): ① the tool
+- The screenshot annotation editor (build 186, from user feedback on build
+  185): ① the tool
   bar is now a **floating ball** — a brand-gradient ball that shows the
   current tool, draggable anywhere, one tap folds the tool row away and
   back — with the tools in a single row beside it; ② the floating surface
@@ -192,8 +193,9 @@ Each release line carries three pieces of evidence:
   `DrelUITests/ScreenshotAnnotationEditorTests` 8/8 (two new: the ball
   folds/unfolds in place, the text tool is labelled 文字; three new for
   zoom 1 / margins, the aspect-fill bad sample red ×3); the example page
-  passes `verify-drel-site.py`; not yet on a device — Evidence: [docs/testing/results/annotation-polish/verification.md](docs/testing/results/annotation-polish/verification.md)
-- `getCapabilities` did not report `bluetooth` (WebBridgeKit 1.5.11, framework
+  passes `verify-drel-site.py`; not yet on a device — Evidence:
+  [docs/release/1.5.9/verification-186.md](docs/release/1.5.9/verification-186.md)
+- `getCapabilities` did not report `bluetooth` (build 186, WebBridgeKit 1.5.11, framework
   #35). The handler is registered and capability-backed, but the action sat in
   neither `HTMLAppControlledAction` nor `mediaActions`, so `actions.bluetooth`
   was missing — found on an iPhone 13 running build 185: the Bluetooth card
@@ -201,7 +203,7 @@ Each release line carries three pieces of evidence:
   gates its UI on the snapshot would hide the feature. Drel moves the pin from
   `d4c9110` to `26096d4`. — Scope: `Bridge` — Verified: `simulator` —
   `CoreTests/WebJavaScriptBridgeHostOwnedPageTests` 14/14, bad sample 4 red;
-  not yet on a device — Evidence: [docs/testing/results/sdk-lab-capabilities-bluetooth/verification.md](docs/testing/results/sdk-lab-capabilities-bluetooth/verification.md)
+  not yet on a device — Evidence: [docs/release/1.5.9/verification-186.md](docs/release/1.5.9/verification-186.md)
 - The SDK lab page (drel.app/lab/v1, 2.3.4): 「复制坐标」 wrote the fix to the
   clipboard without a word (found on an iPhone 13 running build 185 — the
   card looked identical after the tap, unlike 「复制出参」 which says
