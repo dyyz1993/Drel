@@ -67,7 +67,7 @@
   // the page global instead of asked of the bridge; the sensor button says
   // 开始 until the stream runs. 2.3.1: the host-shaped entries take the
   // route from the selected app.
-  var PAGE_VERSION = '2.3.2';
+  var PAGE_VERSION = '2.3.4';
 
   // Same message shape as the bridge script the framework injects, so the
   // native side sees exactly what a page sends.
@@ -379,7 +379,9 @@
       } }),
       el('button', { type: 'button', 'class': 'secondary', text: '复制坐标', onclick: function () {
         if (coords.textContent.indexOf('—') >= 0) return;
-        run('clipboard', { action: 'write', text: coords.textContent + '（精度 ' + acc.textContent.replace('精度约 ', '') + '）', reason: '复制当前位置坐标' });
+        run('clipboard', { action: 'write', text: coords.textContent + '（精度 ' + acc.textContent.replace('精度约 ', '') + '）', reason: '复制当前位置坐标' }).then(function (result) {
+          if (result) setStatus('已复制坐标，可以粘贴到别处');
+        });
       } })
     ] }));
     root.appendChild(el('div', { 'class': 'status' }));
@@ -446,10 +448,12 @@
         response.textContent = describe(method, url, headers, body) + '\n\n' + summary + '\n' + (text || '（空响应体）');
         tap('response', p.action, { httpStatus: res.status, body: text }, { durationMs: Date.now() - started });
         setStatus(summary.replace(/••••/g, '••••'), false);
+        return res.ok;
       } catch (error) {
         response.textContent = describe(method, url, headers, body) + '\n\n网络错误：' + String(error && error.message || error);
         tap('error', p.action, { error: String(error && error.message || error) }, { durationMs: Date.now() - started });
         setStatus('网络错误', true);
+        return false;
       }
     }
 
@@ -459,6 +463,7 @@
       root.appendChild(el('div', { 'class': 'hint', text: '这个接口要用本机的推送密钥。首页「你的推送地址」还没有生成，先在首页完成推送注册。' }));
     } else {
       var params = request();
+      var extra = null;
       if (p.action === 'push') {
         button.textContent = '发送测试推送';
         button.onclick = function () {
@@ -475,6 +480,7 @@
         button.onclick = function () {
           send('GET', base + '/api/v1/approvals/' + encodeURIComponent(params.requestId), { Authorization: 'Bearer ' + key }, null);
         };
+        extra = createApprovalButton();
       } else {
         button.textContent = '提交审批响应';
         button.onclick = function () {
@@ -484,13 +490,54 @@
                { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
                { actionId: params.actionId, expectedRevision: Number(params.expectedRevision), values: values });
         };
+        extra = createApprovalButton();
       }
       root.appendChild(el('div', { 'class': 'hint', text: '设备密钥：' + (key ? '••••' + key.slice(-4) : '（未注册）') + '，已自动填入，不会进入调用记录。' }));
     }
     root.appendChild(button);
+    if (extra) {
+      root.appendChild(el('div', { style: 'height:8px' }));
+      root.appendChild(extra);
+    }
     root.appendChild(el('div', { style: 'height:8px' }));
     root.appendChild(response);
     root.appendChild(el('div', { 'class': 'status' }));
+
+    // The sample `approval-42` is not a real record, so both approval entries
+    // can only ever answer 404 from the lab. This creates a real pending
+    // approval on the gateway and shows its requestId to paste into 入参.
+    function createApprovalButton() {
+      var created = el('input', { type: 'text', readonly: 'readonly', style: 'display:none;width:100%;margin-top:8px', 'aria-label': '新建审批的 requestId' });
+      var create = el('button', { type: 'button', 'class': 'secondary', text: '创建示例审批', onclick: function () {
+        var id = 'lab-' + Date.now().toString(36);
+        var body = {
+          device_key: key,
+          type: 'approval',
+          id: id,
+          requestId: id,
+          revision: 1,
+          state: 'pending',
+          title: 'SDK 体验室审批示例',
+          body: '这是一条由体验室创建的示例审批，创建后可以查询并响应。',
+          presentation: 'native',
+          approval: {
+            responseMode: 'poll',
+            actions: [
+              { id: 'approve', title: '同意', style: 'primary', resultState: 'approved' },
+              { id: 'reject', title: '拒绝', style: 'destructive', resultState: 'rejected' }
+            ]
+          }
+        };
+        send('POST', base + '/push', { 'Content-Type': 'application/json' }, body).then(function (ok) {
+          if (!ok) return;
+          created.value = id;
+          created.style.display = 'block';
+          setStatus('已创建审批，长按复制 requestId，粘贴到下方入参后查询');
+        });
+      } });
+      var wrap = el('div', { children: [create, created] });
+      return wrap;
+    }
   };
 
   // Bluetooth: one tap reads the adapter state and scans; each device found
