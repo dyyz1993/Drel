@@ -573,6 +573,14 @@ final class SDKLabExperienceTests: XCTestCase {
     /// lifts, a frame only counts once it has stopped moving, and the drag
     /// starts on a stretch of the screen no web view covers.
     ///
+    /// Every drag starts in the scroll view's own left gutter (x = 8): cards
+    /// begin at 16, their fields and web views at 32. A centre drag lands on
+    /// whatever the page puts there — a web view's own gesture
+    /// (approval-status, 2026-12-06) or a text field's selection loupe
+    /// (open-web-preview, 2026-12-07: its three parameters put text fields
+    /// under every candidate stretch, the page never moved, and the control
+    /// stayed at y = 821 under the home indicator).
+    ///
     /// Returns false when the control could not be brought into reach.
     private func bringIntoView(_ element: XCUIElement) -> Bool {
         let screen = app.windows.firstMatch.frame
@@ -593,11 +601,13 @@ final class SDKLabExperienceTests: XCTestCase {
             let height = screen.height
             let start = shares
                 .map { screen.minY + $0 * height }
-                .first { y in !covered.contains { $0.minY - 8 <= y && y <= $0.maxY + 8 } } ?? screen.midY
+                .first { y in !covered.contains { $0.minY - 8 <= y && y <= $0.maxY + 8 } }
+                ?? screen.minY + shares[0] * height
+            let startX = screen.minX + 8
             let travel = height * 0.3 * (tooLow ? -1 : 1)
             let origin = app.coordinate(withNormalizedOffset: .zero)
-            origin.withOffset(CGVector(dx: screen.width / 2, dy: start - screen.minY))
-                .press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: screen.width / 2, dy: start - screen.minY + travel)), withVelocity: .slow, thenHoldForDuration: 0.4)
+            origin.withOffset(CGVector(dx: startX, dy: start - screen.minY))
+                .press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: startX, dy: start - screen.minY + travel)), withVelocity: .slow, thenHoldForDuration: 0.4)
         }
         // Nothing moved: a control that is on screen and clear of the bar is
         // still tapped; the caller's verdict says if that went nowhere.

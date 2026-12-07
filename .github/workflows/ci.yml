@@ -148,9 +148,13 @@ jobs:
           fi
           echo "Using $DESTINATION"
           echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
-          # The SDK Lab guard asks `getLocation` for a real fix: give the
-          # simulator a location so CoreLocation answers coordinates.
-          xcrun simctl location "$DESTINATION" set 31.2304,121.4737 >/dev/null 2>&1 || true
+          # `DESTINATION` carries xcodebuild's `id=` prefix; simctl wants the
+          # bare UDID and answers "Invalid device" otherwise (2026-12-07: boot,
+          # the log setting and the location were all sent `id=…`, each
+          # failure swallowed by `|| true`, and every smoke attempt failed
+          # `getLocation` with kCLErrorDomain 0).
+          UDID="${DESTINATION#id=}"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           # XCTAutomationSupport logs every accessibility attribute it fetches
           # at Default level (518k lines in 14 minutes for one session). A
           # process that logs that much is quarantined by libtrace
@@ -160,8 +164,12 @@ jobs:
           # diagnostics only; turn it off for this simulator. The setting
           # survives a simulator shutdown and boot, which is why the last
           # step of the job resets it.
-          xcrun simctl boot "$DESTINATION" >/dev/null 2>&1 || true
-          xcrun simctl spawn "$DESTINATION" log config --mode "level:off" --subsystem com.apple.dt.xctest >/dev/null 2>&1 || true
+          xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" log config --mode "level:off" --subsystem com.apple.dt.xctest
+          # The SDK Lab guard asks `getLocation` for a real fix: give the
+          # simulator a location so CoreLocation answers coordinates.
+          xcrun simctl location "$UDID" set 31.2304,121.4737
       - name: Run Smoke Tests (retry 3x)
         env:
           CI: "true"
@@ -169,10 +177,16 @@ jobs:
           set -o pipefail
           mkdir -p build/test-results
           DESTINATION="${{ steps.prep.outputs.destination }}"
+          UDID="${DESTINATION#id=}"
 
           for ATTEMPT in 1 2 3; do
             echo "=== Smoke test attempt $ATTEMPT/3 ==="
             rm -rf build/test-results/SmokeResults-*.xcresult 2>/dev/null || true
+            # A failed attempt shuts the device down below; set the location
+            # again after the boot so every attempt starts with a fix.
+            xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl location "$UDID" set 31.2304,121.4737
 
             if xcodebuild test \
               -workspace Drel.xcworkspace \
@@ -196,7 +210,7 @@ jobs:
             fi
 
             echo "⚠️ Attempt $ATTEMPT failed"
-            bash tools/ci-simulator.sh shutdown "$DESTINATION"
+            bash tools/ci-simulator.sh shutdown "$UDID"
             sleep 5
           done
 
@@ -258,7 +272,7 @@ jobs:
       # only touches com.apple.dt.xctest on the CI simulator.
       - name: Restore the CI simulator's automation logging
         if: always()
-        run: xcrun simctl spawn "${{ steps.prep.outputs.destination }}" log config --reset --subsystem com.apple.dt.xctest >/dev/null 2>&1 || true
+        run: xcrun simctl spawn "${{ steps.prep.outputs.udid }}" log config --reset --subsystem com.apple.dt.xctest >/dev/null 2>&1 || true
 
       - name: Cleanup Simulators
         if: always()
