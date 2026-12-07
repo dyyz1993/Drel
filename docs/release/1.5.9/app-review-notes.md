@@ -1,6 +1,6 @@
 # Drel 1.5.9 App Review Notes
 
-Status: prepared 2026-12-07 for build 185 (TestFlight).
+Status: prepared 2026-12-08 for build 186 (TestFlight).
 
 ## What changed
 
@@ -27,11 +27,16 @@ surface a trusted web app can use, and finishes the SDK Lab:
   got nine times the pixels — about 19 million for a 393×600 pt panel).
 - Parameters: `edit` (default `true`), `format` (`webp` default, `jpeg`,
   `png`), `quality` (1.0 = lossless for webp), `maxDimension` (0 = original).
-- Annotation editor — pinch to zoom (1×–8×, minimum shows the whole
-  picture), rectangle marks, freehand brush with three widths, mosaic,
-  multi-line text, undo, redo, clear, cancel, and a floating toolbar the
-  user can drag out of the way. "Send" works with or without marks. It is
-  host UI shipped in the app, not a web view. The mosaic (build 175) downsamples
+- Annotation editor (redesigned in build 186) — pinch to zoom (1×–8×; at
+  1× the whole picture is visible; zoomed in, each side has room to park the
+  corner being annotated clear of the top bar and of the floating tool
+  unit), rectangle marks, freehand brush with three widths, mosaic,
+  multi-line text, undo, redo, clear, cancel. Back, undo, redo, clear and
+  send sit in a fixed bar at the top; the tools are a floating ball the
+  user can drag anywhere (one tap folds the row of tools beside it). "Send"
+  works with or without marks. It is host UI shipped in the app, not a web
+  view. The 找不同 example page asks for `scope: "screen"`, so its button
+  captures the app's whole interface, not only the half-sheet panel. The mosaic (build 175) downsamples
   the dragged region and scales it back up, so what was under it is not
   recoverable from the exported file; it reads no data and sends nothing.
 - WebP encoding uses libwebp (BSD-3-Clause, Google), linked statically
@@ -101,9 +106,9 @@ The Store build exposes 14 native actions (the 13 of builds 174–182 plus
   `systemPermission` (for `getLocation` and `audioLevel`),
   `requiresUserGesture` and the grant `scope`; it also lists the media
   actions (`pickImage`, `pickVideo`, `captureScreenshot`) with their
-  protocol details. It reads the permission ledger and the system status;
-  it grants nothing and changes nothing. In build 183 it does not report
-  `bluetooth`.
+  protocol details, and (from build 186, WebBridgeKit 1.5.11) `bluetooth`.
+  It reads the permission ledger and the system status; it grants nothing
+  and changes nothing.
 
 Rows for the capabilities this release touches:
 
