@@ -169,26 +169,9 @@ enum ScreenshotAnnotationRenderer {
             ThemeTokens.Color.error.setStroke()
             path.stroke()
         case .text(let text, let point):
-            // Sized from the body token but fixed for the export: mark text
-            // is laid out in image points and must not reflow with the
-            // user's Dynamic Type setting, or the flattened result would not
-            // match what was drawn on screen.
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: ScreenshotAnnotationMarkFont.font(scale: 1),
-                .foregroundColor: ThemeTokens.Color.error
-            ]
-            let lines = text.components(separatedBy: "\n")
-            let widest = lines.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
-            let lineHeight = attributes[.font] as? UIFont
-            let lineAdvance = lineHeight?.lineHeight ?? ScreenshotAnnotationMarkFont.size(of: "国", scale: 1).height
-            let drawn = CGSize(width: widest, height: lineAdvance * CGFloat(lines.count))
-            // A pale backing keeps typed notes legible over any content.
-            let box = CGRect(x: point.x - 3, y: point.y - 2, width: drawn.width + 6, height: drawn.height + 4)
-            ThemeTokens.Color.errorSoft.setFill()
-            UIBezierPath(roundedRect: box, cornerRadius: 3).fill()
-            for (index, line) in lines.enumerated() {
-                (line as NSString).draw(at: CGPoint(x: point.x, y: point.y + lineAdvance * CGFloat(index)), withAttributes: attributes)
-            }
+            // Image points, scale 1: the export must not reflow with the
+            // user's Dynamic Type setting or differ from what was on screen.
+            ScreenshotAnnotationMarkText.draw(text, at: point, scale: 1)
         }
     }
 }

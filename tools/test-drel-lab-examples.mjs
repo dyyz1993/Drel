@@ -1248,7 +1248,7 @@ test('spot-the-bug: the capture sends native types and shows the picture that co
   lab.click('#capture');
   assert.equal(lab.node('#capture').disabled, true, 'one capture at a time');
   await settle();
-  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: true, format: 'webp', quality: 1}}]);
+  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: true, scope: 'screen', format: 'webp', quality: 1}}]);
   assert.equal(typeof lab.sent()[0].params.edit, 'boolean');
   assert.equal(typeof lab.sent()[0].params.quality, 'number');
   assert.equal(lab.node('#capture').disabled, false);
@@ -1265,7 +1265,7 @@ test('spot-the-bug: the annotation step can be switched off', async () => {
   assert.equal(lab.node('#edit-toggle').getAttribute('aria-pressed'), 'false');
   lab.click('#capture');
   await settle();
-  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: false, format: 'webp', quality: 1}}]);
+  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: false, scope: 'screen', format: 'webp', quality: 1}}]);
 });
 
 test('spot-the-bug: cancelling the editor brings no picture back', async () => {

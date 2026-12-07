@@ -16,11 +16,17 @@ final class ScreenshotAnnotationViewController: UIViewController {
     let onFinish: (UIImage?) -> Void
 
     private let canvas: ScreenshotAnnotationCanvasView
+    private let topBar = ScreenshotAnnotationTopBar()
     private let toolbar = ScreenshotAnnotationToolbar()
+    private let backdropGradient = CAGradientLayer()
     /// In-place multi-line editor for the text tool: Enter inserts a line
     /// break, 完成 commits the whole text at the tapped spot.
     private var textEditorBox: UIView?
     private var textEditorView: UITextView?
+    /// Lifts the text editor above the keyboard (FR-20261207-01): tapped in
+    /// the lower half of the screen, the box and its 完成 button sat under
+    /// the keyboard and the mark could not be committed.
+    private var keyboardObserver: NSObjectProtocol?
     private var hasPlacedToolbar = false
 
     init(image: UIImage, onFinish: @escaping (UIImage?) -> Void) {
@@ -38,19 +44,33 @@ final class ScreenshotAnnotationViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = ThemeTokens.Color.background
+        // A brand-tinted backdrop: the screenshot is shown at the screen's
+        // own aspect, so the backdrop shows only while zoomed out — and a
+        // near-black one read as "nothing there".
+        backdropGradient.colors = [ThemeTokens.Color.gradientStart.withAlphaComponent(0.45).cgColor,
+                                    UIColor.black.cgColor]
+        backdropGradient.locations = [0, 1]
+        view.layer.insertSublayer(backdropGradient, at: 0)
         view.addSubview(canvas)
+        view.addSubview(topBar)
         view.addSubview(toolbar)
         canvas.frame = view.bounds
         canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        // The pill starts centered above the home indicator; the user drags
-        // it anywhere from there.
+        topBar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        // The floating tool unit starts centered above the home indicator;
+        // the user drags it anywhere from there.
         canvas.onDocumentChanged = { [weak self] in self?.refreshToolbar() }
         canvas.onTextRequested = { [weak self] screenPoint in self?.showTextEditor(at: screenPoint) }
-        toolbar.onCancel = { [weak self] in self?.finish(nil) }
-        toolbar.onUndo = { [weak self] in self?.canvas.undo() }
-        toolbar.onRedo = { [weak self] in self?.canvas.redo() }
-        toolbar.onClear = { [weak self] in self?.confirmClear() }
-        toolbar.onSend = { [weak self] in self?.send() }
+        topBar.onCancel = { [weak self] in self?.finish(nil) }
+        topBar.onUndo = { [weak self] in self?.canvas.undo() }
+        topBar.onRedo = { [weak self] in self?.canvas.redo() }
+        topBar.onClear = { [weak self] in self?.confirmClear() }
+        topBar.onSend = { [weak self] in self?.send() }
         toolbar.onToolChange = { [weak self] tool in self?.canvas.tool = tool }
         toolbar.onBrushWidthChange = { [weak self] width in self?.canvas.brushWidth = width }
         canvas.tool = .rect
@@ -60,11 +80,20 @@ final class ScreenshotAnnotationViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        backdropGradient.frame = view.bounds
+        // Room to drag any corner clear of the top bar and of the floating
+        // unit (parked above the home indicator), plus a finger's width.
+        canvas.drawingMargins = UIEdgeInsets(
+            top: topBar.frame.maxY + 20,
+            left: 32,
+            bottom: view.safeAreaInsets.bottom + 12 + ScreenshotAnnotationToolbar.ballSide + 12 + 20,
+            right: 32
+        )
         guard textEditorBox == nil else { return }
         layoutFloatingToolbar()
     }
 
-    /// Parks the floating pill centered near the bottom edge on first show;
+    /// Parks the floating unit centered near the bottom edge on first show;
     /// afterwards the user's own drags place it (the toolbar clamps itself).
     private func layoutFloatingToolbar() {
         let size = toolbar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
@@ -81,7 +110,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
     }
 
     private func refreshToolbar() {
-        toolbar.update(canUndo: canvas.canUndo, canRedo: canvas.canRedo, canClear: canvas.canUndo)
+        topBar.update(canUndo: canvas.canUndo, canRedo: canvas.canRedo, canClear: canvas.canUndo)
     }
 
     /// A small editor pinned where the user tapped: Enter inserts a line
@@ -134,13 +163,32 @@ final class ScreenshotAnnotationViewController: UIViewController {
         cancel.addTarget(self, action: #selector(cancelTextEditor), for: .touchUpInside)
 
         let size = CGSize(width: 220, height: 120)
+        // Keep the editor clear of the top bar, which is fixed.
+        let lowestTop = topBar.frame.maxY + 8
         let origin = CGPoint(x: min(max(screenPoint.x - size.width / 2, 8), view.bounds.width - size.width - 8),
-                             y: min(max(screenPoint.y - 24, 8), view.bounds.height - size.height - 8))
+                             y: min(max(screenPoint.y - 24, lowestTop), view.bounds.height - size.height - 8))
         box.frame = CGRect(origin: origin, size: size)
         view.addSubview(box)
         textEditorBox = box
         textEditorView = textView
+        keyboardObserver = NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main
+        ) { [weak self] note in self?.liftTextEditorAboveKeyboard(note) }
         textView.becomeFirstResponder()
+    }
+
+    /// Moves the open text editor up so its bottom stays 8 pt above the
+    /// keyboard, never higher than the top bar.
+    private func liftTextEditorAboveKeyboard(_ note: Notification) {
+        guard let box = textEditorBox else { return }
+        let endFrame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .zero
+        let keyboardTop = view.convert(endFrame, from: nil).minY
+        guard keyboardTop > 0, keyboardTop < view.bounds.height else { return }
+        let limit = keyboardTop - 8
+        guard box.frame.maxY > limit else { return }
+        let y = max(limit - box.frame.height, topBar.frame.maxY + 8)
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+        UIView.animate(withDuration: duration) { box.frame.origin.y = y }
     }
 
     @objc private func commitTextEditor() {
@@ -155,6 +203,8 @@ final class ScreenshotAnnotationViewController: UIViewController {
     }
 
     private func removeTextEditor() {
+        if let keyboardObserver { NotificationCenter.default.removeObserver(keyboardObserver) }
+        keyboardObserver = nil
         textEditorView?.resignFirstResponder()
         textEditorBox?.removeFromSuperview()
         textEditorBox = nil
@@ -165,7 +215,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
         let alert = UIAlertController(title: "清空所有标注？", message: nil, preferredStyle: .actionSheet)
         alert.addAction(UIAlertAction(title: "清空", style: .destructive) { [weak self] _ in self?.canvas.removeAll() })
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.popoverPresentationController?.sourceView = toolbar
+        alert.popoverPresentationController?.sourceView = topBar
         present(alert, animated: true)
     }
 

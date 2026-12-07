@@ -193,7 +193,18 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertTrue(rendered === image, "no second bitmap may be allocated when there is nothing to draw")
     }
 
+    /// Pixel assertions resolve the dynamic mark colours at draw time, so
+    /// they pin the appearance: the error red is lighter in dark mode and a
+    /// dark simulator turned these thresholds red.
+    private func withLightAppearance(_ body: () throws -> Void) rethrows {
+        let previous = UITraitCollection.current
+        UITraitCollection.current = UITraitCollection(userInterfaceStyle: .light)
+        defer { UITraitCollection.current = previous }
+        try body()
+    }
+
     func testRenderKeepsThePixelSizeAndColorsTheFrame() throws {
+        try withLightAppearance {
         let image = solidColor(CGSize(width: 100, height: 100), color: .white)
         var document = ScreenshotAnnotationDocument()
         document.append(.rect(CGRect(x: 10, y: 10, width: 80, height: 80)))
@@ -202,12 +213,16 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertEqual(cg.width, 100)
         XCTAssertEqual(cg.height, 100)
         // The 3pt stroke runs down the middle of the rect's left edge at x=10.
+        // The error token is lighter in dark mode, so the test reads
+        // "red" as R − G, not an absolute green level (a dark simulator
+        // made this fail with G = 113).
         let stroke = pixel(rendered, x: 10, y: 50)
         XCTAssertGreaterThan(Int(stroke[0]), 180, "left edge of the frame must be the error red")
-        XCTAssertLessThan(Int(stroke[1]), 80)
+        XCTAssertGreaterThan(Int(stroke[0]) - Int(stroke[1]), 60)
         // Inside the frame the image is untouched.
         XCTAssertEqual(pixel(rendered, x: 50, y: 50), [255, 255, 255])
         XCTAssertEqual(pixel(rendered, x: 3, y: 50), [255, 255, 255])
+        }
     }
 
     func testRenderWithNoMarksIsPixelIdenticalToTheInput() {
@@ -219,15 +234,32 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertTrue(rendered === image)
     }
 
-    func testTextMarkDrawsItsBackingAtTheAnchor() throws {
+    /// Plain glyphs, as typed: no tinted backing box (it read as a highlighter
+    /// and hid the screenshot), and a thin halo so the text stays legible.
+    func testTextMarkIsPlainGlyphsWithoutABacking() throws {
+        try withLightAppearance {
         let image = solidColor(CGSize(width: 120, height: 60), color: .black)
         var document = ScreenshotAnnotationDocument()
         document.append(.text("BUG", CGPoint(x: 10, y: 10)))
         let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
         let cg = try XCTUnwrap(rendered.cgImage)
         XCTAssertEqual(cg.width, 120)
-        let inside = pixel(rendered, x: 12, y: 12)
-        XCTAssertGreaterThan(Int(inside[0]), 200, "the pale backing under the text replaces the black pixel")
+        var red = 0, black = 0, halo = 0
+        for x in 10..<60 {
+            for y in 8..<32 {
+                let p = pixel(rendered, x: x, y: y)
+                if p[0] > 180 && Int(p[0]) - Int(p[1]) > 60 { red += 1 }
+                if p[0] < 20 && p[1] < 20 && p[2] < 20 { black += 1 }
+                if p[0] > 200 && p[1] > 200 && p[2] > 200 { halo += 1 }
+            }
+        }
+        XCTAssertGreaterThan(red, 20, "the glyphs are drawn in the mark colour")
+        XCTAssertGreaterThan(black, 100, "between and around the glyphs the screenshot shows through: no box")
+        XCTAssertGreaterThan(halo, 4, "a halo keeps the glyphs legible over a dark screenshot")
+        // Four points left of the anchor — clear of the glyph's left bearing
+        // and its 1.2 pt rim — the screenshot is untouched.
+        XCTAssertEqual(pixel(rendered, x: 6, y: 14), [0, 0, 0])
+        }
     }
 
     // MARK: - Mosaic
@@ -393,6 +425,70 @@ final class ScreenshotAnnotationTests: XCTestCase {
                        "the rectangle mark must be visible on top of the screenshot")
         XCTAssertTrue(isWhite(pixelColor(of: rendered, at: CGPoint(x: 100, y: 100))),
                       "inside the frame the screenshot stays untouched")
+    }
+
+    // MARK: - Zoom and margins (user feedback on build 185)
+
+    private func laidOutCanvas(image: UIImage, size: CGSize) -> (ScreenshotAnnotationCanvasView, UIWindow) {
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        let canvas = ScreenshotAnnotationCanvasView(image: image)
+        canvas.frame = window.bounds
+        window.addSubview(canvas)
+        window.makeKeyAndVisible()
+        canvas.layoutIfNeeded()
+        return (canvas, window)
+    }
+
+    /// Zoom 1 shows the whole picture. The canvas used to fill (aspect-fill),
+    /// so a picture not shaped like the screen came up cropped and zoomed in,
+    /// with no way back to 100 %.
+    func testZoomOneShowsTheWholePictureAndCentresIt() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 100), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 200, height: 100), "the whole picture, not a crop")
+        XCTAssertEqual(canvas.scrollView.zoomScale, 1, accuracy: 0.001)
+        let inset = canvas.scrollView.contentInset
+        XCTAssertEqual(inset.top, 50, accuracy: 0.5, "centred vertically")
+        XCTAssertEqual(inset.bottom, 50, accuracy: 0.5)
+        XCTAssertEqual(inset.left, 0, accuracy: 0.5)
+        XCTAssertEqual(inset.right, 0, accuracy: 0.5)
+    }
+
+    func testAScreenShapedCaptureFillsTheCanvasAtZoomOneWithNoInset() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 200, height: 200))
+        XCTAssertEqual(canvas.scrollView.contentInset, .zero, "at zoom 1 the capture is the screen: nothing to park")
+    }
+
+    /// Zoomed in, the bottom-right corner can be dragged in by the margins
+    /// (the top bar and the floating unit cover the edges). A flat 20 pt
+    /// left it under the unit and the corner "bounced back" with no room.
+    func testZoomedInTheBottomRightCornerParksInsideTheMargins() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        canvas.drawingMargins = UIEdgeInsets(top: 60, left: 10, bottom: 80, right: 20)
+        XCTAssertEqual(canvas.scrollView.contentInset, .zero, "not zoomed yet: no margins")
+        canvas.scrollView.setZoomScale(2, animated: false)
+        canvas.layoutIfNeeded()
+        XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 400, height: 400))
+        let inset = canvas.scrollView.contentInset
+        XCTAssertEqual(inset.top, 60, accuracy: 0.5)
+        XCTAssertEqual(inset.left, 10, accuracy: 0.5)
+        XCTAssertEqual(inset.bottom, 80, accuracy: 0.5)
+        XCTAssertEqual(inset.right, 20, accuracy: 0.5)
+        // The furthest the corner can travel: content − canvas + inset.
+        let furthest = CGPoint(x: 400 - 200 + inset.right, y: 400 - 200 + inset.bottom)
+        canvas.scrollView.setContentOffset(furthest, animated: false)
+        XCTAssertEqual(canvas.scrollView.contentOffset.x, furthest.x, accuracy: 0.5)
+        XCTAssertEqual(canvas.scrollView.contentOffset.y, furthest.y, accuracy: 0.5)
+        // Where that leaves the picture's bottom-right corner on screen.
+        let corner = CGPoint(x: 400 - canvas.scrollView.contentOffset.x, y: 400 - canvas.scrollView.contentOffset.y)
+        XCTAssertEqual(200 - corner.x, 20, accuracy: 0.5, "a 20 pt gap on the right")
+        XCTAssertEqual(200 - corner.y, 80, accuracy: 0.5, "an 80 pt gap at the bottom")
     }
 
     // MARK: - Brush and redo (phone-screen editor)

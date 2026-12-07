@@ -80,6 +80,27 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         XCTAssertFalse(app.buttons["annotation.send"].exists, "the editor dismisses after send")
     }
 
+    /// The floating unit is a ball plus one row of tools; a tap on the ball
+    /// folds the row away and brings it back, with the ball staying put.
+    func testBallFoldsTheToolRowAwayAndBack() {
+        let ball = app.buttons["annotation.ball"]
+        XCTAssertTrue(ball.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["annotation.tool.mosaic"].exists, "the row starts unfolded")
+        let before = ball.frame
+        ball.tap()
+        XCTAssertFalse(app.buttons["annotation.tool.mosaic"].exists, "one tap folds the tools into the ball")
+        XCTAssertEqual(ball.frame.minX, before.minX, accuracy: 1, "folding keeps the ball where it was")
+        ball.tap()
+        XCTAssertTrue(app.buttons["annotation.tool.mosaic"].waitForExistence(timeout: 5), "a second tap brings the row back")
+    }
+
+    /// The text tool is labelled with the word, not a glyph.
+    func testTextToolIsLabelledWithTheWord() {
+        let text = app.buttons["annotation.tool.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCTAssertEqual(text.label, "文字")
+    }
+
     func testCancelReturnsNil() {
         waitForEditor()
         app.buttons["annotation.cancel"].tap()
