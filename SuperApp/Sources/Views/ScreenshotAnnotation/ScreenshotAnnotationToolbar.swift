@@ -180,7 +180,6 @@ final class ScreenshotAnnotationToolbar: UIView {
         // Always an original, pre-coloured image: a template on a button that
         // sits over a gradient view rendered blank on device.
         let white = ThemeTokens.Color.textOnColor
-        let configuration = UIImage.SymbolConfiguration(pointSize: 21, weight: .bold)
         let glyph: UIImage?
         switch tool {
         case .mosaic:
@@ -188,10 +187,7 @@ final class ScreenshotAnnotationToolbar: UIView {
         case .brush:
             glyph = UIImage(lucideId: "pencil")?.withTintColor(white, renderingMode: .alwaysOriginal)
         case .rect:
-            // `textformat` is the SF symbol for text, but it localises: in a
-            // Chinese UI it draws the words 格式. The text tool is the word
-            // 文字 in the row, so the ball carries its first character.
-            glyph = UIImage(systemName: "rectangle.dashed", withConfiguration: configuration)?
+            glyph = LucideIcon.fallbackImage(sfName: "rectangle.dashed", pointSize: 21, weight: .bold)?
                 .withTintColor(white, renderingMode: .alwaysOriginal)
         case .text:
             glyph = ScreenshotAnnotationGlyphs.characterGlyph("文", color: white)
@@ -301,9 +297,8 @@ private func makeToolButton(lucideId: String, _ label: String, identifier: Strin
 }
 
 private func makeToolButton(symbol: String, _ label: String, identifier: String) -> UIButton {
-    let configuration = UIImage.SymbolConfiguration(pointSize: 20, weight: .bold)
-    let image = UIImage(systemName: symbol, withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
-    return makeToolButton(image, label, identifier: identifier)
+    makeToolButton(LucideIcon.fallbackTemplateImage(sfName: symbol, pointSize: 20, weight: .bold),
+                   label, identifier: identifier)
 }
 
 /// The text tool is labelled with the word, not an icon: a glyph for "text"
