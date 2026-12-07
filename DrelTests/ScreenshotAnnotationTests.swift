@@ -193,7 +193,18 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertTrue(rendered === image, "no second bitmap may be allocated when there is nothing to draw")
     }
 
+    /// Pixel assertions resolve the dynamic mark colours at draw time, so
+    /// they pin the appearance: the error red is lighter in dark mode and a
+    /// dark simulator turned these thresholds red.
+    private func withLightAppearance(_ body: () throws -> Void) rethrows {
+        let previous = UITraitCollection.current
+        UITraitCollection.current = UITraitCollection(userInterfaceStyle: .light)
+        defer { UITraitCollection.current = previous }
+        try body()
+    }
+
     func testRenderKeepsThePixelSizeAndColorsTheFrame() throws {
+        try withLightAppearance {
         let image = solidColor(CGSize(width: 100, height: 100), color: .white)
         var document = ScreenshotAnnotationDocument()
         document.append(.rect(CGRect(x: 10, y: 10, width: 80, height: 80)))
@@ -202,12 +213,16 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertEqual(cg.width, 100)
         XCTAssertEqual(cg.height, 100)
         // The 3pt stroke runs down the middle of the rect's left edge at x=10.
+        // The error token is lighter in dark mode, so the test reads
+        // "red" as R − G, not an absolute green level (a dark simulator
+        // made this fail with G = 113).
         let stroke = pixel(rendered, x: 10, y: 50)
         XCTAssertGreaterThan(Int(stroke[0]), 180, "left edge of the frame must be the error red")
-        XCTAssertLessThan(Int(stroke[1]), 80)
+        XCTAssertGreaterThan(Int(stroke[0]) - Int(stroke[1]), 60)
         // Inside the frame the image is untouched.
         XCTAssertEqual(pixel(rendered, x: 50, y: 50), [255, 255, 255])
         XCTAssertEqual(pixel(rendered, x: 3, y: 50), [255, 255, 255])
+        }
     }
 
     func testRenderWithNoMarksIsPixelIdenticalToTheInput() {
@@ -219,15 +234,32 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertTrue(rendered === image)
     }
 
-    func testTextMarkDrawsItsBackingAtTheAnchor() throws {
+    /// Plain glyphs, as typed: no tinted backing box (it read as a highlighter
+    /// and hid the screenshot), and a thin halo so the text stays legible.
+    func testTextMarkIsPlainGlyphsWithoutABacking() throws {
+        try withLightAppearance {
         let image = solidColor(CGSize(width: 120, height: 60), color: .black)
         var document = ScreenshotAnnotationDocument()
         document.append(.text("BUG", CGPoint(x: 10, y: 10)))
         let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
         let cg = try XCTUnwrap(rendered.cgImage)
         XCTAssertEqual(cg.width, 120)
-        let inside = pixel(rendered, x: 12, y: 12)
-        XCTAssertGreaterThan(Int(inside[0]), 200, "the pale backing under the text replaces the black pixel")
+        var red = 0, black = 0, halo = 0
+        for x in 10..<60 {
+            for y in 8..<32 {
+                let p = pixel(rendered, x: x, y: y)
+                if p[0] > 180 && Int(p[0]) - Int(p[1]) > 60 { red += 1 }
+                if p[0] < 20 && p[1] < 20 && p[2] < 20 { black += 1 }
+                if p[0] > 200 && p[1] > 200 && p[2] > 200 { halo += 1 }
+            }
+        }
+        XCTAssertGreaterThan(red, 20, "the glyphs are drawn in the mark colour")
+        XCTAssertGreaterThan(black, 100, "between and around the glyphs the screenshot shows through: no box")
+        XCTAssertGreaterThan(halo, 4, "a halo keeps the glyphs legible over a dark screenshot")
+        // Four points left of the anchor — clear of the glyph's left bearing
+        // and its 1.2 pt rim — the screenshot is untouched.
+        XCTAssertEqual(pixel(rendered, x: 6, y: 14), [0, 0, 0])
+        }
     }
 
     // MARK: - Mosaic

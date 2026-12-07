@@ -165,6 +165,24 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- The screenshot annotation editor (user feedback on build 185): ① the tool
+  bar is now a **floating ball** — a brand-gradient ball that shows the
+  current tool, draggable anywhere, one tap folds the tool row away and
+  back — with the tools in a single row beside it; ② the floating surface
+  is vivid (brand-tinted in dark mode with a glowing hairline; the ball and
+  发送 use the full-strength brand gradient in both appearances) and the
+  backdrop is brand-tinted; ③ back, undo, redo, clear and send moved to a
+  fixed top bar, undo / redo now the bold U-turn arrows (the straight arrows
+  read as navigation); ④ the text tool is labelled 文字, not a glyph, and
+  text marks are plain glyphs with a thin halo — the tinted backing box is
+  gone; ⑤ 框选 uses the dashed-rectangle symbol and 马赛克 a drawn pixel
+  grid (the layout-grid glyph looked like a dashboard). Also fixed here:
+  the text editor lifts above the keyboard when tapped in the lower half
+  (FR-20261207-01 — 完成 was under the keyboard). — Scope: `App` —
+  Verified: `simulator` — `DrelTests/ScreenshotAnnotationTests` 23/23 and
+  `DrelUITests/ScreenshotAnnotationEditorTests` 8/8 (two new: the ball
+  folds/unfolds in place, the text tool is labelled 文字); not yet on a
+  device — Evidence: [docs/testing/results/annotation-polish/verification.md](docs/testing/results/annotation-polish/verification.md)
 - `getCapabilities` did not report `bluetooth` (WebBridgeKit 1.5.11, framework
   #35). The handler is registered and capability-backed, but the action sat in
   neither `HTMLAppControlledAction` nor `mediaActions`, so `actions.bluetooth`

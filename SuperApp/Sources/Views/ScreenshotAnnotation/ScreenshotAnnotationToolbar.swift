@@ -1,77 +1,101 @@
 import UIKit
 import WebBridgeKit
 
-/// A floating, draggable pill with the annotation tools. A drag from anywhere
-/// on the pill moves it; a still tap activates the touched button, so the
-/// toolbar never has to cover the exact pixel being annotated — park it on
-/// the side and draw in the corner.
-///
-/// Layout: row one holds the four drawing tools plus the brush-width cycler;
-/// row two holds the actions (back, undo, redo, clear, send). Nine controls
-/// would not fit one row on a 393 pt screen.
+/// The floating tool unit of the annotation editor: a brand-gradient ball
+/// that shows the current tool, and one row of tools beside it. A drag from
+/// anywhere on the unit moves it, so it never has to cover the pixel being
+/// annotated; a tap on the ball folds the row away until it is needed again.
+/// Back, undo, redo, clear and send live in the top bar
+/// (`ScreenshotAnnotationTopBar`), not here.
 final class ScreenshotAnnotationToolbar: UIView {
-    var onCancel: (() -> Void)?
-    var onUndo: (() -> Void)?
-    var onRedo: (() -> Void)?
-    var onClear: (() -> Void)?
-    var onSend: (() -> Void)?
     var onToolChange: ((ScreenshotAnnotationCanvasView.Tool) -> Void)?
     var onBrushWidthChange: ((CGFloat) -> Void)?
 
     private(set) var tool: ScreenshotAnnotationCanvasView.Tool = .rect
     private(set) var brushWidth: CGFloat = ScreenshotAnnotationCanvasView.brushWidthPresets[1]
+    private(set) var isExpanded = true
 
-    private let cancelButton = makeActionButton(LucideIcon.chevronLeft, "返回", identifier: "annotation.cancel")
-    private let undoButton = makeActionButton(LucideIcon.arrowLeft, "撤销", identifier: "annotation.undo")
-    private let redoButton = makeActionButton(LucideIcon.arrowRight, "重做", identifier: "annotation.redo")
-    private let clearButton = makeActionButton(LucideIcon.trash, "清空", identifier: "annotation.clear")
-    private let sendButton = makeSendButton(identifier: "annotation.send")
-    private let rectButton = makeToolButton(LucideIcon.scan, "框选", identifier: "annotation.tool.rect")
+    private let tintLayer = CALayer()
+    private let ballBackground = UIView()
+    private let ball = UIButton(type: .custom)
+    private let ballGradient = CAGradientLayer()
+    private let palette = UIStackView()
+    private let mosaicButton = makeToolButton(ScreenshotAnnotationGlyphs.mosaicGlyph(), "马赛克", identifier: "annotation.tool.mosaic")
     private let brushButton = makeToolButton(lucideId: "pencil", "画笔", identifier: "annotation.tool.brush")
-    private let mosaicButton = makeToolButton(lucideId: "layout-grid", "马赛克", identifier: "annotation.tool.mosaic")
-    private let textButton = makeToolButton(LucideIcon.squarePencil, "文字", identifier: "annotation.tool.text")
+    private let rectButton = makeToolButton(symbol: "rectangle.dashed", "框选", identifier: "annotation.tool.rect")
+    private let textButton = makeTextToolButton(identifier: "annotation.tool.text")
     /// Cycles the brush width; the dot on it shows the current size.
     private let widthButton = UIButton(type: .system)
 
     private var widthIndex = 1
+    private var expandedConstraints: [NSLayoutConstraint] = []
+    private var collapsedConstraints: [NSLayoutConstraint] = []
+
+    static let ballSide: CGFloat = 46
+    static let toolSide: CGFloat = 44
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = ThemeTokens.Color.cardBackground
-        layer.cornerRadius = 16
+        layer.cornerRadius = Self.ballSide / 2 + 6
+        layer.borderWidth = 1
+        layer.borderColor = ThemeTokens.Color.gradientStart.withAlphaComponent(0.55).cgColor
         layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.22
-        layer.shadowRadius = 8
-        layer.shadowOffset = CGSize(width: 0, height: 2)
+        layer.shadowOpacity = 0.45
+        layer.shadowRadius = 14
+        layer.shadowOffset = CGSize(width: 0, height: 6)
 
+        // The vivid surface: the card colour under a brand tint (strong in
+        // dark mode, none in light), both straight from the tokens. A layer,
+        // not a view: a view's square corners showed outside the capsule.
+        refreshTint()
+        layer.insertSublayer(tintLayer, at: 0)
+        configureBall()
         configureWidthButton()
-        let tools = UIStackView(arrangedSubviews: [mosaicButton, brushButton, rectButton, textButton, widthButton])
-        let actions = UIStackView(arrangedSubviews: [cancelButton, undoButton, redoButton, clearButton, sendButton])
-        for stack in [tools, actions] {
-            stack.axis = .horizontal
-            stack.alignment = .center
-            stack.distribution = .equalSpacing
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(stack)
-        }
-        NSLayoutConstraint.activate([
-            tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            tools.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            actions.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            actions.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            actions.topAnchor.constraint(equalTo: tools.bottomAnchor, constant: 4),
-            actions.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
-        ])
+        palette.axis = .horizontal
+        palette.alignment = .center
+        palette.spacing = 2
+        palette.translatesAutoresizingMaskIntoConstraints = false
+        [mosaicButton, brushButton, rectButton, textButton, widthButton].forEach(palette.addArrangedSubview)
+        addSubview(palette)
 
-        cancelButton.addTarget(self, action: #selector(tapCancel), for: .touchUpInside)
-        undoButton.addTarget(self, action: #selector(tapUndo), for: .touchUpInside)
-        redoButton.addTarget(self, action: #selector(tapRedo), for: .touchUpInside)
-        clearButton.addTarget(self, action: #selector(tapClear), for: .touchUpInside)
-        sendButton.addTarget(self, action: #selector(tapSend), for: .touchUpInside)
-        rectButton.addTarget(self, action: #selector(tapRect), for: .touchUpInside)
-        brushButton.addTarget(self, action: #selector(tapBrush), for: .touchUpInside)
+        ballBackground.translatesAutoresizingMaskIntoConstraints = false
+        ballBackground.backgroundColor = .clear
+        ballBackground.layer.cornerRadius = Self.ballSide / 2
+        ballBackground.layer.masksToBounds = true
+        ballGradient.colors = Self.vividGradient
+        ballGradient.startPoint = CGPoint(x: 0, y: 0)
+        ballGradient.endPoint = CGPoint(x: 1, y: 1)
+        ballBackground.layer.addSublayer(ballGradient)
+        addSubview(ballBackground)
+        ball.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(ball)
+        expandedConstraints = [
+            palette.leadingAnchor.constraint(equalTo: ball.trailingAnchor, constant: 4),
+            palette.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8)
+        ]
+        collapsedConstraints = [
+            trailingAnchor.constraint(equalTo: ball.trailingAnchor, constant: 6)
+        ]
+        NSLayoutConstraint.activate([
+            ball.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            ball.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ball.widthAnchor.constraint(equalToConstant: Self.ballSide),
+            ball.heightAnchor.constraint(equalToConstant: Self.ballSide),
+            ballBackground.centerXAnchor.constraint(equalTo: ball.centerXAnchor),
+            ballBackground.centerYAnchor.constraint(equalTo: ball.centerYAnchor),
+            ballBackground.widthAnchor.constraint(equalToConstant: Self.ballSide),
+            ballBackground.heightAnchor.constraint(equalToConstant: Self.ballSide),
+            palette.centerYAnchor.constraint(equalTo: ball.centerYAnchor),
+            topAnchor.constraint(equalTo: ball.topAnchor, constant: -6),
+            bottomAnchor.constraint(equalTo: ball.bottomAnchor, constant: 6)
+        ])
+        NSLayoutConstraint.activate(expandedConstraints)
+
+        ball.addTarget(self, action: #selector(tapBall), for: .touchUpInside)
         mosaicButton.addTarget(self, action: #selector(tapMosaic), for: .touchUpInside)
+        brushButton.addTarget(self, action: #selector(tapBrush), for: .touchUpInside)
+        rectButton.addTarget(self, action: #selector(tapRect), for: .touchUpInside)
         textButton.addTarget(self, action: #selector(tapText), for: .touchUpInside)
         widthButton.addTarget(self, action: #selector(tapWidth), for: .touchUpInside)
 
@@ -83,16 +107,26 @@ final class ScreenshotAnnotationToolbar: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func update(canUndo: Bool, canRedo: Bool, canClear: Bool) {
-        for (button, enabled) in [(undoButton, canUndo), (redoButton, canRedo), (clearButton, canClear)] {
-            button.isEnabled = enabled
-            button.alpha = enabled ? 1 : 0.35
-        }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        ballGradient.frame = ballBackground.bounds
+        tintLayer.frame = bounds
+        tintLayer.cornerRadius = layer.cornerRadius
+        tintLayer.cornerCurve = .continuous
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        layer.borderColor = ThemeTokens.Color.gradientStart.withAlphaComponent(0.55).cgColor
+        refreshTint()
+        ballGradient.colors = Self.vividGradient
+        refreshBall()
     }
 
     func select(tool: ScreenshotAnnotationCanvasView.Tool) {
         self.tool = tool
         updateSelection()
+        refreshBall()
     }
 
     func setBrushWidth(_ width: CGFloat) {
@@ -101,10 +135,86 @@ final class ScreenshotAnnotationToolbar: UIView {
         refreshWidthDot()
     }
 
+    /// Folds the tool row into the ball (and back). The ball stays where the
+    /// user parked it; only the row's width comes and goes. The unit's frame
+    /// is placed by hand (it is dragged), so it is resized by hand too.
+    func setExpanded(_ expanded: Bool, animated: Bool) {
+        guard expanded != isExpanded else { return }
+        isExpanded = expanded
+        palette.isHidden = !expanded
+        if expanded {
+            NSLayoutConstraint.deactivate(collapsedConstraints)
+            NSLayoutConstraint.activate(expandedConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(expandedConstraints)
+            NSLayoutConstraint.activate(collapsedConstraints)
+        }
+        let size = systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        let frame = CGRect(origin: frame.origin, size: size)
+        if animated {
+            UIView.animate(withDuration: 0.22) { self.frame = frame; self.layoutIfNeeded() }
+        } else {
+            self.frame = frame
+        }
+    }
+
+    // MARK: - Ball
+
+    private func refreshTint() {
+        tintLayer.backgroundColor = UIColor { trait in
+            ThemeTokens.Color.gradientStart.withAlphaComponent(trait.userInterfaceStyle == .dark ? 0.42 : 0)
+        }.cgColor
+    }
+
+    private func configureBall() {
+        ball.accessibilityIdentifier = "annotation.ball"
+        ball.accessibilityLabel = "工具"
+        ball.accessibilityHint = "点一下收起或展开工具，拖动可以移动"
+        ball.backgroundColor = .clear
+        ball.tintColor = ThemeTokens.Color.textOnColor
+        refreshBall()
+    }
+
+    /// The ball shows the tool that a tap on the canvas will use.
+    private func refreshBall() {
+        // Always an original, pre-coloured image: a template on a button that
+        // sits over a gradient view rendered blank on device.
+        let white = ThemeTokens.Color.textOnColor
+        let configuration = UIImage.SymbolConfiguration(pointSize: 21, weight: .bold)
+        let glyph: UIImage?
+        switch tool {
+        case .mosaic:
+            glyph = ScreenshotAnnotationGlyphs.mosaicGlyph().withTintColor(white, renderingMode: .alwaysOriginal)
+        case .brush:
+            glyph = UIImage(lucideId: "pencil")?.withTintColor(white, renderingMode: .alwaysOriginal)
+        case .rect:
+            // `textformat` is the SF symbol for text, but it localises: in a
+            // Chinese UI it draws the words 格式. The text tool is the word
+            // 文字 in the row, so the ball carries its first character.
+            glyph = UIImage(systemName: "rectangle.dashed", withConfiguration: configuration)?
+                .withTintColor(white, renderingMode: .alwaysOriginal)
+        case .text:
+            glyph = ScreenshotAnnotationGlyphs.characterGlyph("文", color: white)
+        }
+        if let glyph { ball.setImage(glyph, for: .normal) }
+        ball.accessibilityValue = accessibilityName(of: tool)
+    }
+
+    private func accessibilityName(of tool: ScreenshotAnnotationCanvasView.Tool) -> String {
+        switch tool {
+        case .mosaic: return "马赛克"
+        case .brush: return "画笔"
+        case .rect: return "框选"
+        case .text: return "文字"
+        }
+    }
+
+    // MARK: - Width
+
     private func configureWidthButton() {
         widthButton.accessibilityIdentifier = "annotation.brushWidth"
         widthButton.accessibilityLabel = "笔触"
-        widthButton.tintColor = ThemeTokens.Color.textSecondary
+        widthButton.tintColor = ThemeTokens.Color.text
         widthButton.layer.cornerRadius = ThemeTokens.CornerRadius.md
         refreshWidthDot()
     }
@@ -123,21 +233,20 @@ final class ScreenshotAnnotationToolbar: UIView {
         widthButton.accessibilityValue = "宽度 \(Int(brushWidth))"
     }
 
+    // MARK: - Selection
+
     private func updateSelection() {
         let selected = [rectButton: tool == .rect, brushButton: tool == .brush,
                         mosaicButton: tool == .mosaic, textButton: tool == .text]
         for (button, isSelected) in selected {
             button.backgroundColor = isSelected ? ThemeTokens.Color.primarySoft : .clear
-            button.tintColor = isSelected ? ThemeTokens.Color.primary : ThemeTokens.Color.textSecondary
+            button.tintColor = isSelected ? ThemeTokens.Color.primary : ThemeTokens.Color.text
+            button.setTitleColor(isSelected ? ThemeTokens.Color.primary : ThemeTokens.Color.text, for: .normal)
             button.accessibilityTraits = isSelected ? [.button, .selected] : [.button]
         }
     }
 
-    @objc private func tapCancel() { onCancel?() }
-    @objc private func tapUndo() { onUndo?() }
-    @objc private func tapRedo() { onRedo?() }
-    @objc private func tapClear() { onClear?() }
-    @objc private func tapSend() { onSend?() }
+    @objc private func tapBall() { setExpanded(!isExpanded, animated: true) }
     @objc private func tapRect() { select(tool: .rect); onToolChange?(.rect) }
     @objc private func tapBrush() { select(tool: .brush); onToolChange?(.brush) }
     @objc private func tapMosaic() { select(tool: .mosaic); onToolChange?(.mosaic) }
@@ -149,7 +258,7 @@ final class ScreenshotAnnotationToolbar: UIView {
         refreshWidthDot()
     }
 
-    /// Moves the pill with the finger, clamped so it never leaves the canvas.
+    /// Moves the unit with the finger, clamped so it never leaves the canvas.
     @objc private func drag(_ recognizer: UIPanGestureRecognizer) {
         let translation = recognizer.translation(in: self)
         guard translation != .zero else { return }
@@ -162,43 +271,54 @@ final class ScreenshotAnnotationToolbar: UIView {
     }
 }
 
-private func makeActionButton(_ icon: LucideIcon, _ label: String, identifier: String) -> UIButton {
-    let button = UIButton(type: .system)
-    button.setImage(icon.templateImage(pointSize: 20), for: .normal)
-    button.accessibilityLabel = label
-    button.accessibilityIdentifier = identifier
-    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
-    return button
+private extension ScreenshotAnnotationToolbar {
+    /// The brand gradient at full strength in both appearances: the dark
+    /// variants of the same tokens are muted and the ball sank into the
+    /// surface it was meant to stand out from.
+    static var vividGradient: [CGColor] {
+        [ThemeTokens.Gradients.brand.start.cgColor, ThemeTokens.Gradients.brand.end.cgColor]
+    }
+
 }
 
-private func makeToolButton(_ icon: LucideIcon, _ label: String, identifier: String) -> UIButton {
-    makeToolButton(image: icon.templateImage(pointSize: 18), label: label, identifier: identifier)
-}
-
-private func makeToolButton(lucideId: String, _ label: String, identifier: String) -> UIButton {
-    makeToolButton(image: UIImage(lucideId: lucideId)?.withRenderingMode(.alwaysTemplate),
-                   label: label, identifier: identifier)
-}
-
-private func makeToolButton(image: UIImage?, label: String, identifier: String) -> UIButton {
+private func makeToolButton(_ image: UIImage?, _ label: String, identifier: String) -> UIButton {
     let button = UIButton(type: .system)
     button.setImage(image, for: .normal)
-    button.tintColor = ThemeTokens.Color.textSecondary
+    button.tintColor = ThemeTokens.Color.text
     button.accessibilityLabel = label
     button.accessibilityIdentifier = identifier
     button.accessibilityHint = label
-    button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+    button.widthAnchor.constraint(equalToConstant: ScreenshotAnnotationToolbar.toolSide).isActive = true
+    button.heightAnchor.constraint(equalToConstant: ScreenshotAnnotationToolbar.toolSide).isActive = true
+    button.layer.cornerRadius = ScreenshotAnnotationToolbar.toolSide / 2
+    button.layer.masksToBounds = true
     return button
 }
 
-private func makeSendButton(identifier: String) -> UIButton {
+private func makeToolButton(lucideId: String, _ label: String, identifier: String) -> UIButton {
+    makeToolButton(UIImage(lucideId: lucideId)?.withTintColor(ThemeTokens.Color.text, renderingMode: .alwaysOriginal),
+                   label, identifier: identifier)
+}
+
+private func makeToolButton(symbol: String, _ label: String, identifier: String) -> UIButton {
+    let configuration = UIImage.SymbolConfiguration(pointSize: 20, weight: .bold)
+    let image = UIImage(systemName: symbol, withConfiguration: configuration)?.withRenderingMode(.alwaysTemplate)
+    return makeToolButton(image, label, identifier: identifier)
+}
+
+/// The text tool is labelled with the word, not an icon: a glyph for "text"
+/// reads as "edit" and sat next to the brush looking like a second brush.
+private func makeTextToolButton(identifier: String) -> UIButton {
     let button = UIButton(type: .system)
-    button.setTitle("发送", for: .normal)
-    button.titleLabel?.font = ThemeTokens.Typography.rowTitle
-    button.setTitleColor(ThemeTokens.Color.onPrimary, for: .normal)
-    button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
-    button.layer.cornerRadius = ThemeTokens.CornerRadius.md
-    button.backgroundColor = ThemeTokens.Color.primary
+    button.setTitle("文字", for: .normal)
+    button.titleLabel?.font = ThemeTokens.Typography.headline.withSize(14)
+    button.setTitleColor(ThemeTokens.Color.text, for: .normal)
+    button.accessibilityLabel = "文字"
     button.accessibilityIdentifier = identifier
+    button.accessibilityHint = "文字"
+    button.widthAnchor.constraint(equalToConstant: ScreenshotAnnotationToolbar.toolSide + 8).isActive = true
+    button.heightAnchor.constraint(equalToConstant: ScreenshotAnnotationToolbar.toolSide).isActive = true
+    button.layer.cornerRadius = ScreenshotAnnotationToolbar.toolSide / 2
+    button.layer.masksToBounds = true
     return button
 }

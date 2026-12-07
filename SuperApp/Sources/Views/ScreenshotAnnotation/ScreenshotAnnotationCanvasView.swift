@@ -249,23 +249,7 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
             case .brush:
                 continue
             case .text(let text, let point):
-                let attributes: [NSAttributedString.Key: Any] = [
-                    .font: ScreenshotAnnotationMarkFont.font(scale: scale),
-                    .foregroundColor: ThemeTokens.Color.error
-                ]
-                let lines = text.components(separatedBy: "\n")
-                let lineFont = ScreenshotAnnotationMarkFont.font(scale: scale)
-                let lineAdvance = lineFont.lineHeight
-                let widest = lines.map { ($0 as NSString).size(withAttributes: [.font: lineFont]).width }.max() ?? 0
-                let size = CGSize(width: widest, height: lineAdvance * CGFloat(lines.count))
-                let box = CGRect(x: toScreen(point).x - 3 * scale, y: toScreen(point).y - 2 * scale,
-                                 width: size.width + 6 * scale, height: size.height + 4 * scale)
-                ThemeTokens.Color.errorSoft.setFill()
-                UIBezierPath(roundedRect: box, cornerRadius: 3 * scale).fill()
-                for (index, line) in lines.enumerated() {
-                    (line as NSString).draw(at: CGPoint(x: toScreen(point).x, y: toScreen(point).y + lineAdvance * CGFloat(index)),
-                                            withAttributes: [.font: lineFont, .foregroundColor: ThemeTokens.Color.error])
-                }
+                ScreenshotAnnotationMarkText.draw(text, at: toScreen(point), scale: scale)
             }
         }
         if let stroke = draftingStroke {
