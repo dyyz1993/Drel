@@ -165,6 +165,18 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- The SDK lab page (drel.app/lab/v1, 2.3.4): 「复制坐标」 wrote the fix to the
+  clipboard without a word (found on an iPhone 13 running build 185 — the
+  card looked identical after the tap, unlike 「复制出参」 which says
+  已复制出参). It now waits for the write and says 已复制坐标. In the same
+  page version the two approval entries gain 「创建示例审批」: until now the
+  lab offered no way to create a real approval, so 查询审批状态 and 提交审批响应
+  could only ever answer 404 for the sample `approval-42`. The button posts a
+  pending native approval through `POST /push` and shows its requestId to paste
+  into 入参. — Scope: `Website` — Verified: `server-test` — the page harness
+  `tools/test-drel-lab-page.mjs` 34/34 (bad sample: 3 red) and
+  `verify-drel-site.py` all checks passed; the approval button is still to be
+  exercised on a device — Evidence: `docs/sdk-lab-checklist.md`
 - `captureScreenshot` returned a picture with nine times the pixels of the
   visible area on a 3× screen (build 183; WebBridgeKit 1.5.9). The handler
   multiplied the view's bounds by the screen scale before handing them to
