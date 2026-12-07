@@ -178,11 +178,21 @@ Each release line carries three pieces of evidence:
   gone; ⑤ 框选 uses the dashed-rectangle symbol and 马赛克 a drawn pixel
   grid (the layout-grid glyph looked like a dashboard). Also fixed here:
   the text editor lifts above the keyboard when tapped in the lower half
-  (FR-20261207-01 — 完成 was under the keyboard). — Scope: `App` —
-  Verified: `simulator` — `DrelTests/ScreenshotAnnotationTests` 23/23 and
+  (FR-20261207-01 — 完成 was under the keyboard). Second round of feedback
+  (build 185): the 找不同 example now captures the whole interface — its
+  button called `captureScreenshot` without `scope: "screen"`, so the half
+  sheet's own page came back as a cropped, zoomed-in picture; zoom 1 shows
+  the whole picture (the canvas filled the canvas — aspect-fill — so any
+  picture not shaped like the screen came up cropped with no way back to
+  100 %); and once zoomed in, every side can be dragged clear of the top bar,
+  the floating unit and the home indicator (the flat 20 pt margin left the
+  bottom-right corner under the unit, and it "bounced back"). — Scope: `App`,
+  `Website` —
+  Verified: `simulator` — `DrelTests/ScreenshotAnnotationTests` 26/26 and
   `DrelUITests/ScreenshotAnnotationEditorTests` 8/8 (two new: the ball
-  folds/unfolds in place, the text tool is labelled 文字); not yet on a
-  device — Evidence: [docs/testing/results/annotation-polish/verification.md](docs/testing/results/annotation-polish/verification.md)
+  folds/unfolds in place, the text tool is labelled 文字; three new for
+  zoom 1 / margins, the aspect-fill bad sample red ×3); the example page
+  passes `verify-drel-site.py`; not yet on a device — Evidence: [docs/testing/results/annotation-polish/verification.md](docs/testing/results/annotation-polish/verification.md)
 - `getCapabilities` did not report `bluetooth` (WebBridgeKit 1.5.11, framework
   #35). The handler is registered and capability-backed, but the action sat in
   neither `HTMLAppControlledAction` nor `mediaActions`, so `actions.bluetooth`

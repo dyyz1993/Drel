@@ -191,7 +191,11 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
     say('正在截图' + (edit ? '，接着进入标注界面…' : '…'));
     // Numbers stay numbers and the boolean stays a boolean: the handler
     // validates the JSON types, not their string forms.
-    bark.callNative('captureScreenshot', { edit: edit, format: 'webp', quality: 1 }).then(function (result) {
+    // `scope: 'screen'` captures the whole interface — the half sheet, the
+    // page behind it and everything — which is what 截图并标注 means to a
+    // user. Without it the default snapshots the calling page only, and the
+    // picture came back as a cropped, zoomed-in piece of this sheet.
+    bark.callNative('captureScreenshot', { edit: edit, scope: 'screen', format: 'webp', quality: 1 }).then(function (result) {
       pending = false;
       captureButton.disabled = false;
       // The user cancelled the editor: the host answers `status: cancelled`
