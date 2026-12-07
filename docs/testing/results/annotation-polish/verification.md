@@ -39,6 +39,27 @@ mosaic glyphs that do not look odd.
   and a two-line text mark.
 - `sim-light-folded.png` — the ball alone.
 
+## Second round (user feedback on build 185)
+
+- **找不同 captured the half sheet, not the screen.** The example page called
+  `captureScreenshot` without `scope: "screen"`; the default snapshots the
+  calling page. The lab card passed `scope`. The page passes it now
+  (`docs/site/lab/examples/spot-the-bug/v1/index.html`; `verify-drel-site.py` all checks
+  passed). The API default stays `page` for 1.5.9 compatibility.
+- **Could not zoom back to 100 %.** `layoutImage()` used `max` (aspect-fill):
+  a picture not shaped like the screen filled the canvas cropped and zoomed in,
+  and zoom 1 was that crop. Now `min` (aspect-fit): the whole picture at zoom 1,
+  centred in the shorter dimension. `testZoomOneShowsTheWholePictureAndCentresIt`
+  (bad sample `max` → 3 red); `testAScreenShapedCaptureFillsTheCanvasAtZoomOneWithNoInset`
+  keeps the normal case unchanged.
+- **The bottom-right corner "bounced back".** The zoomed margin was a flat
+  20 pt, under the floating unit and the home indicator. `drawingMargins` is set
+  from the controller (top bar + 20, home indicator + unit + 20, 32 per side)
+  and applied once zoomed in; `testZoomedInTheBottomRightCornerParksInsideTheMargins`
+  asserts the corner parks 20 / 80 pt inside in a 200×200 canvas at 2×.
+- Unit 26/26 in light and in dark, UI 8/8, design lint 0 errors.
+  Site build + `verify-drel-site.py` passed.
+
 ## Found while doing it
 
 - **The export still had the box.** Text marks are drawn twice: on the

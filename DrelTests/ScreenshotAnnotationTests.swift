@@ -427,6 +427,70 @@ final class ScreenshotAnnotationTests: XCTestCase {
                       "inside the frame the screenshot stays untouched")
     }
 
+    // MARK: - Zoom and margins (user feedback on build 185)
+
+    private func laidOutCanvas(image: UIImage, size: CGSize) -> (ScreenshotAnnotationCanvasView, UIWindow) {
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        let canvas = ScreenshotAnnotationCanvasView(image: image)
+        canvas.frame = window.bounds
+        window.addSubview(canvas)
+        window.makeKeyAndVisible()
+        canvas.layoutIfNeeded()
+        return (canvas, window)
+    }
+
+    /// Zoom 1 shows the whole picture. The canvas used to fill (aspect-fill),
+    /// so a picture not shaped like the screen came up cropped and zoomed in,
+    /// with no way back to 100 %.
+    func testZoomOneShowsTheWholePictureAndCentresIt() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 100), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 200, height: 100), "the whole picture, not a crop")
+        XCTAssertEqual(canvas.scrollView.zoomScale, 1, accuracy: 0.001)
+        let inset = canvas.scrollView.contentInset
+        XCTAssertEqual(inset.top, 50, accuracy: 0.5, "centred vertically")
+        XCTAssertEqual(inset.bottom, 50, accuracy: 0.5)
+        XCTAssertEqual(inset.left, 0, accuracy: 0.5)
+        XCTAssertEqual(inset.right, 0, accuracy: 0.5)
+    }
+
+    func testAScreenShapedCaptureFillsTheCanvasAtZoomOneWithNoInset() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 200, height: 200))
+        XCTAssertEqual(canvas.scrollView.contentInset, .zero, "at zoom 1 the capture is the screen: nothing to park")
+    }
+
+    /// Zoomed in, the bottom-right corner can be dragged in by the margins
+    /// (the top bar and the floating unit cover the edges). A flat 20 pt
+    /// left it under the unit and the corner "bounced back" with no room.
+    func testZoomedInTheBottomRightCornerParksInsideTheMargins() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        canvas.drawingMargins = UIEdgeInsets(top: 60, left: 10, bottom: 80, right: 20)
+        XCTAssertEqual(canvas.scrollView.contentInset, .zero, "not zoomed yet: no margins")
+        canvas.scrollView.setZoomScale(2, animated: false)
+        canvas.layoutIfNeeded()
+        XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 400, height: 400))
+        let inset = canvas.scrollView.contentInset
+        XCTAssertEqual(inset.top, 60, accuracy: 0.5)
+        XCTAssertEqual(inset.left, 10, accuracy: 0.5)
+        XCTAssertEqual(inset.bottom, 80, accuracy: 0.5)
+        XCTAssertEqual(inset.right, 20, accuracy: 0.5)
+        // The furthest the corner can travel: content − canvas + inset.
+        let furthest = CGPoint(x: 400 - 200 + inset.right, y: 400 - 200 + inset.bottom)
+        canvas.scrollView.setContentOffset(furthest, animated: false)
+        XCTAssertEqual(canvas.scrollView.contentOffset.x, furthest.x, accuracy: 0.5)
+        XCTAssertEqual(canvas.scrollView.contentOffset.y, furthest.y, accuracy: 0.5)
+        // Where that leaves the picture's bottom-right corner on screen.
+        let corner = CGPoint(x: 400 - canvas.scrollView.contentOffset.x, y: 400 - canvas.scrollView.contentOffset.y)
+        XCTAssertEqual(200 - corner.x, 20, accuracy: 0.5, "a 20 pt gap on the right")
+        XCTAssertEqual(200 - corner.y, 80, accuracy: 0.5, "an 80 pt gap at the bottom")
+    }
+
     // MARK: - Brush and redo (phone-screen editor)
 
     func testUndoThenRedoRestoresTheMark() {

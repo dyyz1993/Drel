@@ -81,6 +81,14 @@ final class ScreenshotAnnotationViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         backdropGradient.frame = view.bounds
+        // Room to drag any corner clear of the top bar and of the floating
+        // unit (parked above the home indicator), plus a finger's width.
+        canvas.drawingMargins = UIEdgeInsets(
+            top: topBar.frame.maxY + 20,
+            left: 32,
+            bottom: view.safeAreaInsets.bottom + 12 + ScreenshotAnnotationToolbar.ballSide + 12 + 20,
+            right: 32
+        )
         guard textEditorBox == nil else { return }
         layoutFloatingToolbar()
     }

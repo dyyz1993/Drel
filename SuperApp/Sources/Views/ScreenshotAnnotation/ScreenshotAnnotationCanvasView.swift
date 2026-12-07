@@ -115,34 +115,50 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         layoutImage()
     }
 
-    /// Sizes the content so the image fills the whole canvas at zoom 1 —
-    /// "缩回最小就是整个屏幕" — and can be magnified up to 8× from there.
+    /// Sizes the content so the whole image is visible at zoom 1 — "缩到
+    /// 100% 看到整张图" — and can be magnified up to 8× from there. It used
+    /// to fill the canvas (aspect-fill), which cropped any picture that was
+    /// not shaped like the screen and left it zoomed in with no way back.
     private func layoutImage() {
-        guard let image, bounds.width > 0, bounds.height > 0 else { return }
-        let ratio = max(bounds.width / image.size.width, bounds.height / image.size.height)
+        guard let image, bounds.width > 0, bounds.height > 0, image.size.width > 0, image.size.height > 0 else { return }
+        let ratio = min(bounds.width / image.size.width, bounds.height / image.size.height)
         fittedScale = ratio
         let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
         imageView.frame = CGRect(origin: .zero, size: size)
         scrollView.contentSize = size
-        updateInsets()
+        refreshInsets()
         marksOverlay.setNeedsDisplay()
         scrollView.minimumZoomScale = 1
         scrollView.maximumZoomScale = 8
     }
 
-    /// At the minimum zoom the image already covers the whole canvas, so no
-    /// inset. Zoomed in, a 20 pt margin on every side lets the user park the
-    /// region of interest 20 pt away from the screen edges — room for the
-    /// floating toolbar and for the finger drawing the mark.
-    private func updateInsets() {
-        let margin: CGFloat = scrollView.zoomScale > scrollView.minimumZoomScale + 0.001 ? 20 : 0
-        scrollView.contentInset = UIEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
+    /// Room around the picture once it is zoomed in, so any corner can be
+    /// dragged clear of what covers it: the top bar, the floating tool unit
+    /// and the home indicator. Set by the controller from its layout.
+    var drawingMargins: UIEdgeInsets = .zero {
+        didSet { refreshInsets() }
+    }
+
+    /// Insets, per dimension: the picture centred when it is narrower or
+    /// shorter than the canvas; the drawing margins once it overflows
+    /// (i.e. once it is zoomed in). At exactly zoom 1 a screen-shaped
+    /// capture fills the canvas and gets no inset.
+    func refreshInsets() {
+        let zoomed = scrollView.zoomScale > scrollView.minimumZoomScale + 0.001
+        let horizontal = bounds.width - scrollView.contentSize.width
+        let vertical = bounds.height - scrollView.contentSize.height
+        scrollView.contentInset = UIEdgeInsets(
+            top: vertical > 0.5 ? vertical / 2 : (zoomed ? drawingMargins.top : 0),
+            left: horizontal > 0.5 ? horizontal / 2 : (zoomed ? drawingMargins.left : 0),
+            bottom: vertical > 0.5 ? vertical / 2 : (zoomed ? drawingMargins.bottom : 0),
+            right: horizontal > 0.5 ? horizontal / 2 : (zoomed ? drawingMargins.right : 0)
+        )
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        updateInsets()
+        refreshInsets()
         marksOverlay.setNeedsDisplay()
     }
 
