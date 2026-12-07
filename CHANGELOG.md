@@ -165,6 +165,15 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- `getCapabilities` did not report `bluetooth` (WebBridgeKit 1.5.11, framework
+  #35). The handler is registered and capability-backed, but the action sat in
+  neither `HTMLAppControlledAction` nor `mediaActions`, so `actions.bluetooth`
+  was missing — found on an iPhone 13 running build 185: the Bluetooth card
+  scanned 25 devices while 能力查询 listed 15 actions without it. A page that
+  gates its UI on the snapshot would hide the feature. Drel moves the pin from
+  `d4c9110` to `26096d4`. — Scope: `Bridge` — Verified: `simulator` —
+  `CoreTests/WebJavaScriptBridgeHostOwnedPageTests` 14/14, bad sample 4 red;
+  not yet on a device — Evidence: [docs/testing/results/sdk-lab-capabilities-bluetooth/verification.md](docs/testing/results/sdk-lab-capabilities-bluetooth/verification.md)
 - The SDK lab page (drel.app/lab/v1, 2.3.4): 「复制坐标」 wrote the fix to the
   clipboard without a word (found on an iPhone 13 running build 185 — the
   card looked identical after the tap, unlike 「复制出参」 which says
