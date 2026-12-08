@@ -54,6 +54,12 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
 .result { margin-top: 12px; }
 .result img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 10px; background: #eceef4; }
 .facts { margin-top: 6px; color: #61667e; font-size: 12px; }
+/* The notes the user typed beside the numbers: the same red circle as on the picture, so a reader can match them. */
+.notes { margin: 10px 0 0; padding: 0; list-style: none; }
+.notes li { display: flex; gap: 8px; padding: 4px 0; font-size: 14px; line-height: 1.5; }
+.notes .n { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; background: #ff453a; color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; justify-content: center; }
+.merged { margin-top: 12px; }
+.merged h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #61667e; }
 .answer summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .answer ol { margin: 4px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
 .actionbar { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 8px; margin: 12px -20px 0; padding: 10px 20px; border-top: 1px solid #e7e9f4; background: rgba(247,248,252,.96); }
@@ -79,11 +85,12 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
 <body>
 <main class="wrap" id="example" data-example="spot-the-bug">
   <h1>找不同</h1>
-  <p class="lede">这张订单页有 3 处错误：截图、圈出来，标注好的图片会交回这里。</p>
+  <p class="lede">这张订单页有 3 处错误：截图、贴编号、给每个编号写一句说明，图片和说明一起交回这里。</p>
   <p class="meta">示例应用 · 下滑可关闭，标题栏上推可全屏</p>
   <section class="warn" role="note" aria-label="使用前须知" data-preconditions="captureScreenshot">
     <div class="warn-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>使用前须知</div>
     <div class="warn-row" data-source="captureScreenshot:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>需要 Drel 1.5.9 及以上</strong> 1.5.9 起提供；更早的版本返回「未开放」。</span></div>
+    <div class="warn-row" data-source="captureScreenshot:1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span><strong>需要 Drel 1.5.9 (186) 及以上</strong> 编号说明（notes 参数、merged / original 字段）从这里起提供；更早的 1.5.9 只交回 url，忽略 notes。</span></div>
   </section>
   <section class="card order" aria-label="一张有待找出错误的订单确认页">
     <div class="order-head">
@@ -111,10 +118,15 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
 
   <section class="card">
     <h2>截图标注 · captureScreenshot</h2>
-    <p class="hint" id="capture-note">截的是当前看得见的这一屏，不含 Drel 的标题栏。在标注界面圈出错误后点完成，图片会回到下面；点取消则什么都不交回。</p>
+    <p class="hint" id="capture-note">截的是整个屏幕。在标注界面点一下截图贴编号，顶上会弹出这个编号的说明框，写一句、也可以不写；画笔、框选、马赛克照样可用。点发送后，带编号的图片和说明一起回到下面；点取消则什么都不交回。</p>
     <div class="result" id="result" hidden>
       <img id="shot" alt="标注后交回页面的截图">
       <div class="facts" id="shot-facts"></div>
+      <ol class="notes" id="shot-notes" aria-label="编号说明" hidden></ol>
+      <div class="merged" id="merged" hidden>
+        <h3>合成图：说明排在截图下方，一张图就能发出去</h3>
+        <img id="merged-shot" alt="说明排在截图下方的合成图">
+      </div>
     </div>
   </section>
 
@@ -137,6 +149,9 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
   var resultBox = document.getElementById('result');
   var shot = document.getElementById('shot');
   var facts = document.getElementById('shot-facts');
+  var shotNotes = document.getElementById('shot-notes');
+  var mergedBox = document.getElementById('merged');
+  var mergedShot = document.getElementById('merged-shot');
   var edit = true;
   var pending = false;
 
@@ -195,7 +210,10 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
     // page behind it and everything — which is what 截图并标注 means to a
     // user. Without it the default snapshots the calling page only, and the
     // picture came back as a cropped, zoomed-in piece of this sheet.
-    bark.callNative('captureScreenshot', { edit: edit, scope: 'screen', format: 'webp', quality: 1 }).then(function (result) {
+    // `notes: 'both'` asks for the typed notes as text and as a composed
+    // picture (1.5.9 build 186+); an older host ignores the key and answers
+    // with the picture alone, so no capability round trip is needed.
+    bark.callNative('captureScreenshot', { edit: edit, scope: 'screen', format: 'webp', quality: 1, notes: 'both' }).then(function (result) {
       pending = false;
       captureButton.disabled = false;
       // The user cancelled the editor: the host answers `status: cancelled`
@@ -208,13 +226,36 @@ button:focus-visible { outline: 2px solid #4f6af6; outline-offset: 2px; }
       if (!data || !data.url) { say('宿主没有返回图片。', true); return; }
       shot.setAttribute('src', data.url);
       resultBox.removeAttribute('hidden');
+      // `notes` (1.5.9 build 186+): only the numbers the user wrote something
+      // for, `{index, text, x, y}`. Older hosts have no field: nothing to list.
+      var notes = Array.isArray(data.notes) ? data.notes : [];
+      shotNotes.textContent = '';
+      notes.forEach(function (note) {
+        var item = document.createElement('li');
+        var number = document.createElement('span');
+        number.className = 'n';
+        number.textContent = String(note.index);
+        item.appendChild(number);
+        item.appendChild(document.createTextNode(String(note.text || '')));
+        shotNotes.appendChild(item);
+      });
+      shotNotes.hidden = notes.length === 0;
+      // `merged`: the composed picture (notes under the screenshot) when the
+      // host made one; `null` when nobody wrote a note or the host is older.
+      if (data.merged && data.merged.url) {
+        mergedShot.setAttribute('src', data.merged.url);
+        mergedBox.removeAttribute('hidden');
+      } else {
+        mergedShot.removeAttribute('src');
+        mergedBox.setAttribute('hidden', '');
+      }
       facts.textContent = [
         data.width + ' × ' + data.height,
         formatBytes(data.size),
         String(data.format || '').toUpperCase() + (data.lossless ? ' · 无损' : ''),
         '临时文件，稍后过期'
       ].join(' · ');
-      say('截图已交回页面' + (edit ? '（含你的标注）' : '') + '。');
+      say('截图已交回页面' + (edit ? '（含你的标注' + (notes.length ? '和 ' + notes.length + ' 条说明' : '') + '）' : '') + '。');
     }, function (error) {
       pending = false;
       captureButton.disabled = false;

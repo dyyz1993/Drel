@@ -230,14 +230,25 @@
 
   shapes.capture = function (p) {
     var image = el('img', { 'class': 'preview', alt: '截图结果', style: 'height:120px;display:none' });
-    var facts = el('div', { 'class': 'hint', text: '截取当前手机屏幕后进入标注：双指缩放、单指标注，工具条可拖动；支持马赛克、画笔、框选和文字。' });
+    var facts = el('div', { 'class': 'hint', text: '截取当前手机屏幕后进入标注：点一下截图贴编号，编号旁可以写一句说明；双指缩放、单指涂画；工具条能拖到左边或收起。' });
+    // The typed notes come back as text next to the picture (1.5.9 build 186+):
+    // `[{ index, text, x, y }]`, only the numbers the user wrote something for.
+    var notes = el('ol', { 'class': 'hint', 'aria-label': '编号说明', style: 'display:none;margin:8px 0 0;padding-left:22px;text-align:left' });
     root.appendChild(el('button', { id: 'call', type: 'button', 'class': 'primary', text: '截图并标注', onclick: async function () {
       var result = await run(p.action, p.params);
       if (!result || result.cancelled || !result.url) return;
       image.src = result.url; image.style.display = 'block';
-      facts.textContent = [result.width + '×' + result.height, result.mime, Math.round(result.size / 1024) + ' KB', result.lossless ? '无损' : '有损'].join(' · ');
+      var list = Array.isArray(result.notes) ? result.notes : [];
+      notes.textContent = '';
+      list.forEach(function (note) { notes.appendChild(el('li', { text: note.index + '. ' + note.text })); });
+      notes.style.display = list.length ? 'block' : 'none';
+      facts.textContent = [
+        result.width + '×' + result.height, result.mime, Math.round(result.size / 1024) + ' KB', result.lossless ? '无损' : '有损',
+        list.length + ' 条说明', result.merged ? '有合成图' : '无合成图', result.original ? '有原图' : '无原图'
+      ].join(' · ');
     } }));
     root.appendChild(image);
+    root.appendChild(notes);
     root.appendChild(facts);
     root.appendChild(el('div', { 'class': 'status' }));
   };
