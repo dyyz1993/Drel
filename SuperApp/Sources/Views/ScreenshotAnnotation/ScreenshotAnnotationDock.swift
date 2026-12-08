@@ -192,6 +192,8 @@ final class ScreenshotAnnotationDock: UIView {
         super.layoutSubviews()
         glass.frame = bounds
         glass.isParked = placement == .left && !isFolded
+        // Folded, the bar is a round handle; parked or at the bottom, a capsule.
+        glass.cornerRadius = isFolded ? Metrics.foldedSide / 2 : Metrics.radius
         let tools: [ScreenshotAnnotationDockToolButton] = [markerButton, brushButton, rectButton, mosaicButton, textButton]
         let expanded = !isFolded
         tools.forEach { $0.isHidden = !expanded }
@@ -375,6 +377,7 @@ final class ScreenshotAnnotationDock: UIView {
         dismissShield = shield
 
         let menu = ScreenshotAnnotationGlassView(cornerRadius: Metrics.radius)
+        menu.accessibilityIdentifier = "annotation.dockMenu"
         let stack = UIStackView()
         stack.axis = .horizontal
         stack.spacing = 6
@@ -406,11 +409,11 @@ final class ScreenshotAnnotationDock: UIView {
         let origin: CGPoint
         if placement == .left {
             // Beside the column, level with the button it belongs to.
-            let buttonCentre = convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: container)
+            let buttonCentre = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: container)
             origin = CGPoint(x: frame.maxX + 8, y: min(max(buttonCentre.y - height / 2, container.safeAreaInsets.top + 8),
                                                        container.bounds.height - height - 8))
         } else {
-            let buttonCentre = convert(CGPoint(x: button.bounds.midX, y: 0), to: container)
+            let buttonCentre = button.convert(CGPoint(x: button.bounds.midX, y: 0), to: container)
             let x = min(max(buttonCentre.x - width / 2, 10), container.bounds.width - width - 10)
             origin = CGPoint(x: x, y: frame.minY - height - 10)
         }

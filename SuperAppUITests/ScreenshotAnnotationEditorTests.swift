@@ -101,6 +101,20 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     // MARK: - Numbers and notes
 
+    /// Holding the mosaic button opens its glyph menu right above it.
+    func testHoldingTheMosaicButtonOpensItsGlyphMenuAboveIt() {
+        waitForEditor()
+        let mosaic = tool("mosaic")
+        XCTAssertTrue(mosaic.waitForExistence(timeout: 5))
+        mosaic.press(forDuration: 0.8)
+        let menu = app.otherElements["annotation.dockMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3), "the glyph menu opens")
+        XCTAssertEqual(menu.frame.midX, mosaic.frame.midX, accuracy: 4, "centred on the button it belongs to")
+        XCTAssertLessThan(menu.frame.maxY, mosaic.frame.minY, "above the bar")
+        canvasPoint(0.5, 0.3).tap()
+        waitUntil("tapping elsewhere closes it") { !menu.exists }
+    }
+
     func testTappingThePicturePlacesANumberAndOpensTheFocusedNoteField() {
         waitForEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))

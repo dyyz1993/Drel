@@ -5,9 +5,11 @@ import WebBridgeKit
 /// field, the dock and its menus, the toasts.
 ///
 /// iOS 26 gets the system's own glass (`UIGlassEffect`, interactive so a
-/// control lights up under the finger). Earlier systems get a thin material
-/// under the tint, sheen, hairline and shadow the approved prototype spells
-/// out, so the two look alike where they overlap.
+/// control lights up under the finger); earlier systems get a thin material.
+/// Either way the dark tint of the approved prototype goes on top: the
+/// system glass alone came out near-white on a light screenshot and the
+/// white labels sank into it. The tint is a little lighter over the system
+/// glass, which already darkens the backdrop some.
 ///
 /// This is a plain `UIView` that *contains* the effect view: a
 /// `UIVisualEffectView` only takes content in its `contentView`, and the
@@ -19,7 +21,15 @@ final class ScreenshotAnnotationGlassView: UIView {
         didSet { refreshTint() }
     }
 
-    let cornerRadius: CGFloat
+    var cornerRadius: CGFloat {
+        didSet {
+            guard cornerRadius != oldValue else { return }
+            layer.cornerRadius = cornerRadius
+            effectView.layer.cornerRadius = cornerRadius
+            sheenLayer.cornerRadius = cornerRadius
+            setNeedsLayout()
+        }
+    }
     private let effectView = UIVisualEffectView()
     private let tintLayer = CALayer()
     private let sheenLayer = CAGradientLayer()
@@ -80,14 +90,13 @@ final class ScreenshotAnnotationGlassView: UIView {
     }
 
     private func refreshTint() {
-        let tint = isParked ? ThemeTokens.Color.annotationGlass.withAlphaComponent(0.72)
-                            : ThemeTokens.Color.annotationGlass
-        if #available(iOS 26.0, *), let glass = effectView.effect as? UIGlassEffect {
-            glass.tintColor = tint
-            if tintLayer.superlayer != nil { tintLayer.removeFromSuperlayer() }
+        let alpha: CGFloat
+        if #available(iOS 26.0, *) {
+            alpha = isParked ? 0.65 : 0.30
         } else {
-            tintLayer.backgroundColor = tint.cgColor
-            if tintLayer.superlayer == nil { effectView.contentView.layer.addSublayer(tintLayer) }
+            alpha = isParked ? 0.72 : 0.42
         }
+        tintLayer.backgroundColor = ThemeTokens.Color.annotationGlass.withAlphaComponent(alpha).cgColor
+        if tintLayer.superlayer == nil { effectView.contentView.layer.addSublayer(tintLayer) }
     }
 }
