@@ -40,7 +40,7 @@ enum ScreenshotAnnotationMarkText {
         ]
         let fill: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: ThemeTokens.Color.error
+            .foregroundColor: ThemeTokens.Color.annotationMark
         ]
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
             let origin = CGPoint(x: point.x, y: point.y + lineAdvance * CGFloat(index))

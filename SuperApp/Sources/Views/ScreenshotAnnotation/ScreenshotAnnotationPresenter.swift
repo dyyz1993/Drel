@@ -33,11 +33,34 @@ enum DrelCaptureEditorPresenter {
         // Only the editor here. The action itself is allowlisted in
         // AppDelegate, *after* the managed-actions branch assigns the list —
         // an insert here ran before that assignment and was overwritten.
-        WebCaptureHandler.annotationEditor = { image, finish in
+        WebCaptureHandler.annotatedEditor = { image, finish in
             guard let presenter = topViewController() else { finish(nil); return }
             let editor = ScreenshotAnnotationViewController(image: image, onFinish: finish)
             editor.modalPresentationStyle = .fullScreen
             presenter.present(editor, animated: true)
         }
+        WebCaptureHandler.notesComposer = notesComposer
+    }
+
+
+    /// The look of the "notes under the picture" variant: system fonts on
+    /// light paper in both appearances. A picture that gets sent must not turn
+    /// dark because the sender's phone was, so the dynamic tokens are resolved
+    /// once, for light.
+    private static var notesComposer: WebCaptureNotesComposer {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        func fixed(_ color: UIColor) -> UIColor { color.resolvedColor(with: light) }
+        return WebCaptureNotesComposer(style: .init(
+            titleFont: .systemFont(ofSize: 13, weight: .semibold),
+            bodyFont: .systemFont(ofSize: 15),
+            numberFont: .systemFont(ofSize: 15, weight: .bold),
+            paper: fixed(ThemeTokens.Color.cardBackground),
+            ink: fixed(ThemeTokens.Color.text),
+            secondary: fixed(ThemeTokens.Color.textSecondary),
+            numberFill: ThemeTokens.Color.annotationMark,
+            numberInk: ThemeTokens.Color.textOnColor,
+            rule: fixed(ThemeTokens.Color.border),
+            title: L10n.tr("annotation.notes.title")
+        ))
     }
 }
