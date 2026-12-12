@@ -66,7 +66,7 @@
 | 18 | `route` | 应用路由与离线 | `arrow-right` | FW `HTMLAppRuntimeModelsTests`（3 条 route 用例）、Worker `html-app-route.test.js`（2）；Drel `DrelAppOpenFallbackTests`、`HTMLAppLaunchSlotTests` | 有（在 Drel 里打开） | 无 |
 | 19 | `app-link` | 应用路由与离线 | `external-link` | FW `DrelExternalAppLinkTests`；Drel `DrelTrustedAppLinkOpenerTests`（7）、`DrelUniversalLinkTests` | 有（在 Drel 里打开） | 无 |
 | 20 | `offline` | 应用路由与离线 | `archive` | FW `HTMLAppOfflinePackageInstallerTests`（19）、`HTMLAppOfflineStaleFallbackTests`（18）、`WebPageOfflineCacheManagerTests`（12）；Drel `HTMLAppOfflineEndToEndTests` | 有（离线打开所选应用） | 无 |
-| 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureTests`（18）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏） | 有（截图并标注） | 有：找不同 |
+| 21 | `captureScreenshot` | 图片与网页 | `scan-line` | FW `WebCaptureParameterTests`（16）、`WebCaptureDeliveryTests`（23，含 notes 三 blob 与四种模式）、`WebCaptureNotesComposerTests`（7）、`WebPhotoPickerPrivacyGuardTests`（1，相邻护栏） | 有（截图并标注，列出 notes / 合成图 / 原图有无） | 有：找不同（列出编号说明与合成图） |
 | 22 | `pickImage` | 图片与网页 | `image` | FW `WebMediaPickTests`（17） | 有（选择图片） | 有：图片压缩对比 |
 | 23 | `pickVideo` | 图片与网页 | `camera` | FW `WebVideoPickTests`（5 条**本地是红的**，见下） | 有（选择视频） | 无 |
 

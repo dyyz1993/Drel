@@ -14,6 +14,14 @@ enum ScreenshotAnnotationMosaic {
         return max(6, (longest / 40).rounded())
     }
 
+    /// Block side for the brush-painted mosaic: 12 pt, the cell size the
+    /// approved prototype shows, never wider than a 24th of the picture.
+    static func brushBlockSide(forImageSize imageSize: CGSize) -> CGFloat {
+        let longest = max(imageSize.width, imageSize.height)
+        guard longest > 0 else { return 8 }
+        return max(6, min(12, (longest / 24).rounded()))
+    }
+
     /// The image-point rect the mosaic tile must be drawn into: the mark's
     /// rect grown to the pixel boundary it covers, so tile and pixels line up
     /// exactly and no half-pixel seam shows.
@@ -32,6 +40,50 @@ enum ScreenshotAnnotationMosaic {
     /// Pixelates `imageRect` (image points) of `image` and returns the result
     /// in image coordinates. `nil` when the rect is empty or outside the image.
     static func render(image: UIImage, imageRect: CGRect) -> CGImage? {
+        render(image: image, imageRect: imageRect, blockSide: blockSide(forImageSize: image.size))
+    }
+
+    /// The whole picture pixelated once, for brush-painted mosaic: the
+    /// preview and the export both clip this one bitmap to the painted
+    /// circles, so what the user sees is exactly what gets flattened.
+    static func pixelated(image: UIImage) -> CGImage? {
+        render(image: image, imageRect: CGRect(origin: .zero, size: image.size),
+               blockSide: brushBlockSide(forImageSize: image.size))
+    }
+
+    /// The circles a brush track paints, in the given coordinate space:
+    /// `scale` maps image points to that space and `offset` is the image
+    /// origin there.
+    static func brushPath(_ points: [CGPoint], radius: CGFloat, scale: CGFloat, offset: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        for point in points {
+            let centre = CGPoint(x: point.x * scale + offset.x, y: point.y * scale + offset.y)
+            path.addEllipse(in: CGRect(x: centre.x - radius * scale, y: centre.y - radius * scale,
+                                       width: radius * 2 * scale, height: radius * 2 * scale))
+        }
+        return path
+    }
+
+    /// A finger track with a point every `spacing` image points, so the
+    /// circles overlap into one continuous painted band however fast the
+    /// finger moved.
+    static func densify(_ points: [CGPoint], spacing: CGFloat = ScreenshotAnnotation.mosaicBrushSpacing) -> [CGPoint] {
+        guard let first = points.first else { return [] }
+        var dense = [first]
+        for point in points.dropFirst() {
+            guard let last = dense.last else { break }
+            let distance = hypot(point.x - last.x, point.y - last.y)
+            let steps = max(1, Int((distance / spacing).rounded(.up)))
+            for step in 1...steps {
+                let fraction = CGFloat(step) / CGFloat(steps)
+                dense.append(CGPoint(x: last.x + (point.x - last.x) * fraction,
+                                     y: last.y + (point.y - last.y) * fraction))
+            }
+        }
+        return dense
+    }
+
+    private static func render(image: UIImage, imageRect: CGRect, blockSide blockSideInPoints: CGFloat) -> CGImage? {
         guard let cgImage = image.cgImage else { return nil }
         let rect = imageRect.standardized.intersection(CGRect(origin: .zero, size: image.size))
         guard rect.width >= 1, rect.height >= 1 else { return nil }
@@ -44,7 +96,7 @@ enum ScreenshotAnnotationMosaic {
                                y: (rect.minY * pixelRatio).rounded(.down),
                                width: max(1, (rect.maxX * pixelRatio).rounded(.up) - (rect.minX * pixelRatio).rounded(.down)),
                                height: max(1, (rect.maxY * pixelRatio).rounded(.up) - (rect.minY * pixelRatio).rounded(.down)))
-        let block = max(1, blockSide(forImageSize: image.size) * pixelRatio)
+        let block = max(1, blockSideInPoints * pixelRatio)
         // Crop with one block of margin on every side so the downscale at the
         // mark's edges averages real neighbouring pixels rather than a clamped
         // edge pixel; the margin is cropped away again at the end.

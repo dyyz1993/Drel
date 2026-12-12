@@ -789,3 +789,37 @@
 "review.coach.next.hint" = "Mark read and go to the next";
 "review.coach.skip.hint" = "Skip, keep unread";
 "review.coach.delete.hint" = "Delete this message";
+
+// Screenshot annotation editor (build 186)
+"annotation.cancel" = "Cancel";
+"annotation.undo" = "Undo";
+"annotation.redo" = "Redo";
+"annotation.send" = "Done";
+"annotation.grip" = "Handle";
+"annotation.grip.hint" = "Drag to move the toolbar; tap to fold or unfold it";
+"annotation.tool.marker" = "Number";
+"annotation.tool.brush" = "Brush";
+"annotation.tool.rect" = "Frame";
+"annotation.tool.mosaic" = "Mosaic";
+"annotation.tool.text" = "Text";
+"annotation.hint.marker" = "Tap the screenshot to add a number";
+"annotation.hint.brush" = "Draw with one finger";
+"annotation.hint.frame" = "Drag out a frame";
+"annotation.hint.mosaic" = "Painted areas are pixelated";
+"annotation.hint.text" = "Tap to type on the picture";
+"annotation.hint.mosaicIcon.eraser" = "Mosaic icon: eraser";
+"annotation.hint.mosaicIcon.brush" = "Mosaic icon: brush";
+"annotation.hint.mosaicIcon.sprayCan" = "Mosaic icon: spray can";
+"annotation.hint.dockFolded" = "Toolbar folded — tap the handle to reopen";
+"annotation.hint.dockExpanded" = "Toolbar shown";
+"annotation.hint.dockLeft" = "Toolbar moved to the left";
+"annotation.hint.blackBand" = "Numbers go on the picture — drag it back first";
+"annotation.hint.markerLimit" = "Up to %d numbers";
+"annotation.note.placeholder" = "Add a note (optional)";
+"annotation.note.done" = "Done";
+"annotation.note.badge" = "Number %d";
+"annotation.tool.marker.hint" = "Hold to pick a number you already placed";
+"annotation.hint.noMarkers" = "Tap the picture to place a number first";
+"annotation.text.commit" = "Done";
+"annotation.text.cancel" = "Cancel";
+"annotation.notes.title" = "Screenshot notes";

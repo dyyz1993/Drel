@@ -789,3 +789,37 @@
 "review.coach.next.hint" = "已读并进入下一条";
 "review.coach.skip.hint" = "跳过，保留未读";
 "review.coach.delete.hint" = "删除这条消息";
+
+// Screenshot annotation editor (build 186)
+"annotation.cancel" = "取消";
+"annotation.undo" = "撤销";
+"annotation.redo" = "重做";
+"annotation.send" = "完成";
+"annotation.grip" = "把手";
+"annotation.grip.hint" = "拖动可以移动工具条，点一下收起或展开";
+"annotation.tool.marker" = "编号";
+"annotation.tool.brush" = "画笔";
+"annotation.tool.rect" = "框选";
+"annotation.tool.mosaic" = "马赛克";
+"annotation.tool.text" = "文字";
+"annotation.hint.marker" = "点截图贴编号";
+"annotation.hint.brush" = "手指画一笔";
+"annotation.hint.frame" = "拖一个框";
+"annotation.hint.mosaic" = "涂过的地方会被打码";
+"annotation.hint.text" = "点一下，在图上打字";
+"annotation.hint.mosaicIcon.eraser" = "马赛克图标：橡皮擦";
+"annotation.hint.mosaicIcon.brush" = "马赛克图标：画刷";
+"annotation.hint.mosaicIcon.sprayCan" = "马赛克图标：喷罐";
+"annotation.hint.dockFolded" = "工具条已收起，点把手展开";
+"annotation.hint.dockExpanded" = "工具条已展开";
+"annotation.hint.dockLeft" = "工具条移到左边";
+"annotation.hint.blackBand" = "黑边上不能标，把图拖回来再点";
+"annotation.hint.markerLimit" = "最多 %d 个编号";
+"annotation.note.placeholder" = "写一句说明（可不写）";
+"annotation.note.done" = "完成";
+"annotation.note.badge" = "编号 %d";
+"annotation.tool.marker.hint" = "按住可以选已经放下的编号";
+"annotation.hint.noMarkers" = "先在图上点一下，放下编号";
+"annotation.text.commit" = "完成";
+"annotation.text.cancel" = "取消";
+"annotation.notes.title" = "截图说明";
