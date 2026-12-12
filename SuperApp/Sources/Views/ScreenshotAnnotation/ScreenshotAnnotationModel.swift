@@ -30,7 +30,7 @@ enum ScreenshotAnnotation: Equatable {
 
     /// Diameter of a numbered marker, in screen points on the canvas and in
     /// image points in the export.
-    static let markerDiameter: CGFloat = 30
+    static let markerDiameter: CGFloat = 24
     /// Radius of the mosaic brush, in image points, and how far apart its
     /// circles are placed along the track.
     static let mosaicBrushRadius: CGFloat = 26
@@ -294,17 +294,16 @@ enum ScreenshotAnnotationRenderer {
         let width = cgImage.width
         let height = cgImage.height
         guard width > 0, height > 0 else { return image }
-        // Marks live in image *points*; the bitmap has `image.scale` times as
-        // many pixels per point.
+        // Keep the source image's point size and backing scale so downstream
+        // composers (such as `WebCaptureNotesComposer`) draw at the same scale
+        // as the screenshot rather than 1× against raw Retina pixel dimensions.
         let pixelRatio = CGFloat(width) / max(image.size.width, 1)
         // Every brush-mosaic mark reads the same pixelated copy of the source.
         var pixelated: CGImage?
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = pixelRatio
         format.opaque = true
-        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { context in
-            context.cgContext.saveGState()
-            context.cgContext.scaleBy(x: pixelRatio, y: pixelRatio)
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { context in
             image.draw(in: CGRect(origin: .zero, size: image.size))
             for mark in document.marks where mark.markerIndex == nil {
                 if case .mosaicBrush = mark, pixelated == nil {
@@ -314,7 +313,6 @@ enum ScreenshotAnnotationRenderer {
             }
             // Markers sit on top of everything, whatever order they came in.
             for mark in document.markers { draw(mark, in: context.cgContext, source: image, pixelated: nil) }
-            context.cgContext.restoreGState()
         }
     }
 

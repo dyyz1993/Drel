@@ -31,7 +31,7 @@ final class ScreenshotAnnotationNoteField: UIView, UITextFieldDelegate {
         isAccessibilityElement = false
         addSubview(glass)
 
-        field.font = UIFont.systemFont(ofSize: 15)
+        field.font = ThemeTokens.Typography.body
         field.textColor = ThemeTokens.Color.textOnColor
         field.tintColor = ThemeTokens.Color.annotationAccent
         field.backgroundColor = .clear

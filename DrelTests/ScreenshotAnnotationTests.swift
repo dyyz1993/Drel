@@ -455,12 +455,29 @@ final class ScreenshotAnnotationTests: XCTestCase {
         XCTAssertEqual(inset.right, 0, accuracy: 0.5)
     }
 
-    func testAScreenShapedCaptureFillsTheCanvasAtZoomOneWithNoInset() {
+    /// Zoom 1 shows the whole picture edge to edge, and it stays there. The
+    /// band is for a corner of a zoomed picture, not for 100 %: zoomed all
+    /// the way out, the picture is the screen and has nowhere to go.
+    func testAScreenShapedCaptureFillsTheCanvasAtZoomOneAndStaysPut() {
         let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
                                              size: CGSize(width: 200, height: 200))
         defer { window.isHidden = true }
+        canvas.drawingMargins = UIEdgeInsets(top: 40, left: 14, bottom: 30, right: 14)
         XCTAssertEqual(canvas.scrollView.contentSize, CGSize(width: 200, height: 200))
-        XCTAssertEqual(canvas.scrollView.contentInset, .zero, "at zoom 1 the capture is the screen: nothing to park")
+        XCTAssertEqual(canvas.scrollView.contentInset, .zero, "at zoom 1 the capture is the screen: no band to drag in")
+        XCTAssertEqual(canvas.scrollView.adjustedContentInset, .zero, "no safe-area inset added at 100 % either")
+        XCTAssertEqual(canvas.scrollView.contentOffset, .zero)
+        // Scroll range on both axes is empty (min == max == 0), so a user drag
+        // has nowhere to park the picture aside at 100 %.
+        let inset = canvas.scrollView.adjustedContentInset
+        XCTAssertEqual(-inset.left, canvas.scrollView.contentSize.width - canvas.bounds.width + inset.right, accuracy: 0.5)
+        XCTAssertEqual(-inset.top, canvas.scrollView.contentSize.height - canvas.bounds.height + inset.bottom, accuracy: 0.5)
+        XCTAssertTrue(canvas.isOnPicture(CGPoint(x: 2, y: 2)), "the corner is still in the corner")
+        XCTAssertTrue(canvas.isOnPicture(CGPoint(x: 198, y: 198)), "and so is the other one")
+        // A tap on the status bar must not move it either, and UIKit must not
+        // add safe-area insets on top of `drawingMargins` (or at 100 %).
+        XCTAssertFalse(canvas.scrollView.scrollsToTop)
+        XCTAssertEqual(canvas.scrollView.contentInsetAdjustmentBehavior, .never)
     }
 
     /// Zoomed in, the bottom-right corner can be dragged in by the margins
@@ -489,6 +506,102 @@ final class ScreenshotAnnotationTests: XCTestCase {
         let corner = CGPoint(x: 400 - canvas.scrollView.contentOffset.x, y: 400 - canvas.scrollView.contentOffset.y)
         XCTAssertEqual(200 - corner.x, 20, accuracy: 0.5, "a 20 pt gap on the right")
         XCTAssertEqual(200 - corner.y, 80, accuracy: 0.5, "an 80 pt gap at the bottom")
+    }
+
+    /// With a drawing tool in hand the picture is moved with two fingers,
+    /// with the number or text tool with one — and both reach the same
+    /// place: zoomed in, every tool lets the picture be dragged until its
+    /// top-left corner sits in the band, clear of the top bar.
+    func testZoomedInTheTopLeftCornerCanBeDraggedInWithEveryTool() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        let margins = UIEdgeInsets(top: 60, left: 14, bottom: 80, right: 14)
+        canvas.drawingMargins = margins
+        for tool in [ScreenshotAnnotationCanvasView.Tool.marker, .text, .brush, .rect, .mosaic] {
+            canvas.tool = tool
+            XCTAssertEqual(canvas.scrollView.panGestureRecognizer.minimumNumberOfTouches,
+                           tool.drags ? 2 : 1, "\(tool): fingers that move the picture")
+            canvas.scrollView.setZoomScale(2, animated: false)
+            XCTAssertEqual(canvas.scrollView.contentInset, margins, "\(tool): the band is in range once zoomed")
+            canvas.scrollView.setContentOffset(CGPoint(x: -14, y: -60), animated: false)
+            XCTAssertEqual(canvas.scrollView.contentOffset, CGPoint(x: -14, y: -60), "\(tool): the corner parks in the band")
+            XCTAssertFalse(canvas.isOnPicture(CGPoint(x: 2, y: 2)), "\(tool): the screen's corner is band")
+            XCTAssertTrue(canvas.isOnPicture(CGPoint(x: 20, y: 66)), "\(tool): the picture's corner sits just inside it")
+            canvas.scrollView.setZoomScale(1, animated: false)
+        }
+    }
+
+    /// A mark is glued to the picture. The marks live in a layer of their own
+    /// above the scroll view, at `-contentOffset`, and nothing drew them again
+    /// when the picture scrolled: every drag left them behind, and so did the
+    /// correction the scroll view makes when a pinch ends (seen as the strokes
+    /// drifting on zoom).
+    func testMarksStayGluedToThePictureWhenItScrolls() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 200, height: 200), color: .white),
+                                             size: CGSize(width: 200, height: 200))
+        defer { window.isHidden = true }
+        canvas.drawingMargins = UIEdgeInsets(top: 40, left: 14, bottom: 30, right: 14)
+        // Zoomed in (2×, the middle of the picture showing): the margins
+        // apply from here on, so there is a range to scroll in.
+        canvas.scrollView.setZoomScale(2, animated: false)
+        canvas.placeMarker(atImage: CGPoint(x: 100, y: 100))
+        assertNumber(at: canvas.toScreen(CGPoint(x: 100, y: 100)), in: canvas)
+        // Dragged: the picture moves up and left by (150, 180), and so does the number.
+        canvas.scrollView.setContentOffset(CGPoint(x: 150, y: 180), animated: false)
+        assertNumber(at: CGPoint(x: 50, y: 20), in: canvas)
+        // And after another zoom step, with the offset put back to the corner.
+        canvas.scrollView.setZoomScale(1.5, animated: false)
+        canvas.scrollView.setContentOffset(.zero, animated: false)
+        assertNumber(at: CGPoint(x: 150, y: 150), in: canvas)
+    }
+
+    /// The canvas as the screen would show it on its next frame, redraws that
+    /// are still pending included.
+    private func snapshot(_ canvas: ScreenshotAnnotationCanvasView) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: canvas.bounds.size, format: format).image { _ in
+            canvas.drawHierarchy(in: canvas.bounds, afterScreenUpdates: true)
+        }
+    }
+
+    /// Fails unless the canvas's red number is drawn at a point: the middle
+    /// of its red pixels is where it is.
+    private func assertNumber(at expected: CGPoint, in canvas: ScreenshotAnnotationCanvasView,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let drawn = redCentre(in: snapshot(canvas))
+        XCTAssertNotNil(drawn, "no number drawn on the canvas", file: file, line: line)
+        guard let drawn else { return }
+        XCTAssertEqual(drawn.x, expected.x, accuracy: 1.5, "drawn at \(drawn), expected \(expected)", file: file, line: line)
+        XCTAssertEqual(drawn.y, expected.y, accuracy: 1.5, "drawn at \(drawn), expected \(expected)", file: file, line: line)
+    }
+
+    /// The middle of the strongly red pixels of a scale-1 bitmap, in its
+    /// points: a number's circle and nothing else on a white picture.
+    private func redCentre(in image: UIImage) -> CGPoint? {
+        guard let cgImage = image.cgImage else { return nil }
+        let width = cgImage.width, height = cgImage.height
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        var sumX = 0.0, sumY = 0.0, count = 0.0
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                if pixels[offset] > 220, pixels[offset + 1] < 130, pixels[offset + 2] < 130 {
+                    sumX += Double(x)
+                    sumY += Double(y)
+                    count += 1
+                }
+            }
+        }
+        guard count > 0 else { return nil }
+        return CGPoint(x: sumX / count, y: sumY / count)
     }
 
     // MARK: - Brush and redo (phone-screen editor)

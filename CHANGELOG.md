@@ -18,7 +18,24 @@ Each release line carries three pieces of evidence:
 
 ## [1.5.9] — 2026-12-05
 
-### Added- Annotation marks are visible while editing (build 185): the marks were
+### Added
+
+- Screenshot annotation editor v2 with numbered notes, 10-colour markers,
+  glass dock and brush mosaic (build 186): tapping the screenshot places a
+  compact 24 pt colour-coded number (①…⑩, each with its own colour) and opens
+  a top note bar with focus; holding the number button opens a slide-to-pick
+  column of placed numbers with haptics and scrolls the chosen marker into
+  view; the bottom glass dock holds grip (fold or drag-park left), number,
+  brush, frame, brush-mosaic (with glyph picker), text and a solid green「完成」
+  confirm button; zoomed-in black bands (28 pt left/right, 134 pt top below
+  the top pills; 0 pt locked at 100 %) let corners be worked on without
+  marks drifting on scroll/zoom; `captureScreenshot` gains `notes` (`both` /
+  `image` / `separate` / `none`) and returns `notes`, `merged` (Retina-scale
+  composed image with 22 pt spaced colour-matched badges), and `original`
+  (WebBridgeKit 1.5.13 `ef8e9da`, framework #36/#37; Drel #123). — Scope:
+  `App, Bridge, Website` — Verified: `simulator` —
+  Evidence: [docs/release/1.5.9/verification-186.md](docs/release/1.5.9/verification-186.md)
+- Annotation marks are visible while editing (build 185): the marks were
   drawn on the canvas view's own layer, beneath the scroll view's opaque
   screenshot, so the user annotated blind and saw frames, strokes and text
   only in the sent picture (found on an iPhone 13 running build 184). They

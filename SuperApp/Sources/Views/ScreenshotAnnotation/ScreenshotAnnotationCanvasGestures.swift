@@ -66,6 +66,33 @@ extension ScreenshotAnnotationCanvasView: UIGestureRecognizerDelegate {
         marksOverlay.setNeedsDisplay()
     }
 
+    /// Scrolls so a marker sits in the part of the canvas the chrome leaves
+    /// clear. Nothing else changes: the zoom stays, and a marker that can
+    /// already be reached — a finger's width in from the chrome — is left
+    /// where it is.
+    func revealMarker(_ index: Int?, animated: Bool = true) {
+        guard let index, let centre = document.markerCentre(of: index) else { return }
+        // Where the marker sits in the scroll view's own coordinates.
+        let point = CGPoint(x: centre.x * screenScale, y: centre.y * screenScale)
+        // `clearInView` is the unobstructed region in canvas coordinates; shift
+        // it by `contentOffset` to check if the marker is already inside it.
+        var clearInView = bounds.inset(by: drawingMargins)
+        if clearInView.width <= 0 { clearInView = CGRect(x: 0, y: clearInView.minY, width: bounds.width, height: clearInView.height) }
+        if clearInView.height <= 0 { clearInView = CGRect(x: clearInView.minX, y: 0, width: clearInView.width, height: bounds.height) }
+        let clearInContent = clearInView.offsetBy(dx: scrollView.contentOffset.x, dy: scrollView.contentOffset.y)
+        if clearInContent.insetBy(dx: ScreenshotAnnotationMarkers.hitRadius, dy: ScreenshotAnnotationMarkers.hitRadius).contains(point) { return }
+        // Centred in the clear part (`point - target == clearInView.mid`), as
+        // far towards it as the scroll range allows.
+        let inset = scrollView.adjustedContentInset
+        let lowestX = -inset.left
+        let highestX = max(lowestX, scrollView.contentSize.width - bounds.width + inset.right)
+        let lowestY = -inset.top
+        let highestY = max(lowestY, scrollView.contentSize.height - bounds.height + inset.bottom)
+        let target = CGPoint(x: min(max(point.x - clearInView.midX, lowestX), highestX),
+                             y: min(max(point.y - clearInView.midY, lowestY), highestY))
+        scrollView.setContentOffset(target, animated: animated)
+    }
+
     /// One-finger panning with the number or text tool: same as a drag, the
     /// keyboard has to go.
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -164,14 +191,20 @@ extension ScreenshotAnnotationCanvasView: UIGestureRecognizerDelegate {
                 marksOverlay.setNeedsDisplay()
                 return
             }
-            if tool == .brush, let stroke = draftingStroke {
-                append(.brush(stroke, brushWidth))
-            } else if tool == .mosaic, let painted = draftingMosaic {
-                append(.mosaicBrush(painted))
-            } else if let rect = drafting?.standardized {
-                let screen = CGSize(width: rect.width * screenScale, height: rect.height * screenScale)
-                if screen.width >= 6, screen.height >= 6 {
-                    append(.rect(rect))
+            // A stroke only counts when the finger lifts. One that was taken
+            // over half-way — a two-finger pan that began while the first
+            // finger was already drawing, or a system gesture — was not a
+            // mark the user meant to make, and is dropped.
+            if recognizer.state == .ended {
+                if tool == .brush, let stroke = draftingStroke {
+                    append(.brush(stroke, brushWidth))
+                } else if tool == .mosaic, let painted = draftingMosaic {
+                    append(.mosaicBrush(painted))
+                } else if let rect = drafting?.standardized {
+                    let screen = CGSize(width: rect.width * screenScale, height: rect.height * screenScale)
+                    if screen.width >= 6, screen.height >= 6 {
+                        append(.rect(rect))
+                    }
                 }
             }
             drafting = nil

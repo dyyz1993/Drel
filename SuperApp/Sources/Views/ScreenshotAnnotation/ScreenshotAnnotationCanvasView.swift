@@ -90,8 +90,13 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     /// The source pixelated once, for brush-painted mosaic.
     private var pixelatedSource: CGImage?
     private var isPreparingMosaicSource = false
+    /// The frame tool's pixelated tiles, by the mark's rect. A tile depends
+    /// on nothing but the picture and that rect, and the marks are drawn
+    /// again on every scroll frame.
+    private var mosaicTiles: [CGRect: CGImage] = [:]
 
     private var fittedScale: CGFloat = 1
+    private var laidOutBoundsSize: CGSize = .zero
     let drawingPan = UIPanGestureRecognizer()
     let tap = UITapGestureRecognizer()
 
@@ -108,6 +113,14 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         scrollView.showsVerticalScrollIndicator = false
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.bouncesZoom = true
+        // A tap on the status bar must not throw a zoomed picture to the
+        // corner of its range: with a band dragged in that would move the
+        // picture by the whole band.
+        scrollView.scrollsToTop = false
+        // `drawingMargins` already includes the safe area (top bar and dock
+        // live inside it); letting UIKit add `safeAreaInsets` again doubled
+        // the top band and let a 100 % picture scroll vertically.
+        scrollView.contentInsetAdjustmentBehavior = .never
         // The note field's keyboard must not add room at the bottom of the
         // picture: the field sits at the top and the canvas stays put.
         if #available(iOS 17.0, *) { scrollView.allowsKeyboardScrolling = false }
@@ -143,7 +156,16 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         super.layoutSubviews()
         scrollView.frame = bounds
         marksOverlay.frame = bounds
-        layoutImage()
+        // Only reset the base image frame when the canvas size genuinely
+        // changes; resetting `imageView.frame` / `contentSize` while zoomed in
+        // collapses the scroll view back to zoom-1 bounds.
+        if bounds.size != laidOutBoundsSize {
+            laidOutBoundsSize = bounds.size
+            layoutImage()
+        } else {
+            refreshInsets()
+            marksOverlay.setNeedsDisplay()
+        }
     }
 
     /// Sizes the content so the whole image is visible at zoom 1 — "缩到
@@ -155,12 +177,13 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         let ratio = min(bounds.width / image.size.width, bounds.height / image.size.height)
         fittedScale = ratio
         let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+        scrollView.minimumZoomScale = 1
+        scrollView.maximumZoomScale = 8
+        if scrollView.zoomScale != 1 { scrollView.zoomScale = 1 }
         imageView.frame = CGRect(origin: .zero, size: size)
         scrollView.contentSize = size
         refreshInsets()
         marksOverlay.setNeedsDisplay()
-        scrollView.minimumZoomScale = 1
-        scrollView.maximumZoomScale = 8
     }
 
     /// Room around the picture once it is zoomed in, so any corner can be
@@ -173,8 +196,10 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     /// Insets, per dimension: the picture centred when it is narrower or
     /// shorter than the canvas; the drawing margins once it overflows
     /// (i.e. once it is zoomed in). At exactly zoom 1 a screen-shaped
-    /// capture fills the canvas and gets no inset. The offset is never
-    /// reset after a zoom, so a band the user dragged in stays there.
+    /// capture fills the canvas, gets no inset and cannot be dragged aside:
+    /// the band is for working on a corner of a zoomed picture, and zoomed
+    /// all the way out the picture is the screen. The offset is never reset
+    /// after a zoom, so a band the user dragged in stays there.
     func refreshInsets() {
         let zoomed = scrollView.zoomScale > scrollView.minimumZoomScale + 0.001
         let horizontal = bounds.width - scrollView.contentSize.width
@@ -203,6 +228,16 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         refreshInsets()
         marksOverlay.setNeedsDisplay()
         onZoomChanged?(scrollView.zoomScale)
+    }
+
+    /// The marks are drawn in a layer of their own above the scroll view, at
+    /// `-contentOffset` in the canvas's coordinates. Everything that moves
+    /// the picture without a zoom step — a drag, the correction the scroll
+    /// view makes when a pinch ends, a bounce — has to draw them again, or
+    /// they stay where they were while the picture moves out from under
+    /// them: the strokes "drifting" when the picture was zoomed or dragged.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        marksOverlay.setNeedsDisplay()
     }
 
     // MARK: - Coordinates
@@ -332,7 +367,16 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
         for mark in document.marks {
             switch mark {
             case .mosaic(let imageRect):
-                guard let image, let tile = ScreenshotAnnotationMosaic.render(image: image, imageRect: imageRect) else { continue }
+                guard let image else { continue }
+                let tile: CGImage
+                if let made = mosaicTiles[imageRect] {
+                    tile = made
+                } else if let made = ScreenshotAnnotationMosaic.render(image: image, imageRect: imageRect) {
+                    mosaicTiles[imageRect] = made
+                    tile = made
+                } else {
+                    continue
+                }
                 let covered = ScreenshotAnnotationMosaic.coveredRect(for: imageRect, image: image)
                 UIImage(cgImage: tile).draw(in: CGRect(origin: toScreen(covered.origin),
                                                        size: CGSize(width: covered.width * scale, height: covered.height * scale)))

@@ -35,6 +35,9 @@ final class ScreenshotAnnotationDock: UIView {
     var onSend: (() -> Void)?
     /// One line to show as a toast (a hint for the tool just picked).
     var onHint: ((String) -> Void)?
+    /// The user held the number button down, slid onto one of the numbers
+    /// already on the picture and let go there.
+    var onMarkerPick: ((Int) -> Void)?
 
     private(set) var tool: Tool = .marker
     private(set) var brushWidth: CGFloat = ScreenshotAnnotationCanvasView.brushWidthPresets[1]
@@ -44,6 +47,22 @@ final class ScreenshotAnnotationDock: UIView {
     /// How much of the container's bottom the keyboard covers while a note
     /// is being typed; the bar rides above it so the tools stay reachable.
     var bottomLift: CGFloat?
+    /// The numbers on the picture, lowest first: what holding the number
+    /// button down offers.
+    var placedMarkers: [Int] = [] {
+        didSet {
+            if placedMarkers != oldValue { closeMarkerPicker() }
+            // VoiceOver has no press-and-slide: there every number is an
+            // action on the button instead.
+            markerButton.accessibilityCustomActions = placedMarkers.map { index in
+                UIAccessibilityCustomAction(name: L10n.tr("annotation.note.badge", index)) { [weak self] _ in
+                    guard let self else { return false }
+                    self.onMarkerPick?(index)
+                    return true
+                }
+            }
+        }
+    }
 
     static let mosaicIconDefaultsKey = "drel.annotation.mosaicIcon"
     static let brushWidthDefaultsKey = "drel.annotation.brushWidth"
@@ -76,10 +95,17 @@ final class ScreenshotAnnotationDock: UIView {
     private let rectButton = ScreenshotAnnotationDockToolButton()
     private let mosaicButton = ScreenshotAnnotationDockToolButton()
     private let textButton = ScreenshotAnnotationDockToolButton()
-    private let sendButton = UIButton(type: .custom)
+    private let sendButton = ScreenshotAnnotationDockToolButton()
     /// Shown above the bar while the user picks a mosaic glyph or a brush width.
     private var menu: ScreenshotAnnotationGlassView?
     private var dismissShield: UIView?
+    /// Shown above the number button for as long as it is held down.
+    private var markerPicker: ScreenshotAnnotationMarkerPicker?
+    /// The row of the picker the finger is on.
+    private var pickedMarker: Int?
+    /// Where the finger pressed the number button, in the container's
+    /// coordinates: sliding has to start from there.
+    private var holdOrigin: CGPoint?
     /// Where the finger holds the grip, in the container's coordinates.
     private var grabOffset: CGPoint = .zero
     private var hasDragged = false
@@ -145,6 +171,7 @@ final class ScreenshotAnnotationDock: UIView {
         menu = nil
         dismissShield?.removeFromSuperview()
         dismissShield = nil
+        closeMarkerPicker()
     }
 
     /// Folds the bar to a round handle, or unfolds it to where it was parked.
@@ -219,6 +246,7 @@ final class ScreenshotAnnotationDock: UIView {
                 button.showsLabel = true
                 button.frame = CGRect(x: x, y: y, width: Metrics.toolWidth, height: Metrics.toolHeight)
             }
+            sendButton.showsLabel = true
             sendButton.frame = CGRect(x: bounds.width - 6 - Metrics.sendSide, y: y, width: Metrics.sendSide, height: Metrics.sendSide)
         case .left:
             var y: CGFloat = 6
@@ -231,6 +259,7 @@ final class ScreenshotAnnotationDock: UIView {
                 y += Metrics.leftToolHeight + 2
             }
             y += 2
+            sendButton.showsLabel = false
             sendButton.frame = CGRect(x: 6, y: y, width: Metrics.leftToolWidth, height: Metrics.leftToolHeight)
         }
     }
@@ -298,6 +327,7 @@ final class ScreenshotAnnotationDock: UIView {
         markerButton.identifier = "annotation.tool.marker"
         markerButton.labelText = L10n.tr("annotation.tool.marker")
         markerButton.badge = "1"
+        markerButton.accessibilityHint = L10n.tr("annotation.tool.marker.hint")
         markerButton.addTarget(self, action: #selector(tapMarker), for: .touchUpInside)
         brushButton.configure(icon: LucideIcon.edit.templateImage(), text: L10n.tr("annotation.tool.brush"),
                               identifier: "annotation.tool.brush")
@@ -312,13 +342,17 @@ final class ScreenshotAnnotationDock: UIView {
         textButton.addTarget(self, action: #selector(tapText), for: .touchUpInside)
         setMosaicIcon(mosaicIcon)
         // Holding the mosaic button swaps its glyph; holding the brush button
-        // picks a stroke width. Neither takes a slot on the bar.
+        // picks a stroke width; holding the number button offers the numbers
+        // already on the picture. None of them takes a slot on the bar.
         let mosaicHold = UILongPressGestureRecognizer(target: self, action: #selector(holdMosaic(_:)))
         mosaicHold.minimumPressDuration = 0.45
         mosaicButton.addGestureRecognizer(mosaicHold)
         let brushHold = UILongPressGestureRecognizer(target: self, action: #selector(holdBrush(_:)))
         brushHold.minimumPressDuration = 0.45
         brushButton.addGestureRecognizer(brushHold)
+        let markerHold = UILongPressGestureRecognizer(target: self, action: #selector(holdMarker(_:)))
+        markerHold.minimumPressDuration = 0.45
+        markerButton.addGestureRecognizer(markerHold)
     }
 
     private func pick(_ tool: Tool, hint key: String) {
@@ -352,6 +386,92 @@ final class ScreenshotAnnotationDock: UIView {
                 self?.onBrushWidthChange?(width)
             })
         })
+    }
+
+    /// Holding the number button offers the numbers already on the picture
+    /// as a column above it. Sliding up moves the gold ring from one to the
+    /// next — a tick per change — and letting go jumps to the one under the
+    /// finger.
+    @objc private func holdMarker(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            guard !isFolded else { return }
+            guard !placedMarkers.isEmpty else {
+                onHint?(L10n.tr("annotation.hint.noMarkers"))
+                return
+            }
+            holdOrigin = recognizer.location(in: superview)
+            openMarkerPicker()
+        case .changed:
+            trackMarker(in: recognizer)
+        case .ended:
+            trackMarker(in: recognizer)
+            let picked = pickedMarker
+            closeMarkerPicker()
+            if let picked {
+                ScreenshotAnnotationHaptics.picked()
+                onMarkerPick?(picked)
+            }
+        case .cancelled, .failed:
+            closeMarkerPicker()
+        default:
+            break
+        }
+    }
+
+    /// The gold ring follows the finger once it has left the spot it pressed,
+    /// and comes off when the finger is back on that spot: releasing without
+    /// sliding never picks. A column that reaches down to the button — a
+    /// small phone with the keyboard up — is harmless that way.
+    private func trackMarker(in recognizer: UILongPressGestureRecognizer) {
+        guard let picker = markerPicker, let origin = holdOrigin else { return }
+        let here = recognizer.location(in: superview)
+        let slid = hypot(here.x - origin.x, here.y - origin.y) > 10
+        let under = slid ? picker.index(at: recognizer.location(in: picker), sideways: 12) : nil
+        guard under != pickedMarker else { return }
+        pickedMarker = under
+        picker.highlight(under)
+        if under != nil { ScreenshotAnnotationHaptics.slid() }
+    }
+
+    private func openMarkerPicker() {
+        guard let container = superview else { return }
+        dismissMenus()
+        let ceiling = container.safeAreaInsets.top + 8
+        let floor = container.bounds.height - 8
+        let buttonTop = markerButton.convert(CGPoint(x: markerButton.bounds.minX, y: markerButton.bounds.minY), to: container).y
+        let buttonCentre = markerButton.convert(CGPoint(x: markerButton.bounds.midX, y: markerButton.bounds.midY), to: container)
+        let count = placedMarkers.count
+        let pitch: CGFloat
+        let size: CGSize
+        let origin: CGPoint
+        if placement == .left {
+            // Beside the bar: above the number button there is only the grip.
+            pitch = ScreenshotAnnotationMarkerPicker.rowPitch(count: count, room: floor - ceiling)
+            size = ScreenshotAnnotationMarkerPicker.size(for: count, rowPitch: pitch)
+            origin = CGPoint(x: frame.maxX + 8, y: min(max(buttonTop - size.height, ceiling), floor - size.height))
+        } else {
+            // Right above the bar. While a note is being typed the bar rides
+            // above the keyboard, and the rows pack closer to stay above it.
+            pitch = ScreenshotAnnotationMarkerPicker.rowPitch(count: count, room: frame.minY - 10 - ceiling)
+            size = ScreenshotAnnotationMarkerPicker.size(for: count, rowPitch: pitch)
+            let x = min(max(buttonCentre.x - size.width / 2, 10), container.bounds.width - size.width - 10)
+            origin = CGPoint(x: x, y: max(frame.minY - 10 - size.height, ceiling))
+        }
+        let picker = ScreenshotAnnotationMarkerPicker(indices: placedMarkers, rowPitch: pitch)
+        picker.frame = CGRect(origin: origin, size: size)
+        container.addSubview(picker)
+        // The rows must have their frames before the finger moves onto them.
+        picker.layoutIfNeeded()
+        markerPicker = picker
+        pickedMarker = nil
+        ScreenshotAnnotationHaptics.opened()
+    }
+
+    private func closeMarkerPicker() {
+        markerPicker?.removeFromSuperview()
+        markerPicker = nil
+        pickedMarker = nil
     }
 
     /// The stroke width drawn as a dot, the way the width control always showed it.
@@ -427,13 +547,14 @@ final class ScreenshotAnnotationDock: UIView {
     // MARK: - Send
 
     private func configureSend() {
-        sendButton.accessibilityIdentifier = "annotation.send"
-        sendButton.accessibilityLabel = L10n.tr("annotation.send")
-        sendButton.setImage(LucideIcon.send.templateImage(), for: .normal)
-        sendButton.tintColor = ThemeTokens.Color.textOnColor
-        sendButton.backgroundColor = UIColor.white.withAlphaComponent(0.14)
-        sendButton.layer.cornerRadius = 16
-        sendButton.layer.masksToBounds = true
+        // The glass dock stays dark in both appearances, so resolve the green
+        // token for light paper (`#16A34A`) to keep white-on-green legible in
+        // dark mode as well.
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        sendButton.fillColor = ThemeTokens.Color.success.resolvedColor(with: light)
+        sendButton.configure(icon: LucideIcon.check.templateImage(),
+                             text: L10n.tr("annotation.send"),
+                             identifier: "annotation.send")
         sendButton.addTarget(self, action: #selector(tapSend), for: .touchUpInside)
     }
 
@@ -441,4 +562,128 @@ final class ScreenshotAnnotationDock: UIView {
         dismissMenus()
         onSend?()
     }
+}
+
+/// The numbers already on the picture, in a glass column above the number
+/// button: 1 nearest the button, the highest at the top. It lives only while
+/// the button is held down — the dock moves the gold ring to whichever row is
+/// under the finger — and it takes no touches itself.
+final class ScreenshotAnnotationMarkerPicker: UIView {
+    private enum Metrics {
+        static let rowSide: CGFloat = 40
+        static let gap: CGFloat = 4
+        static let inset: CGFloat = 6
+    }
+
+    private let glass = ScreenshotAnnotationGlassView(cornerRadius: 18)
+    private let rows: [Row]
+    /// From one row's top edge to the next's.
+    private let pitch: CGFloat
+
+    /// `indices` lowest first; the column is read from the bottom up.
+    init(indices: [Int], rowPitch pitch: CGFloat) {
+        rows = indices.reversed().map { Row(index: $0) }
+        self.pitch = pitch
+        super.init(frame: .zero)
+        accessibilityIdentifier = "annotation.markerPicker"
+        isAccessibilityElement = false
+        isUserInteractionEnabled = false
+        addSubview(glass)
+        rows.forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// How far apart the rows sit so `count` numbers fit in `room` points:
+    /// the usual 44 pt, packed closer only when there is not that much room,
+    /// and never closer than the circles' own 30 pt.
+    static func rowPitch(count: Int, room: CGFloat) -> CGFloat {
+        let usual = Metrics.rowSide + Metrics.gap
+        guard count > 0 else { return usual }
+        let tightest = ScreenshotAnnotation.markerDiameter + Metrics.gap
+        let fitted = (room - Metrics.inset * 2 + Metrics.gap) / CGFloat(count)
+        return min(usual, max(tightest, fitted))
+    }
+
+    static func size(for count: Int, rowPitch pitch: CGFloat) -> CGSize {
+        CGSize(width: Metrics.rowSide + Metrics.inset * 2,
+               height: CGFloat(count) * pitch - Metrics.gap + Metrics.inset * 2)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        glass.frame = bounds
+        for (offset, row) in rows.enumerated() {
+            row.frame = CGRect(x: Metrics.inset, y: Metrics.inset + CGFloat(offset) * pitch,
+                               width: Metrics.rowSide, height: pitch - Metrics.gap)
+        }
+    }
+
+    /// The number under a point, in the picker's coordinates. Half the gap
+    /// above and below a row counts as part of it, so sliding never falls
+    /// between two; sideways the finger may stray by `slack`.
+    func index(at point: CGPoint, sideways slack: CGFloat) -> Int? {
+        guard point.x >= -slack, point.x <= bounds.width + slack else { return nil }
+        return rows.first {
+            point.y >= $0.frame.minY - Metrics.gap / 2 && point.y < $0.frame.maxY + Metrics.gap / 2
+        }?.index
+    }
+
+    /// The gold ring follows the finger; nil takes it off every row.
+    func highlight(_ index: Int?) {
+        for row in rows {
+            row.isEmphasised = row.index == index
+            // Packed tight, a circle spills over its row: the ringed one is
+            // drawn over its neighbours, not under them.
+            if row.isEmphasised { bringSubviewToFront(row) }
+        }
+    }
+
+    /// One red number circle, drawn exactly like the markers on the picture.
+    private final class Row: UIView {
+        let index: Int
+        var isEmphasised = false {
+            didSet { if isEmphasised != oldValue { setNeedsDisplay() } }
+        }
+
+        init(index: Int) {
+            self.index = index
+            super.init(frame: .zero)
+            backgroundColor = .clear
+            isOpaque = false
+            accessibilityIdentifier = "annotation.markerPick.\(index)"
+            isAccessibilityElement = true
+            accessibilityTraits = [.staticText]
+            accessibilityLabel = L10n.tr("annotation.note.badge", index)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func draw(_ rect: CGRect) {
+            guard let context = UIGraphicsGetCurrentContext() else { return }
+            ScreenshotAnnotationMarkers.draw(index, at: CGPoint(x: bounds.midX, y: bounds.midY),
+                                             diameter: ScreenshotAnnotation.markerDiameter,
+                                             selected: isEmphasised, in: context)
+        }
+    }
+}
+
+/// The editor's haptics. They need a device: the simulator has no Taptic
+/// Engine, so there the calls do nothing.
+@MainActor
+enum ScreenshotAnnotationHaptics {
+    private static let selection = UISelectionFeedbackGenerator()
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let medium = UIImpactFeedbackGenerator(style: .medium)
+
+    /// The column of numbers opened under the finger.
+    static func opened() { light.impactOccurred(intensity: 0.7) }
+
+    /// The finger slid onto another number.
+    static func slid() { selection.selectionChanged() }
+
+    /// A number was picked.
+    static func picked() { medium.impactOccurred() }
 }

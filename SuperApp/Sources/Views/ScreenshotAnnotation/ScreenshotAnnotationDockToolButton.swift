@@ -20,6 +20,11 @@ final class ScreenshotAnnotationDockToolButton: UIButton {
     var showsLabel = true {
         didSet { label.isHidden = !showsLabel; setNeedsLayout() }
     }
+    /// Permanent solid fill for a primary action slot (the green confirm
+    /// button): keeps the highlight sheen without marking the slot selected.
+    var fillColor: UIColor? {
+        didSet { refresh() }
+    }
 
     private let iconView = UIImageView()
     private let badgeLabel = UILabel()
@@ -39,11 +44,11 @@ final class ScreenshotAnnotationDockToolButton: UIButton {
         layer.addSublayer(highlightLayer)
         iconView.contentMode = .scaleAspectFit
         iconView.tintColor = ThemeTokens.Color.textOnColor
-        badgeLabel.font = UIFont.systemFont(ofSize: 19, weight: .heavy)
+        badgeLabel.font = ScreenshotAnnotationChromeFont.dockBadge
         badgeLabel.textColor = ThemeTokens.Color.textOnColor
         badgeLabel.textAlignment = .center
         badgeLabel.isHidden = true
-        label.font = UIFont.systemFont(ofSize: 9, weight: .bold)
+        label.font = ScreenshotAnnotationChromeFont.dockLabel
         label.textColor = UIColor.white.withAlphaComponent(0.86)
         label.textAlignment = .center
         isAccessibilityElement = true
@@ -70,8 +75,15 @@ final class ScreenshotAnnotationDockToolButton: UIButton {
     }
 
     private func refresh() {
-        selectionLayer.backgroundColor = isSelected ? ThemeTokens.Color.annotationAccent.withAlphaComponent(0.92).cgColor : nil
-        highlightLayer.isHidden = !isSelected
+        if let fillColor {
+            selectionLayer.backgroundColor = fillColor.cgColor
+            highlightLayer.isHidden = false
+            label.textColor = ThemeTokens.Color.textOnColor
+        } else {
+            selectionLayer.backgroundColor = isSelected ? ThemeTokens.Color.annotationAccent.withAlphaComponent(0.92).cgColor : nil
+            highlightLayer.isHidden = !isSelected
+            label.textColor = UIColor.white.withAlphaComponent(0.86)
+        }
         accessibilityTraits = isSelected ? [.button, .selected] : [.button]
     }
 

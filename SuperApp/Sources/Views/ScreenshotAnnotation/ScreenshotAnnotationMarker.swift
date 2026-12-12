@@ -1,15 +1,25 @@
 import UIKit
 import WebBridgeKit
 
-/// The one way a numbered marker is drawn: a red circle with the number in
-/// white. On the canvas it keeps a fixed 30 pt whatever the zoom (only its
-/// position follows the picture); in the export it is 30 image points. The
-/// note the user typed for the number is never drawn here.
+/// The one way a numbered marker is drawn: a colour-coded circle with the
+/// number in white so ①, ②, ③…⑩ are distinguishable at a glance. On the canvas
+/// it keeps a fixed 24 pt whatever the zoom (only its position follows the
+/// picture); in the export it is 24 image points. The note the user typed for
+/// the number is never drawn here.
 ///
 /// The font does not follow Dynamic Type on purpose: the number has to sit
 /// inside a fixed circle, and the export must not reflow.
 enum ScreenshotAnnotationMarkers {
-    static let numberFont = UIFont.systemFont(ofSize: 16, weight: .heavy)
+    static let numberFont = ScreenshotAnnotationChromeFont.markerNumber
+    /// Ten distinct marker colours shared with `WebCaptureNotesComposer` so
+    /// every number wears the same colour on the picture and in the list below.
+    static var palette: [UIColor] { WebCaptureNotesComposer.Style.defaultNumberPalette }
+
+    static func color(for index: Int) -> UIColor {
+        let colors = palette
+        guard !colors.isEmpty else { return ThemeTokens.Color.annotationMark }
+        return colors[(max(index, 1) - 1) % colors.count]
+    }
     /// A tap this close to a marker's centre counts as hitting it.
     static let hitRadius: CGFloat = 22
     /// How far a finger has to travel before a touch on a marker becomes a
@@ -19,21 +29,22 @@ enum ScreenshotAnnotationMarkers {
     static func draw(_ index: Int, at centre: CGPoint, diameter: CGFloat, selected: Bool, in context: CGContext) {
         let radius = diameter / 2
         let circle = CGRect(x: centre.x - radius, y: centre.y - radius, width: diameter, height: diameter)
+        let fill = color(for: index)
         context.saveGState()
         // The circle casts the drop shadow; the rings around it must not.
-        context.setShadow(offset: CGSize(width: 0, height: 2), blur: selected ? 8 : 6,
+        context.setShadow(offset: CGSize(width: 0, height: 2), blur: selected ? 7 : 5,
                           color: UIColor.black.withAlphaComponent(selected ? 0.4 : 0.35).cgColor)
-        ThemeTokens.Color.annotationMark.setFill()
+        fill.setFill()
         context.fillEllipse(in: circle)
         context.setShadow(offset: .zero, blur: 0, color: nil)
         if selected {
-            // `box-shadow: 0 0 0 3px gold, 0 0 0 6px gold/30%`: a solid gold
+            // `box-shadow: 0 0 0 2.5px gold, 0 0 0 5px gold/30%`: a solid gold
             // ring right outside the circle, then a translucent halo.
-            ring(around: circle, width: 3, color: ThemeTokens.Color.annotationSelection, in: context)
-            ring(around: circle.insetBy(dx: -3, dy: -3), width: 3,
+            ring(around: circle, width: 2.5, color: ThemeTokens.Color.annotationSelection, in: context)
+            ring(around: circle.insetBy(dx: -2.5, dy: -2.5), width: 2.5,
                  color: ThemeTokens.Color.annotationSelection.withAlphaComponent(0.3), in: context)
         } else {
-            ring(around: circle, width: 3, color: ThemeTokens.Color.annotationMark.withAlphaComponent(0.3), in: context)
+            ring(around: circle, width: 2.5, color: fill.withAlphaComponent(0.3), in: context)
         }
         let number = String(index) as NSString
         let size = number.size(withAttributes: [.font: numberFont])

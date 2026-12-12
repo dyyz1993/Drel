@@ -53,14 +53,15 @@ enum DrelCaptureEditorPresenter {
         return WebCaptureNotesComposer(style: .init(
             titleFont: .systemFont(ofSize: 13, weight: .semibold),
             bodyFont: .systemFont(ofSize: 15),
-            numberFont: .systemFont(ofSize: 15, weight: .bold),
+            numberFont: .systemFont(ofSize: 12.5, weight: .bold),
             paper: fixed(ThemeTokens.Color.cardBackground),
             ink: fixed(ThemeTokens.Color.text),
             secondary: fixed(ThemeTokens.Color.textSecondary),
-            numberFill: ThemeTokens.Color.annotationMark,
+            numberFill: ThemeTokens.Color.annotationMarker1,
             numberInk: ThemeTokens.Color.textOnColor,
             rule: fixed(ThemeTokens.Color.border),
-            title: L10n.tr("annotation.notes.title")
+            title: L10n.tr("annotation.notes.title"),
+            numberPalette: ScreenshotAnnotationMarkers.palette
         ))
     }
 }

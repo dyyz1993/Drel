@@ -95,7 +95,7 @@ final class ScreenshotAnnotationNotesTests: XCTestCase {
 
     func testMarkerBoundsAreTheCircleAroundItsCentre() {
         XCTAssertEqual(ScreenshotAnnotation.marker(3, CGPoint(x: 10, y: 20)).bounds,
-                       CGRect(x: -5, y: 5, width: 30, height: 30))
+                       CGRect(x: -2, y: 8, width: 24, height: 24))
         XCTAssertEqual(ScreenshotAnnotation.marker(3, CGPoint(x: 10, y: 20)).markerIndex, 3)
         XCTAssertNil(ScreenshotAnnotation.rect(.zero).markerIndex)
     }
@@ -180,13 +180,13 @@ final class ScreenshotAnnotationNotesTests: XCTestCase {
         let rendered = try XCTUnwrap(ScreenshotAnnotationRenderer.render(image: image, document: document).cgImage)
         XCTAssertEqual(rendered.width, 100)
         XCTAssertEqual(rendered.height, 100, "a note never grows the picture")
-        // The ring of the circle, clear of the digit: 14 pt from the centre.
-        XCTAssertEqual(pixel(UIImage(cgImage: rendered), x: 50, y: 36), markerRed)
-        XCTAssertEqual(pixel(UIImage(cgImage: rendered), x: 36, y: 50), markerRed)
+        // The ring of the 24 pt circle, clear of the digit: 10 pt from the centre.
+        XCTAssertEqual(pixel(UIImage(cgImage: rendered), x: 50, y: 40), markerRed)
+        XCTAssertEqual(pixel(UIImage(cgImage: rendered), x: 40, y: 50), markerRed)
         // White somewhere inside: the number.
         var white = 0
-        for x in 42..<58 { for y in 42..<58 where pixel(UIImage(cgImage: rendered), x: x, y: y) == [255, 255, 255] { white += 1 } }
-        XCTAssertGreaterThan(white, 12, "the number is drawn in white")
+        for x in 43..<57 { for y in 43..<57 where pixel(UIImage(cgImage: rendered), x: x, y: y) == [255, 255, 255] { white += 1 } }
+        XCTAssertGreaterThan(white, 8, "the number is drawn in white")
         // Outside the marker the picture is untouched.
         XCTAssertEqual(pixel(UIImage(cgImage: rendered), x: 50, y: 20), [255, 255, 255])
     }
@@ -199,8 +199,26 @@ final class ScreenshotAnnotationNotesTests: XCTestCase {
         document.append(.brush([CGPoint(x: 0, y: 0), CGPoint(x: 60, y: 60)], 9))
         let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
         // On the brush stroke (the diagonal through the centre), inside the
-        // circle, clear of the digit: the circle is on top of the stroke.
-        XCTAssertEqual(pixel(rendered, x: 37, y: 37), markerRed)
+        // 24 pt circle, clear of the digit: the circle is on top of the stroke.
+        XCTAssertEqual(pixel(rendered, x: 36, y: 36), markerRed)
+    }
+
+    /// Numbers 1…10 each wear a distinct colour so ①, ②, ③…⑩ stand apart
+    /// on the picture and match the composed notes list below it.
+    func testMarkersOneThroughTenRenderWithDistinctColours() throws {
+        let image = solidColor(CGSize(width: 400, height: 80), color: .white)
+        var document = ScreenshotAnnotationDocument()
+        for index in 1...10 {
+            document.placeMarker(at: CGPoint(x: CGFloat(index) * 36, y: 40))
+        }
+        let rendered = ScreenshotAnnotationRenderer.render(image: image, document: document)
+        var colours = Set<[UInt8]>()
+        for index in 1...10 {
+            let sample = pixel(rendered, x: index * 36, y: 30)
+            XCTAssertNotEqual(sample, [255, 255, 255], "marker \(index) must be painted")
+            colours.insert(sample)
+        }
+        XCTAssertEqual(colours.count, 10, "all 10 markers must have distinct colours")
     }
 
     // MARK: - Brush mosaic
@@ -357,13 +375,14 @@ final class ScreenshotAnnotationNotesTests: XCTestCase {
         let rendered = UIGraphicsImageRenderer(size: canvas.bounds.size, format: format).image { _ in
             canvas.drawHierarchy(in: canvas.bounds, afterScreenUpdates: true)
         }
-        // 16 pt right of each centre: inside the 15…18 pt ring.
-        let selectedRing = pixel(rendered, x: 76, y: 100)
+        // 13 pt right of each centre: inside the 12…14.5 pt ring of the 24 pt circle.
+        let selectedRing = pixel(rendered, x: 73, y: 100)
         XCTAssertGreaterThan(Int(selectedRing[0]), 230, "gold: \(selectedRing)")
         XCTAssertGreaterThan(Int(selectedRing[1]), 180, "gold: \(selectedRing)")
         XCTAssertLessThan(Int(selectedRing[2]), 80, "gold: \(selectedRing)")
-        let plainRing = pixel(rendered, x: 156, y: 100)
-        XCTAssertFalse(plainRing[1] < 120, "the other number keeps its faint red ring, not gold: \(plainRing)")
+        let plainRing = pixel(rendered, x: 153, y: 100)
+        XCTAssertFalse(plainRing[0] > 230 && plainRing[1] > 180 && plainRing[2] < 80,
+                       "the other number keeps its own faint halo, not gold: \(plainRing)")
     }
 
     /// The band the user dragged in stays put when the zoom gesture ends.
@@ -417,5 +436,174 @@ final class ScreenshotAnnotationNotesTests: XCTestCase {
         XCTAssertTrue(canvas.isOnPicture(CGPoint(x: 28, y: 200)))
         XCTAssertFalse(canvas.isOnPicture(CGPoint(x: 200, y: 127)))
         XCTAssertTrue(canvas.isOnPicture(CGPoint(x: 200, y: 128)))
+    }
+
+    /// Picking a number from the dock scrolls the picture so the number can
+    /// be reached; the zoom is untouched and a number already in reach is
+    /// left alone.
+    @MainActor
+    func testRevealingAMarkerScrollsItIntoTheClearPartOfTheCanvas() {
+        let (canvas, window) = laidOutCanvas(image: solidColor(CGSize(width: 100, height: 300), color: .white), size: CGSize(width: 100, height: 200))
+        defer { window.isHidden = true }
+        canvas.scrollView.setZoomScale(2, animated: false)
+        canvas.drawingMargins = UIEdgeInsets(top: 20, left: 0, bottom: 40, right: 0)
+        // Zoom 2 on a 100×300 picture in a 100×200 canvas: the content is
+        // 133 × 400 points, so the bottom half is off screen.
+        XCTAssertEqual(canvas.scrollView.contentSize.height, 400, accuracy: 0.5)
+        canvas.placeMarker(atImage: CGPoint(x: 50, y: 290))
+        canvas.revealMarker(1, animated: false)
+        var shown = canvas.toScreen(CGPoint(x: 50, y: 290))
+        XCTAssertGreaterThanOrEqual(shown.y, 20, "below the top margin: \(shown)")
+        XCTAssertLessThanOrEqual(shown.y, 160, "above the dock's: \(shown)")
+        XCTAssertEqual(canvas.scrollView.contentOffset.y,
+                       canvas.scrollView.contentSize.height - canvas.bounds.height + canvas.scrollView.adjustedContentInset.bottom,
+                       accuracy: 0.5, "as far down as the scroll range goes")
+        XCTAssertEqual(canvas.scrollView.zoomScale, 2, "the zoom is untouched")
+
+        // A number in the middle of the picture lands in the middle of the
+        // clear part, and asking for it again moves nothing.
+        canvas.placeMarker(atImage: CGPoint(x: 50, y: 150))
+        canvas.revealMarker(2, animated: false)
+        shown = canvas.toScreen(CGPoint(x: 50, y: 150))
+        XCTAssertEqual(shown.y, 90, accuracy: 0.5, "half-way between the two margins: \(shown)")
+        let offset = canvas.scrollView.contentOffset
+        canvas.revealMarker(2, animated: false)
+        XCTAssertEqual(canvas.scrollView.contentOffset, offset, "a number already in reach is left where it is")
+        canvas.revealMarker(nil, animated: false)
+        canvas.revealMarker(7, animated: false)
+        XCTAssertEqual(canvas.scrollView.contentOffset, offset, "no such number, nothing moves")
+    }
+
+    /// The column of numbers keeps its usual row spacing while there is room
+    /// — and with the keyboard up, when the bar sits mid-screen, closes up
+    /// just enough to stay above the bar, never closer than the circles.
+    @MainActor
+    func testTheNumberColumnPacksItsRowsOnlyWhenTheRoomIsShort() {
+        let usual: CGFloat = 44
+        XCTAssertEqual(ScreenshotAnnotationMarkerPicker.rowPitch(count: 10, room: 700), usual)
+        XCTAssertEqual(ScreenshotAnnotationMarkerPicker.size(for: 10, rowPitch: usual).height, 448)
+        let pitch = ScreenshotAnnotationMarkerPicker.rowPitch(count: 10, room: 384)
+        XCTAssertEqual(pitch, 37.6, accuracy: 0.01)
+        XCTAssertEqual(ScreenshotAnnotationMarkerPicker.size(for: 10, rowPitch: pitch).height, 384, accuracy: 0.01, "exactly the room there is")
+        XCTAssertEqual(ScreenshotAnnotationMarkerPicker.rowPitch(count: 10, room: 100), 28, "never closer than the 24 pt circles plus gap")
+        XCTAssertEqual(ScreenshotAnnotationMarkerPicker.rowPitch(count: 0, room: 100), usual)
+    }
+
+    /// 1 is the row nearest the button; sliding never falls between two rows,
+    /// and a finger off to the side is on no number.
+    @MainActor
+    func testTheNumberColumnReadsFromTheBottomUpAndNeverFallsBetweenRows() {
+        let picker = ScreenshotAnnotationMarkerPicker(indices: [1, 2, 3], rowPitch: 44)
+        picker.frame = CGRect(origin: .zero, size: ScreenshotAnnotationMarkerPicker.size(for: 3, rowPitch: 44))
+        picker.layoutIfNeeded()
+        XCTAssertEqual(picker.frame.size, CGSize(width: 52, height: 140))
+        XCTAssertEqual(picker.index(at: CGPoint(x: 26, y: 26), sideways: 12), 3, "the top row is the highest number")
+        XCTAssertEqual(picker.index(at: CGPoint(x: 26, y: 114), sideways: 12), 1, "the bottom row is 1")
+        XCTAssertEqual(picker.index(at: CGPoint(x: 26, y: 47), sideways: 12), 3, "just above the half-way line")
+        XCTAssertEqual(picker.index(at: CGPoint(x: 26, y: 48), sideways: 12), 2, "just below it")
+        XCTAssertNil(picker.index(at: CGPoint(x: 26, y: 3), sideways: 12), "the column's own padding is no number")
+        XCTAssertNil(picker.index(at: CGPoint(x: 26, y: 136), sideways: 12))
+        XCTAssertNil(picker.index(at: CGPoint(x: 80, y: 26), sideways: 12), "off to the side")
+        XCTAssertEqual(picker.index(at: CGPoint(x: 64, y: 26), sideways: 12), 3, "as far to the side as the slack allows")
+    }
+
+    /// VoiceOver has no press-and-slide, so every number on the picture is
+    /// also an action on the number button, and picking one there jumps.
+    @MainActor
+    func testEveryPlacedNumberIsAnAccessibilityActionOnTheNumberButton() {
+        let dock = ScreenshotAnnotationDock()
+        var picked: [Int] = []
+        dock.onMarkerPick = { picked.append($0) }
+        let button = dock.subviews.compactMap { $0 as? ScreenshotAnnotationDockToolButton }.first { $0.identifier == "annotation.tool.marker" }
+        XCTAssertEqual((button?.accessibilityCustomActions ?? []).count, 0, "nothing placed yet, nothing to jump to")
+        dock.placedMarkers = [1, 2, 3]
+        let actions = button?.accessibilityCustomActions ?? []
+        XCTAssertEqual(actions.count, 3)
+        XCTAssertTrue(actions[1].actionHandler?(actions[1]) ?? false)
+        XCTAssertEqual(picked, [2])
+    }
+
+    /// The confirm slot uses a solid green fill with a visible "完成" / "Done"
+    /// label at the bottom and stays an action (never marked selected).
+    @MainActor
+    func testConfirmButtonUsesSolidSuccessGreenWithDoneLabel() {
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let dock = ScreenshotAnnotationDock()
+        host.addSubview(dock)
+        dock.layoutInContainer(animated: false)
+        let confirm = dock.subviews.compactMap { $0 as? ScreenshotAnnotationDockToolButton }
+            .first { $0.identifier == "annotation.send" }
+        XCTAssertNotNil(confirm)
+        XCTAssertEqual(confirm?.labelText, L10n.tr("annotation.send"))
+        XCTAssertTrue(confirm?.showsLabel ?? false, "bottom bar shows the label under the check icon")
+        XCTAssertFalse(confirm?.isSelected ?? true, "confirm is an action, never a selected tool")
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(confirm?.fillColor?.getRed(&red, green: &green, blue: &blue, alpha: &alpha) ?? false)
+        XCTAssertGreaterThan(green, red, "green fill separates confirm from blue tools and red marks")
+        XCTAssertGreaterThan(green, blue)
+        XCTAssertEqual(alpha, 1, accuracy: 0.01)
+    }
+
+    // MARK: - Composed notes spacing & per-number colours
+
+    /// Adjacent numbers in the composed bottom notes image use smaller circles
+    /// with clear white paper between them and distinct colours matching the
+    /// markers on the screenshot.
+    @MainActor
+    func testComposedNotesHaveClearGapBetweenNumbersAndDistinctColours() throws {
+        DrelCaptureEditorPresenter.installAsCaptureEditor()
+        let base = solidColor(CGSize(width: 400, height: 200), color: .white)
+        let notes = [
+            WebCaptureNote(index: 1, text: "第一条说明", x: 0.2, y: 0.2),
+            WebCaptureNote(index: 2, text: "第二条说明", x: 0.5, y: 0.5),
+            WebCaptureNote(index: 3, text: "第三条说明", x: 0.8, y: 0.8)
+        ]
+        let composer = WebCaptureHandler.notesComposer
+        let merged = try XCTUnwrap(composer.compose(base, notes: notes))
+        let metrics = composer.metrics
+        XCTAssertEqual(metrics.numberRadius, 11, accuracy: 0.01, "compact 22 pt badge")
+        XCTAssertGreaterThanOrEqual(metrics.rowSpacing, 10, "explicit vertical spacing between rows")
+
+        let listTop = base.size.height + metrics.titleHeight + metrics.listTopInset
+        let x = Int(metrics.sideInset + metrics.numberRadius)
+        let y1 = Int(listTop + metrics.lineHeight / 2)
+        let y2 = Int(listTop + metrics.lineHeight + metrics.rowSpacing + metrics.lineHeight / 2)
+        let y3 = Int(listTop + 2 * (metrics.lineHeight + metrics.rowSpacing) + metrics.lineHeight / 2)
+
+        // Pure white paper midway between circle 1 and circle 2 (zero touching).
+        XCTAssertEqual(pixel(merged, x: x, y: (y1 + y2) / 2), [255, 255, 255], "clear white gap between badge 1 and badge 2")
+        XCTAssertEqual(pixel(merged, x: x, y: (y2 + y3) / 2), [255, 255, 255], "clear white gap between badge 2 and badge 3")
+
+        // Distinct colours for badges 1, 2, 3 (sampled clear of the white digit).
+        let c1 = pixel(merged, x: x, y: y1 + 8)
+        let c2 = pixel(merged, x: x, y: y2 + 8)
+        let c3 = pixel(merged, x: x, y: y3 + 8)
+        XCTAssertEqual(Set([c1, c2, c3]).count, 3, "badges 1, 2, 3 must have distinct colours, got \(c1), \(c2), \(c3)")
+    }
+
+    /// Rendering marks onto a Retina (@3x) capture must preserve its backing
+    /// scale and point size, otherwise `WebCaptureNotesComposer` draws the
+    /// bottom notes list at 1/3 visual size.
+    @MainActor
+    func testRendererPreservesRetinaScaleForComposedNotes() throws {
+        DrelCaptureEditorPresenter.installAsCaptureEditor()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        let retina = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300), format: format).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+        }
+        var doc = ScreenshotAnnotationDocument()
+        doc.placeMarker(at: CGPoint(x: 100, y: 100))
+        doc.setNote("第一条", for: 1)
+        let flattened = ScreenshotAnnotationRenderer.render(image: retina, document: doc)
+        XCTAssertEqual(flattened.scale, 3, accuracy: 0.01, "backing scale must stay 3x")
+        XCTAssertEqual(flattened.size, CGSize(width: 400, height: 300))
+        XCTAssertEqual(flattened.cgImage?.width, 1200)
+        let merged = try XCTUnwrap(WebCaptureHandler.notesComposer.compose(flattened, notes: doc.captureNotes(imageSize: retina.size)))
+        XCTAssertEqual(merged.scale, 3, accuracy: 0.01, "composed image keeps 3x scale so footer typography matches the screenshot")
+        XCTAssertEqual(merged.size.width, 400, accuracy: 0.5)
+        XCTAssertGreaterThan(merged.size.height, 390, "footer block is laid out in points (~96 pt), not 1/3 scale")
     }
 }

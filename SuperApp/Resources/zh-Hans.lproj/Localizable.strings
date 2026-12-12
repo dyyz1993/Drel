@@ -794,7 +794,7 @@
 "annotation.cancel" = "取消";
 "annotation.undo" = "撤销";
 "annotation.redo" = "重做";
-"annotation.send" = "发送";
+"annotation.send" = "完成";
 "annotation.grip" = "把手";
 "annotation.grip.hint" = "拖动可以移动工具条，点一下收起或展开";
 "annotation.tool.marker" = "编号";
@@ -818,6 +818,8 @@
 "annotation.note.placeholder" = "写一句说明（可不写）";
 "annotation.note.done" = "完成";
 "annotation.note.badge" = "编号 %d";
+"annotation.tool.marker.hint" = "按住可以选已经放下的编号";
+"annotation.hint.noMarkers" = "先在图上点一下，放下编号";
 "annotation.text.commit" = "完成";
 "annotation.text.cancel" = "取消";
 "annotation.notes.title" = "截图说明";

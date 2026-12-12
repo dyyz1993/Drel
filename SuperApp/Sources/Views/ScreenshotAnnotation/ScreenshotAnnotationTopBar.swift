@@ -89,7 +89,7 @@ private func makeTextButton(_ title: String, identifier: String) -> UIButton {
     button.setTitle(title, for: .normal)
     button.setTitleColor(ThemeTokens.Color.textOnColor, for: .normal)
     button.setTitleColor(ThemeTokens.Color.textOnColor, for: .disabled)
-    button.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+    button.titleLabel?.font = ScreenshotAnnotationChromeFont.barTitle
     button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
     button.accessibilityLabel = title
     button.accessibilityIdentifier = identifier

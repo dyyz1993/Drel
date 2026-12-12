@@ -93,7 +93,10 @@ final class ScreenshotAnnotationViewController: UIViewController {
             self?.dock.select(tool: tool)
         }
         canvas.onZoomChanged = { [weak self] scale in self?.showZoom(scale) }
-        canvas.onDragBegan = { [weak self] in self?.noteField.hide() }
+        canvas.onDragBegan = { [weak self] in
+            self?.revealAfterKeyboard = nil
+            self?.noteField.hide()
+        }
 
         topBar.onCancel = { [weak self] in self?.finish(nil) }
         topBar.onUndo = { [weak self] in self?.canvas.undo() }
@@ -105,6 +108,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
         dock.onBrushWidthChange = { [weak self] width in self?.canvas.brushWidth = width }
         dock.onSend = { [weak self] in self?.send() }
         dock.onHint = { [weak self] text in self?.toast(text) }
+        dock.onMarkerPick = { [weak self] index in self?.jump(toMarker: index) }
         noteField.onTextChange = { [weak self] index, text in self?.canvas.setNote(text, for: index) }
         noteField.onDone = { [weak self] in
             self?.noteField.hide()
@@ -133,9 +137,17 @@ final class ScreenshotAnnotationViewController: UIViewController {
         let lift: CGFloat? = (keyboardTop > 0 && keyboardTop < view.bounds.height) ? view.bounds.height - keyboardTop : nil
         if lift != dock.bottomLift {
             dock.bottomLift = lift
-            UIView.animate(withDuration: duration) { self.layoutChrome() }
+            UIView.animate(withDuration: duration) {
+                self.layoutChrome()
+                // The dock rose and the clear part of the canvas shrank: a
+                // number just picked is scrolled back into it.
+                self.canvas.revealMarker(self.revealAfterKeyboard, animated: false)
+            }
         }
         liftTextEditorAboveKeyboard(note)
+        if revealAfterKeyboard != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.1) { [weak self] in self?.revealAfterKeyboard = nil }
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -153,8 +165,10 @@ final class ScreenshotAnnotationViewController: UIViewController {
             laidOutLift = dock.bottomLift
             dock.layoutInContainer(animated: false)
         }
+        // Clear of the top pills (not the hidden note field, which hides as
+        // soon as the picture is dragged) and clear of the dock below.
         canvas.drawingMargins = UIEdgeInsets(
-            top: noteField.frame.maxY + 10,
+            top: topBar.frame.maxY + 10,
             left: 28,
             bottom: view.bounds.height - dockBottomLine() + 28,
             right: 28
@@ -177,9 +191,22 @@ final class ScreenshotAnnotationViewController: UIViewController {
     private func refreshHistory() {
         topBar.update(canUndo: canvas.canUndo, canRedo: canvas.canRedo)
         dock.setNextMarkerIndex(canvas.document.nextMarkerIndex)
+        dock.placedMarkers = canvas.document.markers.compactMap(\.markerIndex).sorted()
     }
 
     // MARK: - Notes
+
+    /// A number picked from the dock's column: as if it had been tapped on
+    /// the picture, and the picture scrolls so the number can be seen.
+    private func jump(toMarker index: Int) {
+        canvas.selectMarker(index)
+        revealAfterKeyboard = index
+        canvas.revealMarker(index)
+    }
+
+    /// The number to keep in view while the keyboard rises: picking a number
+    /// opens its note, and the dock rides up with the keyboard.
+    private var revealAfterKeyboard: Int?
 
     /// Opens the note field on a marker with whatever was typed before; the
     /// field takes the keyboard at once.
@@ -191,7 +218,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
     // MARK: - Toast and zoom pill
 
     private func configureToast() {
-        toastLabel.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        toastLabel.font = ScreenshotAnnotationChromeFont.toast
         toastLabel.textColor = ThemeTokens.Color.textOnColor
         toastLabel.textAlignment = .center
         toastLabel.numberOfLines = 1
@@ -208,7 +235,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
         toastLabel.text = text
         toastGlass.accessibilityLabel = text
         let maxWidth = view.bounds.width - 28
-        let textWidth = min((text as NSString).size(withAttributes: [.font: toastLabel.font ?? UIFont.systemFont(ofSize: 13)]).width,
+        let textWidth = min((text as NSString).size(withAttributes: [.font: toastLabel.font ?? ScreenshotAnnotationChromeFont.toast]).width,
                             maxWidth - 30)
         let size = CGSize(width: textWidth + 30, height: 33)
         toastGlass.frame = CGRect(x: (view.bounds.width - size.width) / 2,
@@ -222,7 +249,7 @@ final class ScreenshotAnnotationViewController: UIViewController {
     }
 
     private func configureZoomPill() {
-        zoomPill.font = UIFont.systemFont(ofSize: 12, weight: .heavy)
+        zoomPill.font = ScreenshotAnnotationChromeFont.zoomPill
         zoomPill.textColor = ThemeTokens.Color.textOnColor
         zoomPill.textAlignment = .center
         zoomPill.backgroundColor = ThemeTokens.Color.annotationGlass
@@ -387,11 +414,38 @@ enum ScreenshotAnnotationDebugLaunch {
         let size = UIScreen.main.bounds.size
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
+        // A card with a name, a few rows and a button: a frame, a stroke and
+        // the mosaic each need something real to cross or cover, which a
+        // plain page with a title could not show.
         let sample = UIGraphicsImageRenderer(size: size, format: format).image { context in
             ThemeTokens.Color.backgroundSecondary.setFill()
             context.fill(CGRect(origin: .zero, size: size))
+            let text = ThemeTokens.Color.text
+            let secondary = ThemeTokens.Color.textSecondary
             ("截图示例" as NSString).draw(at: CGPoint(x: 40, y: 80), withAttributes: [
-                .font: ThemeTokens.Typography.display, .foregroundColor: ThemeTokens.Color.text
+                .font: ThemeTokens.Typography.display, .foregroundColor: text
+            ])
+            let card = CGRect(x: 32, y: 190, width: size.width - 64, height: 300)
+            ThemeTokens.Color.cardBackground.setFill()
+            UIBezierPath(roundedRect: card, cornerRadius: 18).fill()
+            ThemeTokens.Color.primary.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: card.minX + 20, y: card.minY + 24, width: 56, height: 56))
+            ("王小明" as NSString).draw(at: CGPoint(x: card.minX + 92, y: card.minY + 26), withAttributes: [
+                .font: ThemeTokens.Typography.sectionTitle, .foregroundColor: text
+            ])
+            ("example@drel.app" as NSString).draw(at: CGPoint(x: card.minX + 92, y: card.minY + 58), withAttributes: [
+                .font: ThemeTokens.Typography.metadata, .foregroundColor: secondary
+            ])
+            for (offset, row) in ["手机  138 0000 0000", "地址  杭州市西湖区某某路 1 号", "备注  周五前回复"].enumerated() {
+                (row as NSString).draw(at: CGPoint(x: card.minX + 20, y: card.minY + 110 + CGFloat(offset) * 40), withAttributes: [
+                    .font: ThemeTokens.Typography.body, .foregroundColor: text
+                ])
+            }
+            let button = CGRect(x: card.minX + 20, y: card.maxY - 64, width: 140, height: 44)
+            ThemeTokens.Color.primary.setFill()
+            UIBezierPath(roundedRect: button, cornerRadius: 12).fill()
+            ("发送" as NSString).draw(at: CGPoint(x: button.minX + 48, y: button.minY + 11), withAttributes: [
+                .font: ThemeTokens.Typography.button, .foregroundColor: ThemeTokens.Color.textOnColor
             ])
         }
         let editor = ScreenshotAnnotationViewController(image: sample) { result in

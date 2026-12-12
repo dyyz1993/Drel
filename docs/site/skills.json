@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T09:50:30.987Z",
+  "generatedAt": "2026-12-12T01:52:36.428Z",
   "skills": [
     {
       "id": "drel-app-development",
@@ -100,6 +100,41 @@
           "title": "拍照需要真机",
           "detail": "模拟器没有摄像头，source 为 camera 时返回不可用；相册选图在模拟器上可以体验。",
           "summary": "Physical device (not the simulator)"
+        }
+      ]
+    },
+    {
+      "id": "capture-screenshot",
+      "name": "Capture Screenshot (captureScreenshot)",
+      "version": "1.0.0",
+      "sdkVersion": "1.5.12",
+      "category": "sdk",
+      "interface": "captureScreenshot",
+      "summary": "整屏截图 + 原生标注（captureScreenshot，协议 1）：编号说明、马赛克、画笔、框选、文字；结果为 wbk-blob:// 临时 URL，编号说明随图以文本和合成图两种形式交回。",
+      "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/1.5.12/docs/api/capture-screenshot-v1.md",
+      "downloadUrl": null,
+      "install": "无需安装：宿主内置 BarkBridge，用 getCapabilities().actions.captureScreenshot 发现能力（notes 字段表示支持编号说明）",
+      "preconditions": [
+        {
+          "kind": "hostBuild",
+          "value": "1.5.9",
+          "title": "需要 Drel 1.5.9 及以上",
+          "detail": "1.5.9 起提供；更早的版本返回「未开放」。",
+          "summary": "Drel ≥ 1.5.9"
+        },
+        {
+          "kind": "hostBuild",
+          "value": "1.5.9 (186)",
+          "title": "需要 Drel 1.5.9 (186) 及以上",
+          "detail": "编号说明（notes 参数、merged / original 字段）从这里起提供；更早的 1.5.9 只交回 url，忽略 notes。",
+          "summary": "Drel ≥ 1.5.9 (186)"
+        },
+        {
+          "kind": "other",
+          "value": null,
+          "title": "网页应用需先声明能力",
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "summary": "Capability declared in the signed manifest"
         }
       ]
     }
@@ -417,6 +452,13 @@
           "title": "需要 Drel 1.5.9 及以上",
           "detail": "1.5.9 起提供；更早的版本返回「未开放」。",
           "summary": "Drel ≥ 1.5.9"
+        },
+        {
+          "kind": "hostBuild",
+          "value": "1.5.9 (186)",
+          "title": "需要 Drel 1.5.9 (186) 及以上",
+          "detail": "编号说明（notes 参数、merged / original 字段）从这里起提供；更早的 1.5.9 只交回 url，忽略 notes。",
+          "summary": "Drel ≥ 1.5.9 (186)"
         },
         {
           "kind": "other",

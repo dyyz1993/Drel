@@ -794,7 +794,7 @@
 "annotation.cancel" = "Cancel";
 "annotation.undo" = "Undo";
 "annotation.redo" = "Redo";
-"annotation.send" = "Send";
+"annotation.send" = "Done";
 "annotation.grip" = "Handle";
 "annotation.grip.hint" = "Drag to move the toolbar; tap to fold or unfold it";
 "annotation.tool.marker" = "Number";
@@ -818,6 +818,8 @@
 "annotation.note.placeholder" = "Add a note (optional)";
 "annotation.note.done" = "Done";
 "annotation.note.badge" = "Number %d";
+"annotation.tool.marker.hint" = "Hold to pick a number you already placed";
+"annotation.hint.noMarkers" = "Tap the picture to place a number first";
 "annotation.text.commit" = "Done";
 "annotation.text.cancel" = "Cancel";
 "annotation.notes.title" = "Screenshot notes";

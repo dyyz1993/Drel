@@ -230,7 +230,11 @@
 
   shapes.capture = function (p) {
     var image = el('img', { 'class': 'preview', alt: '截图结果', style: 'height:120px;display:none' });
-    var facts = el('div', { 'class': 'hint', text: '截取当前手机屏幕后进入标注：点一下截图贴编号，编号旁可以写一句说明；双指缩放、单指涂画；工具条能拖到左边或收起。' });
+    var mergedImage = el('img', { 'class': 'preview', alt: '合成图（说明在底部）', style: 'height:140px;display:none;margin-top:8px' });
+    var mergedLabel = el('div', { 'class': 'hint', text: '合成图（说明排在下方）', style: 'display:none;margin-top:8px;font-weight:600' });
+    var originalImage = el('img', { 'class': 'preview', alt: '无标注原图', style: 'height:120px;display:none;margin-top:8px' });
+    var originalLabel = el('div', { 'class': 'hint', text: '无标注原图', style: 'display:none;margin-top:8px;font-weight:600' });
+    var facts = el('div', { 'class': 'hint', text: '截取当前手机屏幕后进入标注：点一下截图贴编号并写说明；双指缩放、单指涂画；点右下绿色「完成」交回结果。' });
     // The typed notes come back as text next to the picture (1.5.9 build 186+):
     // `[{ index, text, x, y }]`, only the numbers the user wrote something for.
     var notes = el('ol', { 'class': 'hint', 'aria-label': '编号说明', style: 'display:none;margin:8px 0 0;padding-left:22px;text-align:left' });
@@ -242,6 +246,16 @@
       notes.textContent = '';
       list.forEach(function (note) { notes.appendChild(el('li', { text: note.index + '. ' + note.text })); });
       notes.style.display = list.length ? 'block' : 'none';
+      if (result.merged && result.merged.url) {
+        mergedImage.src = result.merged.url; mergedImage.style.display = 'block'; mergedLabel.style.display = 'block';
+      } else {
+        mergedImage.removeAttribute('src'); mergedImage.style.display = 'none'; mergedLabel.style.display = 'none';
+      }
+      if (result.original && result.original.url) {
+        originalImage.src = result.original.url; originalImage.style.display = 'block'; originalLabel.style.display = 'block';
+      } else {
+        originalImage.removeAttribute('src'); originalImage.style.display = 'none'; originalLabel.style.display = 'none';
+      }
       facts.textContent = [
         result.width + '×' + result.height, result.mime, Math.round(result.size / 1024) + ' KB', result.lossless ? '无损' : '有损',
         list.length + ' 条说明', result.merged ? '有合成图' : '无合成图', result.original ? '有原图' : '无原图'
@@ -249,6 +263,10 @@
     } }));
     root.appendChild(image);
     root.appendChild(notes);
+    root.appendChild(mergedLabel);
+    root.appendChild(mergedImage);
+    root.appendChild(originalLabel);
+    root.appendChild(originalImage);
     root.appendChild(facts);
     root.appendChild(el('div', { 'class': 'status' }));
   };
