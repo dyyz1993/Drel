@@ -24,7 +24,8 @@ Build 186 = build 185 with:
 
 ## Before the archive
 
-- `bash tools/verify-project-generated.sh` — PASS (364 Swift files, Pods in sync).
+- `bash tools/verify-project-generated.sh` — PASS (365 Swift files, Pods in sync).
+- `bash tools/architecture-lint.sh` — PASS (0 errors).
 - `bash tools/ci-lint.sh` — 18 passed, 0 failed.
 - `python3 tools/verify-docs-links.py` — PASS.
 - `python3 tools/verify-release-notes.py` — PASS.
