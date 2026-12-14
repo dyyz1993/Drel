@@ -560,6 +560,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # README links into the sibling framework checkout, and the SDK Lab
+      # preconditions derive their iOS permissions from it. The self-hosted
+      # runner always had that directory next to the repository; a hosted
+      # runner does not.
+      - name: Fetch pinned WebBridgeKit Framework
+        uses: ./.github/actions/fetch-framework
+        with:
+          path: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
       - name: Repository hygiene (no large files, no credentials)
         run: python3 tools/verify-repo-hygiene.py --check-history
 
