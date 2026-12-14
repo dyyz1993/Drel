@@ -10,6 +10,11 @@ name: Build IPA
 # Signing uses the runner's login keychain directly (self-hosted runner on a
 # trusted machine that keeps the current Apple Development + Distribution
 # identities and WebBridgeKit App Store provisioning profiles installed).
+# That is why this is the only workflow that still targets the self-hosted
+# `drel-ios` runner; everything else runs on GitHub-hosted runners since the
+# repository went public. Moving the signed path too would mean exporting the
+# distribution certificate and profiles as repository secrets, which is a
+# deliberate decision for a maintainer, not a side effect of a CI change.
 
 on:
   push:

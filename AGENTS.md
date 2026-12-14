@@ -430,7 +430,9 @@ Debug 工具（调试中心、调试面板、Bridge 实验室、Web 缓存调试
 
 ## CI
 
-- `.github/workflows/ci.yml` - 14 jobs, Smoke Tests may need retry
+- **CI runs on GitHub-hosted runners** (the repository is public). `ci.yml` and the two lint workflows use the `xcode-27` arm64 image (Xcode 27.2, iOS 27.x simulators — the toolchain the project is developed against; `macos-26` only carries Xcode 26.x), and the Worker deploy workflow uses `ubuntu-latest`. Nothing in these workflows may depend on a machine the maintainers own: a job that needs a tool installs it, and the framework is fetched at the revision pinned in `framework-revision.txt`.
+- The only workflow still on the self-hosted `drel-ios` runner is `build-ipa.yml`: TestFlight signing needs the identities and profiles in the trusted machine's login keychain. Moving it means exporting the distribution certificate as a repository secret — a maintainer decision, never a side effect.
+- `.github/workflows/ci.yml` - 7 jobs (SwiftLint, Build, Smoke Tests, UI Fidelity, Design System Lint, Repository Conventions, Release Purity); Smoke Tests may need retry
 - Check: `gh run list --limit 5`
 
 ## Design System

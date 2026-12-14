@@ -17,7 +17,7 @@ permissions:
 jobs:
   validate:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: infra/cloudflare/drel-api-proxy
@@ -34,7 +34,7 @@ jobs:
   deploy:
     if: github.repository == 'dyyz1993/Drel' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: ubuntu-latest
     # The deploy job pauses here until a reviewer approves it in the
     # "production-api" environment; validate still runs without approval.
     environment: production-api

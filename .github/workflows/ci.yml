@@ -1,5 +1,12 @@
 name: CI
 
+# The repository is public, so every job here runs on GitHub-hosted runners.
+# `xcode-27` is the arm64 image with Xcode 27.2 and the iOS 27.x simulators,
+# the same toolchain the project is developed against; the `macos-26` image
+# only carries Xcode 26.x. Nothing in this workflow depends on a machine the
+# maintainers own. The one workflow that still does is build-ipa.yml: signing
+# for TestFlight needs the identities and profiles in a trusted keychain.
+
 on:
   push:
     branches: [main, master, develop]
@@ -22,7 +29,7 @@ jobs:
   swiftlint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: SwiftLint
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -43,7 +50,7 @@ jobs:
   build:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Build
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -58,7 +65,7 @@ jobs:
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
 
-      - name: Reclaim self-hosted build disk
+      - name: Reclaim build disk
         shell: bash
         run: python3 -c 'import shutil; shutil.rmtree("/tmp/wbk-rel-gate", ignore_errors=True); shutil.rmtree("build/BuildResults.xcresult", ignore_errors=True); shutil.rmtree("build/DerivedData", ignore_errors=True)'
 
@@ -107,7 +114,7 @@ jobs:
   smoke-tests:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Drel Smoke Tests
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     # SDKLabExperienceTests launches the app once per interface (23 launches):
     # 19 minutes end to end on a loaded machine, on top of the other suites.
     # 30 minutes could not hold one attempt plus the retry loop.
@@ -140,7 +147,8 @@ jobs:
           # simulator (created once per runner; other projects keep creating
           # and mutating shared sims, whose first-launch state breaks the
           # smoke test). Fall back to any iPhone not created by another
-          # project's CI jobs.
+          # project's CI jobs. A hosted runner has neither, so there the
+          # fallback is simply the first iPhone the image ships with.
           DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
           if [ -z "$DESTINATION" ]; then
             echo "::error::No available iOS Simulator device"
@@ -301,7 +309,7 @@ jobs:
   ui-fidelity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Drel UI Fidelity Tests
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 30
     needs: build
     continue-on-error: true
@@ -331,7 +339,8 @@ jobs:
           # simulator (created once per runner; other projects keep creating
           # and mutating shared sims, whose first-launch state breaks the
           # smoke test). Fall back to any iPhone not created by another
-          # project's CI jobs.
+          # project's CI jobs. A hosted runner has neither, so there the
+          # fallback is simply the first iPhone the image ships with.
           DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
           if [ -z "$DESTINATION" ]; then
             echo "::error::No available iOS Simulator device"
@@ -496,7 +505,7 @@ jobs:
   design-lint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🎨 Design System Lint
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 10
     needs: build
     steps:
@@ -544,7 +553,7 @@ jobs:
   repo-conventions:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 📋 Repository Conventions
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     # Mermaid rendering runs one Chrome launch per diagram (~2 min each with
     # a cold npm exec); give the eight diagrams headroom.
     timeout-minutes: 20
@@ -614,7 +623,7 @@ jobs:
   release-purity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🔒 Release Purity
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 20
     needs: build
     steps:
