@@ -116,9 +116,9 @@ jobs:
     name: Drel Smoke Tests
     runs-on: xcode-27
     # SDKLabExperienceTests launches the app once per interface (23 launches):
-    # 19 minutes end to end on a loaded machine, on top of the other suites.
-    # 30 minutes could not hold one attempt plus the retry loop.
-    timeout-minutes: 60
+    # ~25 minutes end to end on a hosted runner, on top of the other suites.
+    # Give room for a retry if a single network-dependent test flakes.
+    timeout-minutes: 90
     needs: build
     continue-on-error: true
     steps:
@@ -163,6 +163,18 @@ jobs:
           # `getLocation` with kCLErrorDomain 0).
           UDID="${DESTINATION#id=}"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          # Hosted macOS images default to en_US; UI tests check Chinese copy
+          # and system sheets ("关闭" / "取消" / "返回"), so seed the simulator's
+          # global preferences before booting SpringBoard.
+          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+          import pathlib, plistlib, sys
+          p = pathlib.Path(sys.argv[1])
+          p.parent.mkdir(parents=True, exist_ok=True)
+          data = plistlib.loads(p.read_bytes()) if p.exists() else {}
+          data["AppleLanguages"] = ["zh-Hans"]
+          data["AppleLocale"] = "zh_CN"
+          p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+          PY
           # XCTAutomationSupport logs every accessibility attribute it fetches
           # at Default level (518k lines in 14 minutes for one session). A
           # process that logs that much is quarantined by libtrace
@@ -348,6 +360,16 @@ jobs:
           fi
           echo "Using $DESTINATION"
           echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+          UDID="${DESTINATION#id=}"
+          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+          import pathlib, plistlib, sys
+          p = pathlib.Path(sys.argv[1])
+          p.parent.mkdir(parents=True, exist_ok=True)
+          data = plistlib.loads(p.read_bytes()) if p.exists() else {}
+          data["AppleLanguages"] = ["zh-Hans"]
+          data["AppleLocale"] = "zh_CN"
+          p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+          PY
       - name: Run UI Fidelity Tests (retry 3x)
         env:
           CI: "true"
