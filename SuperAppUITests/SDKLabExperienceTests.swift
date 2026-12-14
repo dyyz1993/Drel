@@ -511,14 +511,20 @@ final class SDKLabExperienceTests: XCTestCase {
     private func checkAppLink(_ line: inout Line) {
         let capsule = app.descendants(matching: .any)["browserManager.immersiveReturnButton"].firstMatch
         // A refusal is an action sheet (「无法打开…」) with the reason on it,
-        // or an alert.
+        // or an alert — Drel's own, or one iOS puts on the home screen.
         let sheet = app.sheets.firstMatch
         let alert = app.alerts.firstMatch
+        let systemAlert = springboard.alerts.firstMatch
         // Opening the immersive container is slow on a loaded hosted runner:
         // poll for a while, and answer as soon as the capsule is there.
         let deadline = Date().addingTimeInterval(45)
-        while Date() < deadline, !capsule.exists, !sheet.exists, !alert.exists {
+        while Date() < deadline, !capsule.exists, !sheet.exists, !alert.exists, !systemAlert.exists {
             RunLoop.current.run(until: Date().addingTimeInterval(0.7))
+        }
+        if systemAlert.exists, !capsule.exists, !sheet.exists, !alert.exists {
+            shoot("\(line.id)-system-alert")
+            line.verdict = "失败：iOS 弹了系统提示「\(systemAlert.label.prefix(160))」"
+            return
         }
         if capsule.exists {
             shoot("\(line.id)-opened")
@@ -532,7 +538,23 @@ final class SDKLabExperienceTests: XCTestCase {
         } else {
             shoot("\(line.id)-nothing")
             line.verdict = "失败：Drel 没有打开应用，也没有说明原因"
+            // The job log keeps only what reaches the assertion (xcpretty
+            // drops the runner's stdout), so the screen goes on the line.
+            line.note = "界面：\(outlineOfScreen())"
         }
+    }
+
+    /// What the app is showing, compressed: windows and anything that looks
+    /// like a control, a sheet or a page, cut to fit an assertion message.
+    private func outlineOfScreen() -> String {
+        let lines = app.debugDescription
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("Attributes:") && !$0.hasPrefix("Element subtree") }
+            .filter { $0.contains("Window") || $0.contains("Alert") || $0.contains("Sheet") || $0.contains("WebView")
+                || $0.contains("NavigationBar") || $0.contains("Button") }
+        let text = lines.prefix(28).joined(separator: " / ")
+        return text.isEmpty ? "（空）" : String(text.prefix(1400))
     }
 
     /// The verdict for one answer, or nil when it is what the table expects.
