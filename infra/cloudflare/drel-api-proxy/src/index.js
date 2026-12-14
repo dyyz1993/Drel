@@ -10,6 +10,7 @@ const HOP_BY_HOP_REQUEST_HEADERS = [
 
 import { ManagedPushRegistry, handleManagedPush } from "./managed-push.js";
 import { handleSdkLab } from "./sdk-lab.js";
+import { handleMCP } from "./mcp.js";
 import {
   GatewayManifestRegistry,
   gatewaySignerIsReady,
@@ -184,6 +185,11 @@ async function route(request, env) {
   // request keeps flowing to the upstream proxy, which makes the rollout —
   // and the rollback — a one-variable change.
   if (pushAtEdgeEnabled(env)) {
+    // The MCP surface shares the official push registry and comes first, so
+    // /mcp/<key> never reads as a Bark path.
+    const mcpResponse = await handleMCP(request, env);
+    if (mcpResponse) return mcpResponse;
+
     const edgeResponse = await handleOfficialPush(request, env);
     if (edgeResponse) return edgeResponse;
   }

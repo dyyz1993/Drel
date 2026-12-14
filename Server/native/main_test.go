@@ -347,6 +347,9 @@ func TestPushDiscoveryNegotiatesHTMLMarkdownAndJSON(t *testing.T) {
 		{"/" + deviceKey + ".md", "", "text/markdown", "# Drel Push Discovery"},
 		{"/" + deviceKey + "?format=markdown", "text/html", "text/markdown", "## Quick start"},
 		{"/" + deviceKey + "?format=json", "text/html", "application/json", `"schema":"drel.push-discovery.v1"`},
+		// The discovery document advertises the POST body and MCP surfaces.
+		{"/" + deviceKey + "?format=json", "text/html", "application/json", `"mcp":"https://push.example.test/mcp/` + deviceKey + `"`},
+		{"/" + deviceKey + ".md", "", "text/markdown", "## MCP (AI agents)"},
 	}
 	for _, check := range checks {
 		req := httptest.NewRequest(http.MethodGet, check.path, nil)

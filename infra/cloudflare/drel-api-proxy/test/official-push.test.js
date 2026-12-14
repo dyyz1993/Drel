@@ -447,6 +447,15 @@ test("a bark path GET with a title and body pushes instead of serving discovery"
     assert.match(discovery.headers.get("content-type") || "", /markdown/);
     assert.match(await discovery.text(), /Drel Push Discovery/);
     assert.equal(deliveries.length, 0);
+
+    // The discovery document advertises every way to use the address.
+    const discoveryJSON = await (await handleOfficialPush(new Request("https://edge/realkey1?format=json"), env)).json();
+    assert.deepEqual(discoveryJSON.api, {
+      get: "https://edge/realkey1/{title}/{body}",
+      post: "https://edge/push",
+      postKey: "https://edge/realkey1",
+      mcp: "https://edge/mcp/realkey1",
+    });
   } finally {
     globalThis.fetch = realFetch;
   }

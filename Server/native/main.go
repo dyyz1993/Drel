@@ -33,6 +33,8 @@ import (
 const (
 	envelopeSchema = "drel.push-envelope.v1"
 	// 2026-10-24: add the /self-hosted/pair QR pairing page.
+	// 2026-12-14: POST /<key> takes a form or JSON body; add the MCP surface
+	// (/mcp, /mcp/<key>) with the Bark-shaped `notify` tool.
 	serverVersion = "2026.12.14-go"
 )
 
@@ -606,21 +608,30 @@ var barkJSONNumberFields = map[string]bool{"badge": true, "volume": true, "ttl":
 
 func coerceBarkJSONFields(fields map[string]any) {
 	for name, value := range fields {
-		text, ok := value.(string)
-		if !ok {
-			continue
-		}
 		switch {
 		case barkJSONBoolFields[name]:
-			switch strings.ToLower(text) {
-			case "1", "true":
-				fields[name] = true
-			case "0", "false":
-				fields[name] = false
+			switch typed := value.(type) {
+			case string:
+				switch strings.ToLower(typed) {
+				case "1", "true":
+					fields[name] = true
+				case "0", "false":
+					fields[name] = false
+				}
+			case float64:
+				switch typed {
+				case 1:
+					fields[name] = true
+				case 0:
+					fields[name] = false
+				}
 			}
+			continue
 		case barkJSONNumberFields[name]:
-			if number, err := strconv.ParseFloat(text, 64); err == nil {
-				fields[name] = number
+			if text, ok := value.(string); ok {
+				if number, err := strconv.ParseFloat(text, 64); err == nil {
+					fields[name] = number
+				}
 			}
 		}
 	}
@@ -1310,10 +1321,10 @@ func (s *server) pushDiscovery(w http.ResponseWriter, r *http.Request, key strin
 	format := strings.ToLower(r.URL.Query().Get("format"))
 	if format == "json" {
 		w.Header().Set("x-robots-tag", "noindex, nofollow")
-		writeJSON(w, 200, map[string]any{"schema": "drel.push-discovery.v1", "name": "Drel Push Discovery", "pushURL": pushURL, "api": map[string]string{"get": pushURL + "/{title}/{body}", "post": base + "/push", "postKey": pushURL}, "documentation": "https://drel.app/self-hosted/", "source": "https://github.com/dyyz1993/Drel"})
+		writeJSON(w, 200, map[string]any{"schema": "drel.push-discovery.v1", "name": "Drel Push Discovery", "pushURL": pushURL, "api": map[string]string{"get": pushURL + "/{title}/{body}", "post": base + "/push", "postKey": pushURL, "mcp": base + "/mcp/" + key}, "documentation": "https://drel.app/self-hosted/", "source": "https://github.com/dyyz1993/Drel"})
 		return
 	}
-	markdown := "# Drel Push Discovery\n\nThis address sends notifications to one Drel installation. Treat it as a secret capability.\n\n## Quick start\n\n```sh\ncurl '" + pushURL + "/Build%20ready/Open%20Drel'\n```\n\n## References\n\n- Product: https://drel.app/\n- Self-hosting: https://drel.app/self-hosted/\n- Source (GitHub access required): https://github.com/dyyz1993/Drel\n"
+	markdown := "# Drel Push Discovery\n\nThis address sends notifications to one Drel installation. Treat it as a secret capability.\n\n## Quick start\n\n```sh\ncurl '" + pushURL + "/Build%20ready/Open%20Drel'\n```\n\n## POST\n\nThe key is already in the address; the content goes in the body (form or JSON).\n\n```sh\ncurl -X POST '" + pushURL + "' \\\n  -d 'title=Build ready&body=Open Drel&group=CI'\n```\n\n## MCP (AI agents)\n\n```sh\nclaude mcp add drel --transport http '" + base + "/mcp/" + key + "'\n```\n\n## References\n\n- Product: https://drel.app/\n- Self-hosting: https://drel.app/self-hosted/\n- Source (GitHub access required): https://github.com/dyyz1993/Drel\n"
 	if markdownPath || format == "markdown" || format == "md" || !strings.Contains(r.Header.Get("accept"), "text/html") {
 		w.Header().Set("content-type", "text/markdown; charset=utf-8")
 		w.Header().Set("cache-control", "no-store")
@@ -1322,7 +1333,7 @@ func (s *server) pushDiscovery(w http.ResponseWriter, r *http.Request, key strin
 		return
 	}
 	escapedURL := html.EscapeString(pushURL)
-	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Drel Push Discovery</title><style>body{font:16px system-ui;background:#f5f7fb;color:#172033;margin:0}.wrap{max-width:760px;margin:auto;padding:48px 20px}.card{background:white;border-radius:24px;padding:28px;box-shadow:0 18px 60px #17203318}h1{margin-top:0}label{display:block;margin:16px 0 6px}input,textarea{box-sizing:border-box;width:100%;padding:13px;border:1px solid #ccd3df;border-radius:12px;font:inherit}button{margin-top:18px;border:0;border-radius:999px;padding:13px 20px;background:#5b5cf0;color:white;font-weight:700}.muted{color:#697386}code{overflow-wrap:anywhere}a{color:#4d50d8}</style></head><body><main class="wrap"><section class="card"><p class="muted">Drel developer endpoint</p><h1>Drel Push Discovery</h1><p>Send a notification to this Drel installation. Keep this address private; anyone holding it can send notifications.</p><p><code>` + escapedURL + `</code></p><form id="push"><label>Title</label><input id="title" value="Build ready"><label>Body</label><textarea id="body">Open Drel to inspect the result.</textarea><label>URL (optional)</label><input id="url" type="url" placeholder="https://example.com"><button>Send test notification</button></form><p id="result" class="muted"></p><hr><p><a href="https://drel.app/self-hosted/">Self-hosting guide</a> · <a href="https://github.com/dyyz1993/Drel">Source repository (access required)</a> · <a href="?format=markdown">Markdown</a></p></section></main><script>push.onsubmit=async(e)=>{e.preventDefault();const p='` + escapedURL + `/'+encodeURIComponent(title.value)+'/'+encodeURIComponent(body.value);const q=url.value?'?url='+encodeURIComponent(url.value):'';result.textContent='Sending…';try{const r=await fetch(p+q,{headers:{accept:'application/json'}});result.textContent=r.ok?'Sent successfully':('Failed: '+r.status)}catch{result.textContent='Network request failed'}}</script></body></html>`
+	page := `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Drel Push Discovery</title><style>body{font:16px system-ui;background:#f5f7fb;color:#172033;margin:0}.wrap{max-width:760px;margin:auto;padding:48px 20px}.card{background:white;border-radius:24px;padding:28px;box-shadow:0 18px 60px #17203318}h1{margin-top:0}label{display:block;margin:16px 0 6px}input,textarea{box-sizing:border-box;width:100%;padding:13px;border:1px solid #ccd3df;border-radius:12px;font:inherit}button{margin-top:18px;border:0;border-radius:999px;padding:13px 20px;background:#5b5cf0;color:white;font-weight:700}.muted{color:#697386}code{overflow-wrap:anywhere}a{color:#4d50d8}</style></head><body><main class="wrap"><section class="card"><p class="muted">Drel developer endpoint</p><h1>Drel Push Discovery</h1><p>Send a notification to this Drel installation. Keep this address private; anyone holding it can send notifications.</p><p><code>` + escapedURL + `</code></p><p class="muted">AI agents: <code>claude mcp add drel --transport http ` + html.EscapeString(base+"/mcp/"+key) + `</code></p><form id="push"><label>Title</label><input id="title" value="Build ready"><label>Body</label><textarea id="body">Open Drel to inspect the result.</textarea><label>URL (optional)</label><input id="url" type="url" placeholder="https://example.com"><button>Send test notification</button></form><p id="result" class="muted"></p><hr><p><a href="https://drel.app/self-hosted/">Self-hosting guide</a> · <a href="https://github.com/dyyz1993/Drel">Source repository (access required)</a> · <a href="?format=markdown">Markdown</a></p></section></main><script>push.onsubmit=async(e)=>{e.preventDefault();const p='` + escapedURL + `/'+encodeURIComponent(title.value)+'/'+encodeURIComponent(body.value);const q=url.value?'?url='+encodeURIComponent(url.value):'';result.textContent='Sending…';try{const r=await fetch(p+q,{headers:{accept:'application/json'}});result.textContent=r.ok?'Sent successfully':('Failed: '+r.status)}catch{result.textContent='Network request failed'}}</script></body></html>`
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	w.Header().Set("cache-control", "no-store")
 	w.Header().Set("x-robots-tag", "noindex, nofollow")
@@ -1470,6 +1481,9 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/api/v1/gateway", method(http.MethodGet, s.gatewayConfig))
 	mux.HandleFunc("/api/v1/html-apps", s.htmlApps)
 	mux.HandleFunc("/api/v1/html-apps/", s.htmlAppDetail)
+	// The MCP surface owns /mcp; a bare "mcp" must never read as a device key.
+	mux.HandleFunc("/mcp", s.serveMCP)
+	mux.HandleFunc("/mcp/", s.serveMCP)
 	mux.HandleFunc("/", methods([]string{http.MethodGet, http.MethodPost}, s.barkPush))
 	return securityHeaders(mux)
 }
