@@ -386,13 +386,37 @@ final class SDKLabExperienceTests: XCTestCase {
     }
 
     private func closeShareSheet(_ line: inout Line) {
-        let close = app.buttons["关闭"].firstMatch
-        guard close.waitForExistence(timeout: 8) else {
+        let closeButtons = [app.buttons["关闭"].firstMatch, app.buttons["Close"].firstMatch]
+        // iOS 27's Liquid Glass UIActivityViewController removed the top-right
+        // Close ("关闭") button; detect the sheet via its ActivityListView or
+        // Copy action as well, then dismiss by tapping close or the backdrop.
+        let sheetIndicators: [XCUIElement] = closeButtons + [
+            app.otherElements["ActivityListView"].firstMatch,
+            app.buttons["拷贝"].firstMatch,
+            app.cells["拷贝"].firstMatch,
+            app.buttons["Copy"].firstMatch,
+            app.cells["Copy"].firstMatch
+        ]
+        let deadline = Date().addingTimeInterval(8)
+        var appeared = false
+        while Date() < deadline {
+            if sheetIndicators.contains(where: \.exists) {
+                appeared = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        guard appeared else {
             line.verdict = "失败：系统分享面板没有出现"
             return
         }
         shoot("\(line.id)-panel")
-        close.tap()
+        if let close = closeButtons.first(where: { $0.exists && $0.isHittable }) {
+            close.tap()
+        } else {
+            // Tap above the half-height share sheet to dismiss it on iOS 27.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        }
         line.note = "系统分享面板已出现并关闭"
     }
 

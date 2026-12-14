@@ -575,7 +575,7 @@ jobs:
   repo-conventions:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 📋 Repository Conventions
-    runs-on: xcode-27
+    runs-on: ubuntu-latest
     # Mermaid rendering runs one Chrome launch per diagram (~2 min each with
     # a cold npm exec); give the eight diagrams headroom.
     timeout-minutes: 20
