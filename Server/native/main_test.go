@@ -243,7 +243,7 @@ func TestBarkPostBodyCarriesContent(t *testing.T) {
 
 	// Bark documents a form-encoded body on POST /<key>: the copied push URL
 	// already carries the key, so the body alone must be enough content.
-	form := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader("body=%E6%8E%A8%E9%80%81%E5%86%85%E5%AE%B9&group=example&ttl=600"))
+	form := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader("body=%E6%8E%A8%E9%80%81%E5%86%85%E5%AE%B9&group=example&ttl=600&badge=1&call=0"))
 	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	formResponse := httptest.NewRecorder()
 	h.ServeHTTP(formResponse, form)
@@ -259,9 +259,15 @@ func TestBarkPostBodyCarriesContent(t *testing.T) {
 	if formPayload["body"] != "推送内容" || formPayload["group"] != "example" || formPayload["drelEnvelope"] != nil {
 		t.Fatalf("form POST payload wrong: %#v", formPayload)
 	}
+	// Form values arrive as strings; the app decodes strict JSON types, so
+	// they must reach APNs as the same types POST /push would carry.
+	if formPayload["ttl"] != float64(600) || formPayload["badge"] != float64(1) || formPayload["call"] != false {
+		t.Fatalf("form POST payload lost its field types: %#v", formPayload)
+	}
 
-	// Bark documents a JSON body on POST /<key> as well.
-	jsonPost := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader(`{"title":"Test Title","body":"Test Body"}`))
+	// Bark documents a JSON body on POST /<key> as well. "1" is accepted for
+	// a boolean and a numeric string for a number, like the form posture.
+	jsonPost := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader(`{"title":"Test Title","body":"Test Body","badge":1,"call":"1","ttl":"600"}`))
 	jsonPost.Header.Set("Content-Type", "application/json")
 	jsonResponse := httptest.NewRecorder()
 	h.ServeHTTP(jsonResponse, jsonPost)
@@ -276,6 +282,9 @@ func TestBarkPostBodyCarriesContent(t *testing.T) {
 	captured.mu.Unlock()
 	if jsonPayload["title"] != "Test Title" || jsonPayload["body"] != "Test Body" {
 		t.Fatalf("JSON POST payload wrong: %#v", jsonPayload)
+	}
+	if jsonPayload["badge"] != float64(1) || jsonPayload["call"] != true || jsonPayload["ttl"] != float64(600) {
+		t.Fatalf("JSON POST payload lost its field types: %#v", jsonPayload)
 	}
 
 	// A single path segment reads as the body (Bark semantics); JSON fields
@@ -315,6 +324,15 @@ func TestBarkPostBodyCarriesContent(t *testing.T) {
 	h.ServeHTTP(badResponse, bad)
 	if badResponse.Code != http.StatusBadRequest {
 		t.Fatalf("malformed JSON POST returned %d: %s", badResponse.Code, badResponse.Body.String())
+	}
+
+	// A JSON array is not a push object either.
+	array := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader(`[{"body":"nope"}]`))
+	array.Header.Set("Content-Type", "application/json")
+	arrayResponse := httptest.NewRecorder()
+	h.ServeHTTP(arrayResponse, array)
+	if arrayResponse.Code != http.StatusBadRequest {
+		t.Fatalf("array JSON POST returned %d: %s", arrayResponse.Code, arrayResponse.Body.String())
 	}
 }
 

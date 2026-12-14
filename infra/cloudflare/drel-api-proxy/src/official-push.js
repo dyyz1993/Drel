@@ -9,8 +9,10 @@
  * Surfaces implemented here, mirroring the Go wire contract:
  *
  *   POST /push                        JSON push (deviceKey or device_key)
- *   GET/POST /:key                    Bark discovery
- *   GET/POST /:key/:title             Bark path, no body
+ *   GET/POST /:key                    Bark discovery when nothing carries
+ *                                     content; a push whose content sits in a
+ *                                     form or JSON body otherwise
+ *   GET/POST /:key/:body              Bark path, body only
  *   GET/POST /:key/:title/:body       Bark path, full form
  *   POST /register                    device registry (token + key)
  *   POST /unregister                  remove a registration
@@ -397,18 +399,45 @@ async function readPushBodyFields(request) {
   }
 }
 
+// Bark spells booleans as "1" and numbers as bare digits, in form bodies and
+// often in JSON as well. The app decodes strict JSON types, so both are
+// coerced to what the same field carries on POST /push.
+const BOOL_PUSH_FIELDS = new Set(["isArchive", "call", "autoCopy", "delete"]);
+const NUMBER_PUSH_FIELDS = new Set(["badge", "volume", "ttl", "revision"]);
+const PUSH_FIELD_ALIASES = { appid: "appId", automaticallyCopy: "autoCopy" };
+
+/** Returns undefined when the value carries nothing usable for the field. */
+export function coercePushField(name, value) {
+  if (BOOL_PUSH_FIELDS.has(name)) {
+    if (value === true || value === 1 || value === "1" || value === "true") return true;
+    if (value === false || value === 0 || value === "0" || value === "false") return false;
+    return undefined;
+  }
+  if (NUMBER_PUSH_FIELDS.has(name)) {
+    if (value === "" || value === null || value === undefined) return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  if (typeof value === "object") return value;
+  return String(value);
+}
+
 /**
  * Fill push fields the path or query left empty. Path segments stay primary
  * because they are applied after this merge.
  */
-function mergePushFields(input, fields) {
-  for (const [name, value] of Object.entries(fields)) {
+export function mergePushFields(input, fields) {
+  for (const [rawName, rawValue] of Object.entries(fields ?? {})) {
+    const name = PUSH_FIELD_ALIASES[rawName] ?? rawName;
     if (!(name in input)) continue;
+    const value = coercePushField(name, rawValue);
+    if (value === undefined || value === null || value === "") continue;
     const current = input[name];
     if (current === "" || current === undefined || current === null) {
       input[name] = value;
     }
   }
+  return input;
 }
 
 /* ── The Durable Object: device registry plus per-key inbox history ── */

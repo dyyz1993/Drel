@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -574,20 +575,55 @@ func mergeBarkBodyFields(r *http.Request, input *pushRequest) (bool, error) {
 		applyBarkFormFields(input, values)
 		return true, nil
 	}
-	var probe any
-	if err := json.Unmarshal(raw, &probe); err != nil {
-		return true, err
-	}
-	if _, ok := probe.(map[string]any); !ok {
-		return true, errors.New("JSON body must be an object")
-	}
-	var fields pushRequest
+	var fields map[string]any
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return true, err
 	}
-	fields.normalize()
-	mergeBarkPushRequests(input, &fields)
+	if fields == nil {
+		return true, errors.New("JSON body must be an object")
+	}
+	coerceBarkJSONFields(fields)
+	normalized, err := json.Marshal(fields)
+	if err != nil {
+		return true, err
+	}
+	var decoded pushRequest
+	if err := json.Unmarshal(normalized, &decoded); err != nil {
+		return true, err
+	}
+	decoded.normalize()
+	mergeBarkPushRequests(input, &decoded)
 	return true, nil
+}
+
+// Bark spells booleans as "1" and numbers as bare digits, often in JSON as
+// well. The relay decodes strict JSON types, so coerce both to what POST
+// /push would have carried.
+var barkJSONBoolFields = map[string]bool{
+	"isArchive": true, "call": true, "autoCopy": true, "automaticallyCopy": true, "delete": true,
+}
+var barkJSONNumberFields = map[string]bool{"badge": true, "volume": true, "ttl": true, "revision": true}
+
+func coerceBarkJSONFields(fields map[string]any) {
+	for name, value := range fields {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		switch {
+		case barkJSONBoolFields[name]:
+			switch strings.ToLower(text) {
+			case "1", "true":
+				fields[name] = true
+			case "0", "false":
+				fields[name] = false
+			}
+		case barkJSONNumberFields[name]:
+			if number, err := strconv.ParseFloat(text, 64); err == nil {
+				fields[name] = number
+			}
+		}
+	}
 }
 
 // applyBarkFormFields mirrors queryPushRequest for form-encoded bodies,

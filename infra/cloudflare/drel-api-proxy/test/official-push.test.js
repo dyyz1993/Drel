@@ -499,25 +499,35 @@ test("a bark POST with a form or JSON body pushes instead of serving discovery",
     const form = await handleOfficialPush(new Request("https://edge/realkey1", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: "body=%E6%8E%A8%E9%80%81%E5%86%85%E5%AE%B9&group=example&ttl=600",
+      body: "body=%E6%8E%A8%E9%80%81%E5%86%85%E5%AE%B9&group=example&ttl=600&badge=1&call=0",
     }), env);
     assert.equal(form.status, 200);
     assert.equal((await form.json()).code, 200);
     assert.equal(deliveries.length, 1, "the form body must reach APNs exactly once");
     assert.equal(deliveries[0].body.aps.alert.body, "推送内容");
     assert.equal(deliveries[0].body.aps["thread-id"], "example");
+    // Form values arrive as strings; the app decodes strict JSON types, so
+    // they must reach APNs as the same types POST /push would carry.
+    assert.equal(deliveries[0].body.ttl, 600);
+    assert.equal(deliveries[0].body.badge, 1);
+    assert.equal(deliveries[0].body.aps.badge, 1);
+    assert.equal(deliveries[0].body.call, false);
 
-    // Bark's documented JSON posture.
+    // Bark's documented JSON posture. "1" is accepted for a boolean and a
+    // numeric string for a number, exactly like the form posture.
     deliveries.length = 0;
     const jsonPost = await handleOfficialPush(new Request("https://edge/realkey1", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Test Title", body: "Test Body" }),
+      body: JSON.stringify({ title: "Test Title", body: "Test Body", badge: 1, call: "1", ttl: "600" }),
     }), env);
     assert.equal(jsonPost.status, 200);
     assert.equal(deliveries.length, 1);
     assert.equal(deliveries[0].body.aps.alert.title, "Test Title");
     assert.equal(deliveries[0].body.aps.alert.body, "Test Body");
+    assert.equal(deliveries[0].body.badge, 1);
+    assert.equal(deliveries[0].body.call, true);
+    assert.equal(deliveries[0].body.ttl, 600);
 
     // Bark reads a single path segment as the body; JSON fields fill the rest.
     deliveries.length = 0;
