@@ -10,25 +10,164 @@ import SnapKit
 import UIKit
 import WebBridgeKit
 
-/// Bark-style usage sheet shown when the user copies a push address. The
-/// copied URL already carries the device key, so every example treats the
-/// address as the whole capability: GET path segments, a form POST, or a
-/// JSON POST, each with a real send-test button — senders never need to
-/// learn the /push route or the device_key field name.
-final class PushExampleSheetViewController: UIViewController {
+/// The postures the usage sheet demonstrates for one push address. The
+/// address already carries the device key, so none of them asks the sender
+/// to learn the /push route or the device_key field name.
+enum PushExamplePosture: Int, CaseIterable {
+    case get = 0
+    case post
+    case json
+    case mcp
 
-    private enum Example: Int, CaseIterable {
-        case get = 0
-        case post = 1
-        case json = 2
+    var title: String {
+        switch self {
+        case .get: return "GET"
+        case .post: return "POST"
+        case .json: return "JSON"
+        case .mcp: return "MCP"
+        }
     }
+}
+
+/// Builds the sample command, the matching test request and the outcome line
+/// for each posture. Pure functions, so the encoding rules are unit-tested
+/// without a view or a network.
+enum PushExampleCommand {
+
+    /// A copied command must survive being pasted into a shell as-is: curl
+    /// rejects a bare space in a URL and newer builds reject unencoded
+    /// punctuation, so every path and form segment is percent-encoded.
+    private static let unreserved: CharacterSet = {
+        var set = CharacterSet.alphanumerics
+        set.insert(charactersIn: "-._~")
+        return set
+    }()
+
+    static func encoded(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? value
+    }
+
+    /// `https://host/<key>` becomes `https://host/mcp/<key>`; nil when the
+    /// address is not that shape.
+    static func mcpURL(for pushURL: String) -> String? {
+        let base = pushURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let schemeEnd = base.range(of: "://")?.upperBound else { return nil }
+        let hostAndKey = base[schemeEnd...]
+        guard let slash = hostAndKey.lastIndex(of: "/") else { return nil }
+        let key = String(hostAndKey[hostAndKey.index(after: slash)...])
+        guard !key.isEmpty else { return nil }
+        return String(base[...slash]) + "mcp/" + key
+    }
+
+    static func command(_ example: PushExamplePosture, pushURL: String) -> String {
+        switch example {
+        case .get:
+            // An ASCII sample keeps the encoded URL readable; the encoding
+            // itself is what matters and is exercised by the test send.
+            return "curl '\(pushURL)/Build%20ready/Open%20Drel?group=Drel'"
+        case .post:
+            return "curl -X POST '\(pushURL)' \\\n  -d '\(formSample)'"
+        case .json:
+            return "curl -X POST '\(pushURL)' \\\n  -H 'Content-Type: application/json; charset=utf-8' \\\n  -d '\(jsonBody)'"
+        case .mcp:
+            guard let mcpURL = mcpURL(for: pushURL) else { return "" }
+            return "claude mcp add drel --transport http '\(mcpURL)'\n\n"
+                + "// Claude Code 以外的客户端（Cherry Studio、VS Code、Cursor…）\n"
+                + "{\"mcpServers\": {\"drel\": {\"type\": \"http\", \"url\": \"\(mcpURL)\"}}}"
+        }
+    }
+
+    /// The request the visible sample describes, so the test send proves
+    /// exactly the posture the user is about to copy.
+    static func request(_ example: PushExamplePosture, pushURL: String) -> URLRequest? {
+        var request: URLRequest
+        switch example {
+        case .get:
+            guard let url = URL(string: "\(pushURL)/\(encoded("Build ready"))/\(encoded("Open Drel"))?group=Drel") else { return nil }
+            request = URLRequest(url: url)
+        case .post:
+            guard let url = URL(string: pushURL) else { return nil }
+            request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = formBody.data(using: .utf8)
+
+        case .json:
+            guard let url = URL(string: pushURL) else { return nil }
+            request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            request.httpBody = jsonBody.data(using: .utf8)
+        case .mcp:
+            guard let url = mcpURL(for: pushURL).flatMap({ URL(string: $0) }) else { return nil }
+            request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+            request.httpBody = mcpCall.data(using: .utf8)
+        }
+        request.timeoutInterval = 15
+        return request
+    }
+
+    /// The line shown after a test send. A 200 is not enough: the Bark
+    /// surface answers a content-less request with a 200 discovery document
+    /// and delivers nothing, so success is only read from a JSON body that
+    /// says a push was accepted (or, for MCP, that the tool call succeeded).
+    static func outcome(_ example: PushExamplePosture, status: Int, data: Data?) -> (text: String, success: Bool) {
+        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        switch example {
+        case .mcp:
+            if let result = object?["result"] as? [String: Any] {
+                let failed = (result["isError"] as? Bool) ?? true
+                let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String
+                if failed {
+                    return (text.map { "发送失败：\($0)" } ?? "发送失败", false)
+                }
+                return ("已通过 MCP 发送，请查看手机通知", true)
+            }
+            if let message = (object?["error"] as? [String: Any])?["message"] as? String {
+                return ("发送失败：\(message)", false)
+            }
+            if status == 404 || status == 405 {
+                return ("该通道的服务端还不支持 MCP，自建服务端需升级到 2026.12.14 及以后", false)
+            }
+            return ("发送失败（HTTP \(status)）", false)
+        case .get, .post, .json:
+            guard status == 200, (object?["code"] as? Int) == 200 else {
+                let reason = (object?["error"] as? String).map { "：\($0)" } ?? ""
+                return ("发送失败（HTTP \(status)）\(reason)", false)
+            }
+            return ("已发送，请查看手机通知", true)
+        }
+    }
+
+    /// The sample shows the readable form; curl posts those bytes as-is. The
+    /// test request sends the same fields percent-encoded.
+    private static let formSample = "body=推送内容&group=Drel&copy=复制"
+    private static let formBody = "body=\(encoded("推送内容"))&group=Drel&copy=\(encoded("复制"))"
+
+    private static let jsonBody =
+        "{\n  \"title\": \"构建完成\",\n  \"body\": \"打开 Drel 查看详情\",\n  \"group\": \"Drel\"\n}"
+
+    /// One `notify` tool call, the same JSON-RPC body a real MCP client posts.
+    private static let mcpCall =
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
+        + "\"params\":{\"name\":\"notify\",\"arguments\":{"
+        + "\"title\":\"MCP test\",\"body\":\"Sent from the Drel usage sheet\",\"group\":\"Drel\"}}}"
+}
+
+/// Bark-style usage sheet shown when the user copies a push address: the
+/// sample command for each posture, a copy button, and a real test send so
+/// the address is proven before it is pasted anywhere.
+final class PushExampleSheetViewController: UIViewController {
 
     private let pushURL: String
     private let channelName: String
 
     private let titleLabel = UILabel()
     private let channelLabel = UILabel()
-    private let segment = UISegmentedControl(items: ["GET", "POST", "JSON"])
+    private let segment: UISegmentedControl
     private let codeView = UITextView()
     private let copyButton = UIButton(type: .system)
     private let sendButton = UIButton(type: .system)
@@ -39,6 +178,7 @@ final class PushExampleSheetViewController: UIViewController {
     init(pushURL: String, channelName: String) {
         self.pushURL = pushURL
         self.channelName = channelName
+        self.segment = UISegmentedControl(items: PushExamplePosture.allCases.map(\.title))
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -50,7 +190,7 @@ final class PushExampleSheetViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = ThemeTokens.Color.background
         setupLayout()
-        segment.selectedSegmentIndex = Example.post.rawValue
+        segment.selectedSegmentIndex = PushExamplePosture.post.rawValue
         segment.addTarget(self, action: #selector(exampleChanged), for: .valueChanged)
         copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
@@ -67,14 +207,19 @@ final class PushExampleSheetViewController: UIViewController {
     static func present(from presenting: UIViewController, channel: DrelPushChannel) {
         let sheet = PushExampleSheetViewController(pushURL: channel.pushURL, channelName: channel.name)
         sheet.modalPresentationStyle = .pageSheet
-        if let detents = sheet.sheetPresentationController {
-            detents.detents = [.medium()]
-            detents.prefersGrabberVisible = true
+        if let presentation = sheet.sheetPresentationController {
+            presentation.detents = [.medium(), .large()]
+            presentation.prefersGrabberVisible = true
+            presentation.prefersEdgeAttachedInCompactHeight = true
         }
         presenting.present(sheet, animated: true)
     }
 
     // MARK: - Layout
+
+    private var example: PushExamplePosture {
+        PushExamplePosture(rawValue: segment.selectedSegmentIndex) ?? .post
+    }
 
     private func setupLayout() {
         titleLabel.text = "使用示例"
@@ -107,6 +252,7 @@ final class PushExampleSheetViewController: UIViewController {
         resultLabel.numberOfLines = 0
         resultLabel.font = ThemeTokens.Typography.caption
         resultLabel.isHidden = true
+        resultLabel.accessibilityIdentifier = "pushExample.result"
 
         let buttonRow = UIStackView(arrangedSubviews: [copyButton, sendButton])
         buttonRow.axis = .horizontal
@@ -173,35 +319,6 @@ final class PushExampleSheetViewController: UIViewController {
         button.clipsToBounds = true
     }
 
-    // MARK: - Examples
-
-    private var currentCommand: String {
-        switch Example(rawValue: segment.selectedSegmentIndex) ?? .post {
-        case .get:
-            return "curl '\(pushURL)/构建完成/打开 Drel 查看详情?group=Drel'"
-        case .post:
-            return """
-            curl -X POST '\(pushURL)' \
-              -d 'body=推送内容&group=Drel&copy=复制'
-            """
-        case .json:
-            return """
-            curl -X POST '\(pushURL)' \
-              -H 'Content-Type: application/json; charset=utf-8' \
-              -d '{
-                "title": "构建完成",
-                "body": "打开 Drel 查看详情",
-                "group": "Drel"
-              }'
-            """
-        }
-    }
-
-    private func renderExample() {
-        codeView.text = currentCommand
-        resultLabel.isHidden = true
-    }
-
     // MARK: - Actions
 
     @objc private func exampleChanged() {
@@ -209,80 +326,38 @@ final class PushExampleSheetViewController: UIViewController {
     }
 
     @objc private func copyTapped() {
-        UIPasteboard.general.string = currentCommand
+        UIPasteboard.general.string = PushExampleCommand.command(example, pushURL: pushURL)
         HUDService.shared.showSuccess(withStatus: "已复制命令")
     }
 
     @objc private func sendTapped() {
-        guard let request = buildSendRequest() else {
+        guard let request = PushExampleCommand.request(example, pushURL: pushURL) else {
             showResult("地址无效，无法发送", success: false)
             return
         }
         sendButton.isEnabled = false
         resultLabel.isHidden = true
+        let example = self.example
         let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
             DispatchQueue.main.async {
-                self?.sendButton.isEnabled = true
-                self?.handleSendResponse(response: response, error: error)
+                guard let self else { return }
+                self.sendButton.isEnabled = true
+                if let error {
+                    self.showResult("发送失败：\(error.localizedDescription)", success: false)
+                    return
+                }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let outcome = PushExampleCommand.outcome(example, status: status, data: data)
+                self.showResult(outcome.text, success: outcome.success)
             }
         }
         sendTask = task
         task.resume()
     }
 
-    /// Builds the same request the visible sample describes, so the test
-    /// send proves exactly the posture the user is about to copy.
-    private func buildSendRequest() -> URLRequest? {
-        guard var components = URLComponents(string: pushURL) else { return nil }
-        let encoded = { (value: String) -> String in
-            value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
-        }
-        let body: String
-        switch Example(rawValue: segment.selectedSegmentIndex) ?? .post {
-        case .get:
-            components.percentEncodedPath = components.percentEncodedPath
-                + "/" + encoded("构建完成") + "/" + encoded("打开 Drel 查看详情")
-            components.queryItems = [URLQueryItem(name: "group", value: "Drel")]
-            body = ""
-        case .post:
-            body = "body=\(encoded("推送内容"))&group=Drel&copy=\(encoded("复制"))"
-        case .json:
-            body = """
-            {"title":"构建完成","body":"打开 Drel 查看详情","group":"Drel"}
-            """
-        }
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        switch Example(rawValue: segment.selectedSegmentIndex) ?? .post {
-        case .get:
-            request.httpMethod = "GET"
-        case .post:
-            request.httpMethod = "POST"
-            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body.data(using: .utf8)
-        case .json:
-            request.httpMethod = "POST"
-            request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body.data(using: .utf8)
-        }
-        return request
-    }
-
-    private func handleSendResponse(response: URLResponse?, error: Error?) {
-        if let error {
-            showResult("发送失败：\(error.localizedDescription)", success: false)
-            return
-        }
-        guard let http = response as? HTTPURLResponse else {
-            showResult("发送失败：无响应", success: false)
-            return
-        }
-        if http.statusCode == 200 {
-            showResult("已发送，请查看手机通知", success: true)
-        } else {
-            showResult("发送失败（HTTP \(http.statusCode)）", success: false)
-        }
+    private func renderExample() {
+        codeView.text = PushExampleCommand.command(example, pushURL: pushURL)
+        resultLabel.isHidden = true
     }
 
     private func showResult(_ message: String, success: Bool) {
