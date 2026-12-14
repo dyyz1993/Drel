@@ -121,7 +121,9 @@ jobs:
     # (measured 2026-12-14: 45 tests, 2226 s), so three attempts need 150.
     timeout-minutes: 150
     needs: build
-    continue-on-error: true
+    # No `continue-on-error`: these tests must be able to fail the run. A
+    # job marked continue-on-error reports success when its tests fail, which
+    # would also let the release gate (tools/require-ci-green.sh) publish.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -327,7 +329,7 @@ jobs:
     # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
     timeout-minutes: 60
     needs: build
-    continue-on-error: true
+    # Blocking, like the smoke job: a failing test must fail the run.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
