@@ -1,6 +1,6 @@
 # Drel 1.5.9 App Review Notes
 
-Status: prepared 2026-12-08 for build 186 (TestFlight).
+Status: updated 2026-12-12 for build 186 (TestFlight).
 
 ## What changed
 
@@ -26,19 +26,21 @@ surface a trusted web app can use, and finishes the SDK Lab:
   (WebBridgeKit 1.5.9; before, the scale was applied twice and a 3× device
   got nine times the pixels — about 19 million for a 393×600 pt panel).
 - Parameters: `edit` (default `true`), `format` (`webp` default, `jpeg`,
-  `png`), `quality` (1.0 = lossless for webp), `maxDimension` (0 = original).
+  `png`), `quality` (1.0 = lossless for webp), `maxDimension` (0 = original),
+  `notes` (`both` default, `image`, `separate`, `none`).
 - Annotation editor (redesigned in build 186) — pinch to zoom (1×–8×; at
-  1× the whole picture is visible; zoomed in, each side has room to park the
-  corner being annotated clear of the top bar and of the floating tool
-  unit), rectangle marks, freehand brush with three widths, mosaic,
-  multi-line text, undo, redo, clear, cancel. Back, undo, redo, clear and
-  send sit in a fixed bar at the top; the tools are a floating ball the
-  user can drag anywhere (one tap folds the row of tools beside it). "Send"
-  works with or without marks. It is host UI shipped in the app, not a web
-  view. The 找不同 example page asks for `scope: "screen"`, so its button
-  captures the app's whole interface, not only the half-sheet panel. The mosaic (build 175) downsamples
-  the dragged region and scales it back up, so what was under it is not
-  recoverable from the exported file; it reads no data and sends nothing.
+  1× the whole picture is visible edge-to-edge; zoomed in, each side has
+  room to park the corner being annotated clear of the top bar and dock),
+  colour-coded 24 pt numbered markers (①–⑩) with an in-place note bar and
+  hold-to-pick switcher, rectangle marks, freehand brush with three widths,
+  brush mosaic, multi-line text, undo, redo, cancel, and a green "完成"
+  confirm button. "完成" works with or without marks. It is host UI shipped
+  in the app, not a web view. The 找不同 example page asks for
+  `scope: "screen"` and `notes: "both"`, so its button captures the app's
+  whole interface and receives both the structured notes and the composed
+  notes image. The mosaic (build 175) downsamples the painted region and
+  scales it back up, so what was under it is not recoverable from the
+  exported file; it reads no data and sends nothing.
 - WebP encoding uses libwebp (BSD-3-Clause, Google), linked statically
   (+347 KB arm64 Release). It is listed in Third-Party Licenses. iOS cannot
   write WebP with ImageIO, which is why the library is needed.

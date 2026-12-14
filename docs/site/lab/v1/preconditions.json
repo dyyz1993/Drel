@@ -316,6 +316,13 @@
           "summary": "Drel ≥ 1.5.9"
         },
         {
+          "kind": "hostBuild",
+          "value": "1.5.9 (186)",
+          "title": "需要 Drel 1.5.9 (186) 及以上",
+          "detail": "编号说明（notes 参数、merged / original 字段）从这里起提供；更早的 1.5.9 只交回 url，忽略 notes。",
+          "summary": "Drel ≥ 1.5.9 (186)"
+        },
+        {
           "kind": "other",
           "value": null,
           "title": "网页应用需先声明能力",

@@ -35,6 +35,18 @@
       "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/1.4.6/docs/api/media-pick-v1.md",
       "downloadUrl": null,
       "install": "无需安装：宿主内置 BarkBridge，用 getCapabilities().actions.pickImage 发现能力"
+    },
+    {
+      "id": "capture-screenshot",
+      "name": "Capture Screenshot (captureScreenshot)",
+      "version": "1.0.0",
+      "sdkVersion": "1.5.12",
+      "category": "sdk",
+      "interface": "captureScreenshot",
+      "summary": "整屏截图 + 原生标注（captureScreenshot，协议 1）：编号说明、马赛克、画笔、框选、文字；结果为 wbk-blob:// 临时 URL，编号说明随图以文本和合成图两种形式交回。",
+      "docUrl": "https://github.com/dyyz1993/WebBridgeKit-Framework/blob/1.5.12/docs/api/capture-screenshot-v1.md",
+      "downloadUrl": null,
+      "install": "无需安装：宿主内置 BarkBridge，用 getCapabilities().actions.captureScreenshot 发现能力（notes 字段表示支持编号说明）"
     }
   ]
 }

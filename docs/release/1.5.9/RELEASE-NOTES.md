@@ -1,6 +1,6 @@
 # Drel 1.5.9 What's New
 
-Status: release notes for 1.5.9 (build 186), prepared 2026-12-08.
+Status: release notes for 1.5.9 (build 186), updated 2026-12-12.
 
 1.5.9 lets an authorized web app take a screenshot of itself and hand it back after the user marks it, so a chat can look at what is wrong in the UI.
 The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on every interface and seven example apps.
@@ -10,13 +10,13 @@ The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on ev
 ```text
 Drel 1.5.9 更新
 
-• 标注工具换成一枚悬浮球：显示当前工具，可拖到任意位置，点一下收起或展开旁边的工具；返回、撤销、重做、清空、发送移到顶部固定栏
-• 标注界面更醒目：面板底色更鲜明，撤销、重做用弯箭头，马赛克和框选的图标一眼能认；「文字」工具直接写文字，文字标注不再带底色框
-• 标注界面双指缩放：缩到最小（100%）能看到整张截图，放大到 8 倍查看细节；放大后四周留出足够余量，右下角等任何角落都能挪到屏幕中间来标注
+• 截图标注全新升级（编号说明 + 玻璃工具条）：点截图直接贴 24pt 多色编号（①–⑩ 每号不同颜色），顶部自动弹出说明框输入对应文字；按住「编号」按钮上滑可快速跳回已有编号；底部玻璃工具条支持左边缘竖排停靠或折叠，右下角实心绿「完成」一键交回
+• 编号说明支持「结构化文本 + 底部合成图」：网页可同时拿到带标注图、编号说明数组、说明排在截图下方的单张合成图（22pt 多色编号 + 清晰行距，保持真机 @3x 分辨率）以及无标注原图
+• 放大黑边与防漂移：100% 时整图铺满屏幕不晃动；双指放大（最高 8 倍）后可拖出四周黑边，左上角 / 右上角轻松避开顶栏按钮进行框选与标注；修复了缩放与拖动时标注位移偏移的问题
+• 马赛克升级为画笔涂抹打码（支持长按切换图标），框选、画笔（细/中/粗）、换行文字、撤销 / 重做一应俱全
 • 修复：在「找不同」等示例应用里点「截图并标注」，现在截的是整个应用画面（之前只截了半屏面板里的那一块）
 • 修复：在屏幕下半部点文字标注时，「完成」按钮被键盘挡住
 • 修复：网页应用查询能力列表（getCapabilities）时现在包含蓝牙（之前蓝牙能用，但列表里没有）
-• 新增画笔工具：细 / 中 / 粗三种笔触一键切换；新增「重做」；文字标注支持换行（Enter 换行，「完成」落图）；框选默认线宽更细
 
 • 已授权的网页应用可以截图反馈：点击页面上的按钮后弹出授权确认，截图进入标注界面，可双指放大、框选、打字、马赛克、撤销；可以直接发送，也可以标完再发
 • 马赛克是真正的打码：拖选的区域会被像素化，原内容不可还原，适合遮住密钥、手机号等
@@ -42,13 +42,13 @@ Drel 1.5.9 更新
 ```text
 Drel 1.5.9
 
-• The annotation tools are a floating ball: it shows the current tool, drags anywhere, and one tap folds the tools beside it away or back; back, undo, redo, clear and send sit in a fixed bar at the top
-• The editor stands out more: a more vivid surface, curved undo / redo arrows, and mosaic and frame glyphs that read at a glance; the text tool is the word 文字, and text marks no longer sit on a tinted box
-• Pinch zoom in the editor: zoomed all the way out (100%) the whole screenshot is visible, zoom in up to 8x for detail; zoomed in, every side has enough room that any corner — the bottom-right included — can be dragged to the middle to annotate
+• Redesigned screenshot annotation editor (numbered notes + glass dock): tap to place compact 24 pt colour-coded numbers (①–⑩, distinct colour per number) with an instant note field below the top bar; hold the number button and slide up to jump back to any placed number; the bottom glass dock folds or parks vertically on the left, with a solid green Done button on the right
+• Structured notes and composed image output: web apps can receive the marked picture, the typed notes array, a Retina-scale single composed image with spaced colour-matched notes underneath, and the clean original
+• Zoomed corner bands without mark drift: at 100% the screenshot fills the screen cleanly; zoomed in (up to 8x) black bands let top-left and top-right corners sit clear of the top bar for framing and marking, with marks staying glued to the picture across zoom and pan
+• Brush mosaic redaction (with long-press glyph choices), freehand brush (3 widths), frames, multi-line text, and undo/redo
 • Fixed: 截图并标注 in the 找不同 example now captures the whole app screen (it captured only the half-sheet panel's page)
 • Fixed: tapping a text mark in the lower half of the screen hid 完成 under the keyboard
 • Fixed: getCapabilities now lists Bluetooth (the feature worked, but the list did not show it)
-• New brush tool with three widths (fine / medium / thick), a redo button, text marks now support line breaks (Enter for a new line, Done to commit), and the rectangle defaults to a thinner line
 
 • Authorized web apps can now capture a screenshot for feedback: tap a button in the page, confirm the permission, annotate (pinch to zoom, rectangles, mosaic, text, undo), and send with or without marking
 • The mosaic is a real redaction: the dragged region is pixelated and the original content cannot be recovered, for keys, phone numbers and the like

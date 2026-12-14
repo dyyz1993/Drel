@@ -240,6 +240,7 @@ enum SDKLabPreconditions {
         // under `DREL_159_SCREEN_CAPTURE` (1.5.9).
         "captureScreenshot": [
             .hostBuild("1.5.9", "1.5.9 起提供；更早的版本返回「未开放」。"),
+            .hostBuild("1.5.9 (186)", "编号说明（notes 参数、merged / original 字段）从这里起提供；更早的 1.5.9 只交回 url，忽略 notes。"),
             Self.mediaDeclared,
         ],
         // `WebMediaPickerHandler`: the library source is a PHPickerViewController

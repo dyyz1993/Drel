@@ -1240,6 +1240,16 @@ const screenshot = {
   id: 'blob-1', url: 'wbk-blob://blob-1/screenshot.webp', name: 'screenshot.webp', mime: 'image/webp',
   size: 184320, width: 1170, height: 1800, format: 'webp', lossless: true, expiresAt: EPOCH + 10 * 60 * 1000,
 };
+// 1.5.9 build 186+: the notes the user typed beside the numbers, the composed
+// picture (notes under the screenshot) and the clean original. All three
+// blobs belong to the same task and expire together.
+const annotated = Object.assign({}, screenshot, {
+  notes: [{index: 1, text: '称呼写的是「李雷」，收货人却是「王小明」', x: 0.22, y: 0.27}],
+  merged: {id: 'blob-2', url: 'wbk-blob://blob-2/screenshot-notes.webp', name: 'screenshot-notes.webp', mime: 'image/webp',
+    size: 201216, width: 1170, height: 1924, format: 'webp', lossless: true, expiresAt: EPOCH + 10 * 60 * 1000},
+  original: {id: 'blob-3', url: 'wbk-blob://blob-3/screenshot-original.webp', name: 'screenshot-original.webp', mime: 'image/webp',
+    size: 180224, width: 1170, height: 1800, format: 'webp', lossless: true, expiresAt: EPOCH + 10 * 60 * 1000},
+});
 
 test('spot-the-bug: the capture sends native types and shows the picture that comes back', async () => {
   const lab = createExample(example('spot-the-bug'), {answer: async () => screenshot});
@@ -1248,7 +1258,7 @@ test('spot-the-bug: the capture sends native types and shows the picture that co
   lab.click('#capture');
   assert.equal(lab.node('#capture').disabled, true, 'one capture at a time');
   await settle();
-  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: true, scope: 'screen', format: 'webp', quality: 1}}]);
+  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: true, scope: 'screen', format: 'webp', quality: 1, notes: 'both'}}]);
   assert.equal(typeof lab.sent()[0].params.edit, 'boolean');
   assert.equal(typeof lab.sent()[0].params.quality, 'number');
   assert.equal(lab.node('#capture').disabled, false);
@@ -1256,6 +1266,39 @@ test('spot-the-bug: the capture sends native types and shows the picture that co
   assert.equal(lab.node('#result').hidden, false);
   assert.equal(lab.text('#shot-facts'), '1170 × 1800 · 180 KB · WEBP · 无损 · 临时文件，稍后过期');
   assert.equal(lab.text('#status'), '截图已交回页面（含你的标注）。');
+  // A host without the notes fields (1.5.9 before build 186) lists nothing and
+  // draws no composed picture.
+  assert.equal(lab.node('#shot-notes').hidden, true, 'no notes, no list');
+  assert.equal(lab.node('#merged').hidden, true, 'no composed picture, no second frame');
+});
+
+test('spot-the-bug: the notes the user typed are listed under the picture, with the composed picture', async () => {
+  const lab = createExample(example('spot-the-bug'), {answer: async () => annotated});
+  lab.click('#capture');
+  await settle();
+  assert.equal(lab.node('#shot-notes').hidden, false);
+  const items = lab.all('#shot-notes li');
+  assert.equal(items.length, 1, 'only the numbers with a note are listed');
+  assert.equal(items[0].querySelector('.n').textContent, '1', 'the same red number as on the picture');
+  assert.match(lab.text('#shot-notes'), /称呼写的是「李雷」，收货人却是「王小明」/);
+  assert.equal(lab.node('#merged').hidden, false, 'the composed picture is shown when the host made one');
+  assert.equal(lab.node('#merged-shot').getAttribute('src'), annotated.merged.url);
+  assert.equal(lab.node('#shot').getAttribute('src'), annotated.url, 'the marked picture stays the main one');
+  assert.equal(lab.text('#status'), '截图已交回页面（含你的标注和 1 条说明）。');
+});
+
+test('spot-the-bug: notes without a composed picture (notes: separate on an older host) list the text only', async () => {
+  const lab = createExample(example('spot-the-bug'), {answer: async () => Object.assign({}, screenshot, {
+    notes: [{index: 1, text: '合计算错了', x: 0.5, y: 0.6}, {index: 2, text: '日期不存在', x: 0.5, y: 0.7}],
+    merged: null, original: null,
+  })});
+  lab.click('#capture');
+  await settle();
+  assert.equal(lab.node('#shot-notes').hidden, false);
+  assert.equal(lab.all('#shot-notes li').length, 2);
+  assert.equal(lab.node('#merged').hidden, true, '`merged: null` draws no second frame');
+  assert.equal(lab.node('#merged-shot').getAttribute('src'), null);
+  assert.equal(lab.text('#status'), '截图已交回页面（含你的标注和 2 条说明）。');
 });
 
 test('spot-the-bug: the annotation step can be switched off', async () => {
@@ -1265,7 +1308,7 @@ test('spot-the-bug: the annotation step can be switched off', async () => {
   assert.equal(lab.node('#edit-toggle').getAttribute('aria-pressed'), 'false');
   lab.click('#capture');
   await settle();
-  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: false, scope: 'screen', format: 'webp', quality: 1}}]);
+  assert.deepEqual(lab.sent(), [{action: 'captureScreenshot', params: {edit: false, scope: 'screen', format: 'webp', quality: 1, notes: 'both'}}]);
 });
 
 test('spot-the-bug: cancelling the editor brings no picture back', async () => {

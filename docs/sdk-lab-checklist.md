@@ -64,11 +64,19 @@
 | 21 | captureScreenshot | 编辑器：画笔 | ✅（UI 单测） | ✅ | 185：笔迹实时可见 |
 | 21 | captureScreenshot | 编辑器：框选 | ✅（UI 测试） | — | 真机未画 |
 | 21 | captureScreenshot | 编辑器：文字（Enter 换行） | ✅（UI 测试 + 单测） | ✅ | 185：两行文字实时可见 |
-| 21 | captureScreenshot | 编辑器：笔触三档 | — | — | 没有测试 |
+| 21 | captureScreenshot | 编辑器：笔触三档 | — | — | 186 起改为长按画笔弹三档（工具条不再占格）；没有测试 |
 | 21 | captureScreenshot | 编辑器：撤销 / 重做 | ✅ | ✅ | |
-| 21 | captureScreenshot | 编辑器：清空 | ✅（UI 测试） | — | |
+| 21 | captureScreenshot | 编辑器：清空 | — | — | **186 起去掉**：撤销到底即可（用户定的工具清单里没有它） |
 | 21 | captureScreenshot | 编辑器：返回（取消） | ✅（UI 测试） | ✅ | 182 真机走过取消路径 |
 | 21 | captureScreenshot | 编辑器：双指缩放 / 四边余量 | — | — | **没有任何自动化**：模拟器 UI 测试和真机通道都没有双指原语 |
+| 21 | captureScreenshot | 编辑器 186：点图出编号 ① + 顶部说明框自动聚焦 | — | — | 待回填（原型 v3 定稿后的原生实现） |
+| 21 | captureScreenshot | 编辑器 186：点别的编号切过去、原文字保留；空说明 = 只有编号 | — | — | 待回填 |
+| 21 | captureScreenshot | 编辑器 186：任何工具下点编号 = 选中并切回编号工具 | — | — | 待回填 |
+| 21 | captureScreenshot | 编辑器 186：编号可拖动；黑边上点击无效 | — | — | 待回填 |
+| 21 | captureScreenshot | 编辑器 186：发送后 `notes` / `merged` / `original` 三个文件 | — | — | 待回填（框架 `WebCaptureNotesDeliveryTests` 已覆盖三 blob 与四种 notes 模式） |
+| 21 | captureScreenshot | 编辑器 186：把手点一下收起 / 拖到左侧竖排 | — | — | 待回填 |
+| 21 | captureScreenshot | 编辑器 186：马赛克 = 涂抹像素化（导出烘焙）+ 长按换图标 | — | — | 待回填 |
+| 21 | captureScreenshot | 编辑器 186：放大后四边可拖出黑边、松手不弹回 | — | — | 待回填（双指原语仍然没有） |
 | 22 | pickImage | 选择图片（image） | ✅ | ✅ | 185：系统选择器（私密访问说明）→ 取消 → `cancelled:true` |
 | 22 | pickImage | 拍照（camera） | — | — | 没有测试 |
 | 23 | pickVideo | 选择视频（video） | ✅ | ✅ | 185：选择器在「视频」标签 → 取消 → `cancelled:true` |
