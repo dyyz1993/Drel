@@ -32,7 +32,7 @@ import (
 const (
 	envelopeSchema = "drel.push-envelope.v1"
 	// 2026-10-24: add the /self-hosted/pair QR pairing page.
-	serverVersion = "2026.10.24-go"
+	serverVersion = "2026.12.14-go"
 )
 
 // qrcode-generator 1.4.4 (MIT) renders the pairing code client-side without
@@ -549,6 +549,189 @@ func queryPushRequest(deviceKey string, query url.Values) pushRequest {
 	return input
 }
 
+// mergeBarkBodyFields merges a Bark-style POST body (form-encoded or JSON)
+// into input, filling only the fields the path or query left empty. It
+// reports whether the request actually carried a body so barkPush can keep
+// serving the discovery document for body-less bare-key requests. The path
+// segments stay primary because barkPush applies them after this merge.
+func mergeBarkBodyFields(r *http.Request, input *pushRequest) (bool, error) {
+	if r.Method != http.MethodPost {
+		return false, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return true, err
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return false, nil
+	}
+	contentType := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(contentType, "application/x-www-form-urlencoded") {
+		values, err := url.ParseQuery(string(raw))
+		if err != nil {
+			return true, err
+		}
+		applyBarkFormFields(input, values)
+		return true, nil
+	}
+	var probe any
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return true, err
+	}
+	if _, ok := probe.(map[string]any); !ok {
+		return true, errors.New("JSON body must be an object")
+	}
+	var fields pushRequest
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return true, err
+	}
+	fields.normalize()
+	mergeBarkPushRequests(input, &fields)
+	return true, nil
+}
+
+// applyBarkFormFields mirrors queryPushRequest for form-encoded bodies,
+// filling only what the path or query left empty.
+func applyBarkFormFields(input *pushRequest, form url.Values) {
+	fill := func(dst *string, key string) {
+		if *dst == "" {
+			if v := form.Get(key); v != "" {
+				*dst = v
+			}
+		}
+	}
+	fill(&input.Schema, "schema")
+	fill(&input.Type, "type")
+	fill(&input.Title, "title")
+	fill(&input.Body, "body")
+	fill(&input.Subtitle, "subtitle")
+	fill(&input.Category, "category")
+	if input.Markdown == "" {
+		markdown := form.Get("markdown")
+		if markdown == "1" || strings.EqualFold(markdown, "true") {
+			markdown = form.Get("body")
+		}
+		input.Markdown = markdown
+	}
+	fill(&input.Sound, "sound")
+	if input.Badge == nil {
+		input.Badge = queryInt(form, "badge")
+	}
+	fill(&input.Icon, "icon")
+	fill(&input.Image, "image")
+	fill(&input.Group, "group")
+	fill(&input.ThreadID, "threadId")
+	fill(&input.URL, "url")
+	fill(&input.Copy, "copy")
+	if input.IsArchive == nil {
+		input.IsArchive = queryBool(form, "isArchive")
+	}
+	fill(&input.Level, "level")
+	if input.Volume == nil {
+		input.Volume = queryFloat(form, "volume")
+	}
+	if input.IsCall == nil {
+		input.IsCall = queryBool(form, "call")
+	}
+	if input.AutoCopy == nil {
+		input.AutoCopy = queryBool(form, "autoCopy")
+	}
+	if input.LegacyAutoCopy == nil {
+		input.LegacyAutoCopy = queryBool(form, "automaticallyCopy")
+	}
+	fill(&input.AppID, "appId")
+	fill(&input.LegacyAppID, "appid")
+	fill(&input.Route, "route")
+	fill(&input.Mode, "mode")
+	fill(&input.Display, "display")
+	fill(&input.VerificationCode, "verificationCode")
+	fill(&input.ExpiresAt, "expiresAt")
+	if input.TTL == nil {
+		input.TTL = queryFloat(form, "ttl")
+	}
+	fill(&input.ReplacementID, "id")
+	if input.IsDeleted == nil {
+		input.IsDeleted = queryBool(form, "delete")
+	}
+	fill(&input.ActionState, "actionState")
+	fill(&input.State, "state")
+	fill(&input.RequestID, "requestId")
+	fill(&input.ContentType, "contentType")
+	fill(&input.QRPayload, "qrPayload")
+	fill(&input.StatePath, "statePath")
+	if input.Revision == nil {
+		input.Revision = queryInt(form, "revision")
+	}
+	fill(&input.Presentation, "presentation")
+}
+
+// mergeBarkPushRequests merges a decoded JSON body into input the same way,
+// filling only what the path or query left empty.
+func mergeBarkPushRequests(input *pushRequest, fields *pushRequest) {
+	fill := func(dst *string, src string) {
+		if *dst == "" {
+			*dst = src
+		}
+	}
+	fill(&input.Schema, fields.Schema)
+	fill(&input.Type, fields.Type)
+	fill(&input.Title, fields.Title)
+	fill(&input.Body, fields.Body)
+	fill(&input.Subtitle, fields.Subtitle)
+	fill(&input.Category, fields.Category)
+	fill(&input.Markdown, fields.Markdown)
+	fill(&input.Sound, fields.Sound)
+	if input.Badge == nil {
+		input.Badge = fields.Badge
+	}
+	fill(&input.Icon, fields.Icon)
+	fill(&input.Image, fields.Image)
+	fill(&input.Group, fields.Group)
+	fill(&input.ThreadID, fields.ThreadID)
+	fill(&input.URL, fields.URL)
+	fill(&input.Copy, fields.Copy)
+	if input.IsArchive == nil {
+		input.IsArchive = fields.IsArchive
+	}
+	fill(&input.Level, fields.Level)
+	if input.Volume == nil {
+		input.Volume = fields.Volume
+	}
+	if input.IsCall == nil {
+		input.IsCall = fields.IsCall
+	}
+	if input.AutoCopy == nil {
+		input.AutoCopy = fields.AutoCopy
+	}
+	if input.LegacyAutoCopy == nil {
+		input.LegacyAutoCopy = fields.LegacyAutoCopy
+	}
+	fill(&input.AppID, fields.AppID)
+	fill(&input.LegacyAppID, fields.LegacyAppID)
+	fill(&input.Route, fields.Route)
+	fill(&input.Mode, fields.Mode)
+	fill(&input.Display, fields.Display)
+	fill(&input.VerificationCode, fields.VerificationCode)
+	fill(&input.ExpiresAt, fields.ExpiresAt)
+	if input.TTL == nil {
+		input.TTL = fields.TTL
+	}
+	fill(&input.ReplacementID, fields.ReplacementID)
+	if input.IsDeleted == nil {
+		input.IsDeleted = fields.IsDeleted
+	}
+	fill(&input.ActionState, fields.ActionState)
+	fill(&input.State, fields.State)
+	fill(&input.RequestID, fields.RequestID)
+	fill(&input.ContentType, fields.ContentType)
+	fill(&input.QRPayload, fields.QRPayload)
+	fill(&input.StatePath, fields.StatePath)
+	if input.Revision == nil {
+		input.Revision = fields.Revision
+	}
+	fill(&input.Presentation, fields.Presentation)
+}
+
 type apns struct {
 	cfg      config
 	key      *ecdsa.PrivateKey
@@ -998,7 +1181,20 @@ func (s *server) barkPush(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "not found")
 		return
 	}
-	if len(parts) == 1 && r.URL.Query().Get("body") == "" && r.URL.Query().Get("title") == "" {
+	input := queryPushRequest(parts[0], r.URL.Query())
+	// Bark sends content in a form-encoded or JSON body on POST /<key>.
+	// Merge those fields before the discovery check, or a copied push URL
+	// plus a body-only POST answers with the discovery document while the
+	// sender believes the notification was delivered.
+	bodyPresent, err := mergeBarkBodyFields(r, &input)
+	if err != nil {
+		writeError(w, 400, "invalid JSON push")
+		return
+	}
+	// The path carries the primary title/body; body and query parameters only
+	// fill what the path leaves out. A bare key with no content anywhere is
+	// the discovery surface (GET, or a body-less POST).
+	if len(parts) == 1 && !bodyPresent && input.Title == "" && input.Body == "" && input.URL == "" {
 		s.pushDiscovery(w, r, strings.TrimSuffix(parts[0], ".md"), strings.HasSuffix(parts[0], ".md"))
 		return
 	}
@@ -1006,7 +1202,6 @@ func (s *server) barkPush(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "APNs is not configured")
 		return
 	}
-	input := queryPushRequest(parts[0], r.URL.Query())
 	if len(parts) == 2 && input.Body == "" {
 		input.Body = parts[1]
 	}
@@ -1018,7 +1213,9 @@ func (s *server) barkPush(w http.ResponseWriter, r *http.Request) {
 			input.Body = parts[2]
 		}
 	}
-	if !input.hasDirectContentOrAction() {
+	// The edge Worker gates the Bark surface on title/body only; badge-only
+	// or delete-only payloads must go through POST /push, identically here.
+	if input.Title == "" && input.Body == "" {
 		writeError(w, 400, "a direct push needs a title, body, or supported action")
 		return
 	}
@@ -1077,7 +1274,7 @@ func (s *server) pushDiscovery(w http.ResponseWriter, r *http.Request, key strin
 	format := strings.ToLower(r.URL.Query().Get("format"))
 	if format == "json" {
 		w.Header().Set("x-robots-tag", "noindex, nofollow")
-		writeJSON(w, 200, map[string]any{"schema": "drel.push-discovery.v1", "name": "Drel Push Discovery", "pushURL": pushURL, "api": map[string]string{"get": pushURL + "/{title}/{body}", "post": base + "/push"}, "documentation": "https://drel.app/self-hosted/", "source": "https://github.com/dyyz1993/Drel"})
+		writeJSON(w, 200, map[string]any{"schema": "drel.push-discovery.v1", "name": "Drel Push Discovery", "pushURL": pushURL, "api": map[string]string{"get": pushURL + "/{title}/{body}", "post": base + "/push", "postKey": pushURL}, "documentation": "https://drel.app/self-hosted/", "source": "https://github.com/dyyz1993/Drel"})
 		return
 	}
 	markdown := "# Drel Push Discovery\n\nThis address sends notifications to one Drel installation. Treat it as a secret capability.\n\n## Quick start\n\n```sh\ncurl '" + pushURL + "/Build%20ready/Open%20Drel'\n```\n\n## References\n\n- Product: https://drel.app/\n- Self-hosting: https://drel.app/self-hosted/\n- Source (GitHub access required): https://github.com/dyyz1993/Drel\n"
@@ -1237,17 +1434,22 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/api/v1/gateway", method(http.MethodGet, s.gatewayConfig))
 	mux.HandleFunc("/api/v1/html-apps", s.htmlApps)
 	mux.HandleFunc("/api/v1/html-apps/", s.htmlAppDetail)
-	mux.HandleFunc("/", method(http.MethodGet, s.barkPush))
+	mux.HandleFunc("/", methods([]string{http.MethodGet, http.MethodPost}, s.barkPush))
 	return securityHeaders(mux)
 }
 func method(expected string, next http.HandlerFunc) http.HandlerFunc {
+	return methods([]string{expected}, next)
+}
+func methods(expected []string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != expected {
-			w.Header().Set("allow", expected)
-			writeError(w, 405, "method not allowed")
-			return
+		for _, m := range expected {
+			if r.Method == m {
+				next(w, r)
+				return
+			}
 		}
-		next(w, r)
+		w.Header().Set("allow", strings.Join(expected, ", "))
+		writeError(w, 405, "method not allowed")
 	}
 }
 func securityHeaders(next http.Handler) http.Handler {

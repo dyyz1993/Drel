@@ -371,6 +371,46 @@ export function queryPushRequest(deviceKey, searchParams) {
   };
 }
 
+/* ── Bark POST bodies (form-encoded or JSON on /:key[/:title[/:body]]) ── */
+
+/**
+ * Bark-compatible POST bodies carry push fields either form-encoded or as
+ * JSON. Returns a plain object of raw fields, {} when the request carries no
+ * usable body (GET or empty), and null when a JSON body cannot be parsed.
+ */
+async function readPushBodyFields(request) {
+  if (request.method !== "POST") return {};
+  const contentType = (request.headers.get("content-type") || "").toLowerCase();
+  const raw = await request.text();
+  if (!raw.trim()) return {};
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const fields = {};
+    for (const [name, value] of new URLSearchParams(raw)) fields[name] = value;
+    return fields;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fill push fields the path or query left empty. Path segments stay primary
+ * because they are applied after this merge.
+ */
+function mergePushFields(input, fields) {
+  for (const [name, value] of Object.entries(fields)) {
+    if (!(name in input)) continue;
+    const current = input[name];
+    if (current === "" || current === undefined || current === null) {
+      input[name] = value;
+    }
+  }
+}
+
 /* ── The Durable Object: device registry plus per-key inbox history ── */
 
 export class OfficialPushRegistry {
@@ -835,14 +875,27 @@ export async function handleOfficialPush(request, env) {
     const parsed = parseBarkPath(path);
     if (parsed) {
       const input = queryPushRequest(parsed.key, url.searchParams);
-      // The path carries the primary title/body; query parameters only fill
-      // what the path leaves out. Apply the path segments BEFORE the
-      // discovery check, or every /:key/:title/:body GET looks like a bare
-      // key and falls into the discovery document instead of pushing — the
-      // app's in-app test send hit exactly that and reported success on the
-      // 200 markdown response while nothing was ever delivered.
-      if (parsed.title) input.title = parsed.title;
-      if (parsed.body) input.body = parsed.body;
+      // Bark sends content in a form-encoded or JSON body on POST /<key>.
+      // Merge those fields before the discovery check, or a copied push URL
+      // plus a body-only POST answers with the discovery document while the
+      // sender believes the notification was delivered.
+      const bodyFields = await readPushBodyFields(request);
+      if (bodyFields === null) {
+        return failure(400, "invalid JSON push");
+      }
+      mergePushFields(input, bodyFields);
+      // Bark reads one path segment as the body and two as title+body, so a
+      // copied Bark URL behaves identically here. The path carries the
+      // primary title/body; body and query parameters only fill what the
+      // path leaves out. Apply the path segments BEFORE the discovery check,
+      // or every /:key/:title/:body GET looks like a bare key and falls into
+      // the discovery document instead of pushing — the app's in-app test
+      // send hit exactly that and reported success on the 200 markdown
+      // response while nothing was ever delivered.
+      const pathTitle = parsed.body !== "" ? parsed.title : "";
+      const pathBody = parsed.body !== "" ? parsed.body : parsed.title;
+      if (pathTitle) input.title = pathTitle;
+      if (pathBody) input.body = pathBody;
       if (!input.title && !input.body && !input.url) {
         return pushDiscovery(request, parsed, input);
       }
@@ -1164,7 +1217,7 @@ function pushDiscovery(request, parsed, input) {
       schema: "drel.push-discovery.v1",
       name: "Drel Push Discovery",
       pushURL,
-      api: { get: `${pushURL}/{title}/{body}`, post: `${url.origin}/push` },
+      api: { get: `${pushURL}/{title}/{body}`, post: `${url.origin}/push`, postKey: pushURL },
       documentation: "https://drel.app/docs/zh/",
       bridge: "https://drel.app/docs/bridge/",
       schemas: { messageV1: "https://drel.app/schemas/message-v1.schema.json", approvalSubmissionV1: "https://drel.app/schemas/approval-submission-v1.schema.json", approvalResponseV1: "https://drel.app/schemas/approval-response-v1.schema.json", approvalStatusV1: "https://drel.app/schemas/approval-status-v1.schema.json" },
