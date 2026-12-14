@@ -324,6 +324,15 @@ final class SDKLabExperienceTests: XCTestCase {
             state = settle(10)
             checkFullscreen(&line)
         case .immersiveApp:
+            // The page keeps its button disabled until Drel hands it the
+            // registered apps, and that list only arrives with the gateway
+            // bootstrap (network). A disabled button is in the accessibility
+            // tree like an enabled one, so "exists" says nothing: wait for
+            // enabled, and name the page's own reason when it never is.
+            guard waitEnabled(control, seconds: 150, line: &line) else {
+                app.terminate()
+                return line
+            }
             control.tap()
             checkAppLink(&line)
         }
@@ -488,6 +497,17 @@ final class SDKLabExperienceTests: XCTestCase {
     /// The page hands `drel://app` to Drel and never gets an answer itself:
     /// the proof is that Drel opened the app. Drel saying why it could not
     /// goes on the line and fails the entry.
+    /// Whether a web button became enabled in time. A disabled one is left
+    /// described on the line: its label is the page's own explanation.
+    private func waitEnabled(_ element: XCUIElement, seconds: TimeInterval, line: inout Line) -> Bool {
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: element)
+        let result = XCTWaiter().wait(for: [enabled], timeout: seconds)
+        if result == .completed { return true }
+        line.verdict = "失败：页面的按钮是禁用的「\(element.label)」（Drel 还没从网关拿到应用清单）"
+        shoot("\(line.id)-disabled")
+        return false
+    }
+
     private func checkAppLink(_ line: inout Line) {
         let capsule = app.descendants(matching: .any)["browserManager.immersiveReturnButton"].firstMatch
         // A refusal is an action sheet (「无法打开…」) with the reason on it,
