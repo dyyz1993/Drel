@@ -9,8 +9,10 @@
  * Surfaces implemented here, mirroring the Go wire contract:
  *
  *   POST /push                        JSON push (deviceKey or device_key)
- *   GET/POST /:key                    Bark discovery
- *   GET/POST /:key/:title             Bark path, no body
+ *   GET/POST /:key                    Bark discovery when nothing carries
+ *                                     content; a push whose content sits in a
+ *                                     form or JSON body otherwise
+ *   GET/POST /:key/:body              Bark path, body only
  *   GET/POST /:key/:title/:body       Bark path, full form
  *   POST /register                    device registry (token + key)
  *   POST /unregister                  remove a registration
@@ -371,6 +373,74 @@ export function queryPushRequest(deviceKey, searchParams) {
   };
 }
 
+/* ── Bark POST bodies (form-encoded or JSON on /:key[/:title[/:body]]) ── */
+
+/**
+ * Bark-compatible POST bodies carry push fields either form-encoded or as
+ * JSON. Returns a plain object of raw fields, {} when the request carries no
+ * usable body (GET or empty), and null when a JSON body cannot be parsed.
+ */
+async function readPushBodyFields(request) {
+  if (request.method !== "POST") return {};
+  const contentType = (request.headers.get("content-type") || "").toLowerCase();
+  const raw = await request.text();
+  if (!raw.trim()) return {};
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const fields = {};
+    for (const [name, value] of new URLSearchParams(raw)) fields[name] = value;
+    return fields;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+// Bark spells booleans as "1" and numbers as bare digits, in form bodies and
+// often in JSON as well. The app decodes strict JSON types, so both are
+// coerced to what the same field carries on POST /push.
+const BOOL_PUSH_FIELDS = new Set(["isArchive", "call", "autoCopy", "delete"]);
+const NUMBER_PUSH_FIELDS = new Set(["badge", "volume", "ttl", "revision"]);
+const PUSH_FIELD_ALIASES = { appid: "appId", automaticallyCopy: "autoCopy" };
+
+/** Returns undefined when the value carries nothing usable for the field. */
+export function coercePushField(name, value) {
+  if (BOOL_PUSH_FIELDS.has(name)) {
+    const word = typeof value === "string" ? value.toLowerCase() : value;
+    if (word === true || word === 1 || word === "1" || word === "true") return true;
+    if (word === false || word === 0 || word === "0" || word === "false") return false;
+    return undefined;
+  }
+  if (NUMBER_PUSH_FIELDS.has(name)) {
+    if (value === "" || value === null || value === undefined) return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  if (typeof value === "object") return value;
+  return String(value);
+}
+
+/**
+ * Fill push fields the path or query left empty. Path segments stay primary
+ * because they are applied after this merge.
+ */
+export function mergePushFields(input, fields) {
+  for (const [rawName, rawValue] of Object.entries(fields ?? {})) {
+    const name = PUSH_FIELD_ALIASES[rawName] ?? rawName;
+    if (!(name in input)) continue;
+    const value = coercePushField(name, rawValue);
+    if (value === undefined || value === null || value === "") continue;
+    const current = input[name];
+    if (current === "" || current === undefined || current === null) {
+      input[name] = value;
+    }
+  }
+  return input;
+}
+
 /* ── The Durable Object: device registry plus per-key inbox history ── */
 
 export class OfficialPushRegistry {
@@ -655,7 +725,7 @@ async function recordApproval(env, input) {
   });
 }
 
-async function lookupDevice(env, deviceKey) {
+export async function lookupDevice(env, deviceKey) {
   const stub = registryStub(env);
   if (!stub) return null;
   const response = await stub.fetch(
@@ -835,14 +905,27 @@ export async function handleOfficialPush(request, env) {
     const parsed = parseBarkPath(path);
     if (parsed) {
       const input = queryPushRequest(parsed.key, url.searchParams);
-      // The path carries the primary title/body; query parameters only fill
-      // what the path leaves out. Apply the path segments BEFORE the
-      // discovery check, or every /:key/:title/:body GET looks like a bare
-      // key and falls into the discovery document instead of pushing — the
-      // app's in-app test send hit exactly that and reported success on the
-      // 200 markdown response while nothing was ever delivered.
-      if (parsed.title) input.title = parsed.title;
-      if (parsed.body) input.body = parsed.body;
+      // Bark sends content in a form-encoded or JSON body on POST /<key>.
+      // Merge those fields before the discovery check, or a copied push URL
+      // plus a body-only POST answers with the discovery document while the
+      // sender believes the notification was delivered.
+      const bodyFields = await readPushBodyFields(request);
+      if (bodyFields === null) {
+        return failure(400, "invalid JSON push");
+      }
+      mergePushFields(input, bodyFields);
+      // Bark reads one path segment as the body and two as title+body, so a
+      // copied Bark URL behaves identically here. The path carries the
+      // primary title/body; body and query parameters only fill what the
+      // path leaves out. Apply the path segments BEFORE the discovery check,
+      // or every /:key/:title/:body GET looks like a bare key and falls into
+      // the discovery document instead of pushing — the app's in-app test
+      // send hit exactly that and reported success on the 200 markdown
+      // response while nothing was ever delivered.
+      const pathTitle = parsed.body !== "" ? parsed.title : "";
+      const pathBody = parsed.body !== "" ? parsed.body : parsed.title;
+      if (pathTitle) input.title = pathTitle;
+      if (pathBody) input.body = pathBody;
       if (!input.title && !input.body && !input.url) {
         return pushDiscovery(request, parsed, input);
       }
@@ -876,6 +959,10 @@ function isReservedPath(path) {
     path.startsWith("/ws/") ||
     path.startsWith("/message") ||
     path.startsWith("/packages") ||
+    // The MCP surface (src/mcp.js) owns /mcp; a nested path under it must
+    // never read as a device key.
+    path === "/mcp" ||
+    path.startsWith("/mcp/") ||
     path === "/favicon.ico" ||
     path === "/robots.txt" ||
     path === "/sitemap.xml"
@@ -1103,7 +1190,7 @@ async function authorizePlainPush(env, input, init) {
   return null;
 }
 
-async function deliverPushRequest(env, input, origin, init = {}) {
+export async function deliverPushRequest(env, input, origin, init = {}) {
   const validationError = validatePushRequest(input);
   if (validationError) return failure(400, validationError);
   if (!edgeSignerReady(env)) {
@@ -1164,7 +1251,12 @@ function pushDiscovery(request, parsed, input) {
       schema: "drel.push-discovery.v1",
       name: "Drel Push Discovery",
       pushURL,
-      api: { get: `${pushURL}/{title}/{body}`, post: `${url.origin}/push` },
+      api: {
+        get: `${pushURL}/{title}/{body}`,
+        post: `${url.origin}/push`,
+        postKey: pushURL,
+        mcp: `${url.origin}/mcp/${parsed.key}`,
+      },
       documentation: "https://drel.app/docs/zh/",
       bridge: "https://drel.app/docs/bridge/",
       schemas: { messageV1: "https://drel.app/schemas/message-v1.schema.json", approvalSubmissionV1: "https://drel.app/schemas/approval-submission-v1.schema.json", approvalResponseV1: "https://drel.app/schemas/approval-response-v1.schema.json", approvalStatusV1: "https://drel.app/schemas/approval-status-v1.schema.json" },
@@ -1185,6 +1277,21 @@ function pushDiscovery(request, parsed, input) {
     "```sh",
     `curl '${pushURL}/Build%20ready/Open%20Drel'`,
     "```",
+    "",
+    "## POST",
+    "",
+    "The key is already in the address; the content goes in the body (form or JSON).",
+    "",
+    "```sh",
+    `curl -X POST '${pushURL}' \\`,
+    "  -d 'title=Build ready&body=Open Drel&group=CI'",
+    "```",
+    "",
+    "## MCP (AI agents)",
+    "",
+    "```sh",
+    `claude mcp add drel --transport http '${url.origin}/mcp/${parsed.key}'`,
+    "```",
   ].join("\n");
   if (parsed.markdown || format === "markdown" || format === "md" || !request.headers.get("accept")?.includes("text/html")) {
     return new Response(markdown, {
@@ -1195,7 +1302,7 @@ function pushDiscovery(request, parsed, input) {
       },
     });
   }
-  const html = `<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Drel 推送开发指南</title><style>body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;max-width:720px;margin:48px auto;padding:0 24px;color:#202a45}a{color:#4c57e8}code{background:#f1f3fb;padding:2px 5px;border-radius:5px}.box{background:#f4f5ff;border-radius:14px;padding:18px}</style></head><body><h1>Drel 推送开发指南</h1><p>这是你的个人推送地址。它相当于发送通知的密钥，请勿公开分享。</p><div class="box"><strong>从这里开始</strong><ul><li><a href="https://drel.app/docs/zh/">中文快速入门、curl 示例与版本说明</a></li><li><a href="https://drel.app/docs/push/">Push API 参考</a></li><li><a href="https://drel.app/docs/bridge/">Bridge API 参考</a></li><li><a href="https://drel.app/schemas/message-v1.schema.json">下载消息 Schema v1</a></li></ul></div><p>不带消息参数访问本页不会发送通知。发送时请从 Drel 复制个人地址并参照指南填写；不要把地址粘贴到公共代码或日志。</p></body></html>`;
+  const html = `<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Drel 推送开发指南</title><style>body{font:16px/1.7 -apple-system,BlinkMacSystemFont,sans-serif;max-width:720px;margin:48px auto;padding:0 24px;color:#202a45}a{color:#4c57e8}code{background:#f1f3fb;padding:2px 5px;border-radius:5px}.box{background:#f4f5ff;border-radius:14px;padding:18px}</style></head><body><h1>Drel 推送开发指南</h1><p>这是你的个人推送地址。它相当于发送通知的密钥，请勿公开分享。</p><div class="box"><strong>从这里开始</strong><ul><li><a href="https://drel.app/docs/zh/">中文快速入门、curl 示例与版本说明</a></li><li><a href="https://drel.app/docs/push/">Push API 参考</a></li><li><a href="https://drel.app/docs/bridge/">Bridge API 参考</a></li><li><a href="https://drel.app/schemas/message-v1.schema.json">下载消息 Schema v1</a></li></ul></div><p>地址里已经带着你的推送标识，内容放在请求体即可：<code>curl -X POST '地址' -d 'title=标题&amp;body=内容'</code>。让 AI 助手直接发通知：<code>claude mcp add drel --transport http ${url.origin}/mcp/${parsed.key}</code></p><p>不带消息参数访问本页不会发送通知。发送时请从 Drel 复制个人地址并参照指南填写；不要把地址粘贴到公共代码或日志。</p></body></html>`;
   return new Response(html, { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer",

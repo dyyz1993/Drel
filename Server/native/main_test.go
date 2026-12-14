@@ -237,6 +237,105 @@ func TestBarkURLUsesTheDirectDeliveryPath(t *testing.T) {
 	}
 }
 
+func TestBarkPostBodyCarriesContent(t *testing.T) {
+	s, captured := newEndToEndServer(t)
+	h, deviceKey := pairAndRegister(t, s)
+
+	// Bark documents a form-encoded body on POST /<key>: the copied push URL
+	// already carries the key, so the body alone must be enough content.
+	form := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader("body=%E6%8E%A8%E9%80%81%E5%86%85%E5%AE%B9&group=example&ttl=600&badge=1&call=0"))
+	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	formResponse := httptest.NewRecorder()
+	h.ServeHTTP(formResponse, form)
+	if formResponse.Code != http.StatusOK {
+		t.Fatalf("form POST returned %d: %s", formResponse.Code, formResponse.Body.String())
+	}
+	captured.mu.Lock()
+	if len(captured.requests) != 1 {
+		t.Fatalf("expected one APNs request after form POST, got %d", len(captured.requests))
+	}
+	formPayload := captured.requests[0]
+	captured.mu.Unlock()
+	if formPayload["body"] != "推送内容" || formPayload["group"] != "example" || formPayload["drelEnvelope"] != nil {
+		t.Fatalf("form POST payload wrong: %#v", formPayload)
+	}
+	// Form values arrive as strings; the app decodes strict JSON types, so
+	// they must reach APNs as the same types POST /push would carry.
+	if formPayload["ttl"] != float64(600) || formPayload["badge"] != float64(1) || formPayload["call"] != false {
+		t.Fatalf("form POST payload lost its field types: %#v", formPayload)
+	}
+
+	// Bark documents a JSON body on POST /<key> as well. "1" is accepted for
+	// a boolean and a numeric string for a number, like the form posture.
+	jsonPost := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader(`{"title":"Test Title","body":"Test Body","badge":1,"call":"1","ttl":"600"}`))
+	jsonPost.Header.Set("Content-Type", "application/json")
+	jsonResponse := httptest.NewRecorder()
+	h.ServeHTTP(jsonResponse, jsonPost)
+	if jsonResponse.Code != http.StatusOK {
+		t.Fatalf("JSON POST returned %d: %s", jsonResponse.Code, jsonResponse.Body.String())
+	}
+	captured.mu.Lock()
+	if len(captured.requests) != 2 {
+		t.Fatalf("expected two APNs requests after JSON POST, got %d", len(captured.requests))
+	}
+	jsonPayload := captured.requests[1]
+	captured.mu.Unlock()
+	if jsonPayload["title"] != "Test Title" || jsonPayload["body"] != "Test Body" {
+		t.Fatalf("JSON POST payload wrong: %#v", jsonPayload)
+	}
+	if jsonPayload["badge"] != float64(1) || jsonPayload["call"] != true || jsonPayload["ttl"] != float64(600) {
+		t.Fatalf("JSON POST payload lost its field types: %#v", jsonPayload)
+	}
+
+	// A single path segment reads as the body (Bark semantics); JSON fields
+	// fill the rest.
+	mixed := httptest.NewRequest(http.MethodPost, "/"+deviceKey+"/Path%20seg%20body", strings.NewReader(`{"title":"JSON title"}`))
+	mixed.Header.Set("Content-Type", "application/json")
+	mixedResponse := httptest.NewRecorder()
+	h.ServeHTTP(mixedResponse, mixed)
+	if mixedResponse.Code != http.StatusOK {
+		t.Fatalf("mixed POST returned %d: %s", mixedResponse.Code, mixedResponse.Body.String())
+	}
+	captured.mu.Lock()
+	mixedPayload := captured.requests[2]
+	count := len(captured.requests)
+	captured.mu.Unlock()
+	if mixedPayload["title"] != "JSON title" || mixedPayload["body"] != "Path seg body" {
+		t.Fatalf("mixed POST payload wrong: %#v", mixedPayload)
+	}
+
+	// A body-less bare-key POST still serves discovery and pushes nothing.
+	bare := httptest.NewRequest(http.MethodPost, "/"+deviceKey+"?format=json", nil)
+	bareResponse := httptest.NewRecorder()
+	h.ServeHTTP(bareResponse, bare)
+	if bareResponse.Code != http.StatusOK || !strings.Contains(bareResponse.Body.String(), "drel.push-discovery.v1") {
+		t.Fatalf("bare POST served %d: %s", bareResponse.Code, bareResponse.Body.String())
+	}
+	captured.mu.Lock()
+	defer captured.mu.Unlock()
+	if len(captured.requests) != count {
+		t.Fatalf("bare POST delivered a push: %#v", captured.requests)
+	}
+
+	// Malformed JSON is a client error, not a silent discovery page.
+	bad := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader("{not-json"))
+	bad.Header.Set("Content-Type", "application/json")
+	badResponse := httptest.NewRecorder()
+	h.ServeHTTP(badResponse, bad)
+	if badResponse.Code != http.StatusBadRequest {
+		t.Fatalf("malformed JSON POST returned %d: %s", badResponse.Code, badResponse.Body.String())
+	}
+
+	// A JSON array is not a push object either.
+	array := httptest.NewRequest(http.MethodPost, "/"+deviceKey, strings.NewReader(`[{"body":"nope"}]`))
+	array.Header.Set("Content-Type", "application/json")
+	arrayResponse := httptest.NewRecorder()
+	h.ServeHTTP(arrayResponse, array)
+	if arrayResponse.Code != http.StatusBadRequest {
+		t.Fatalf("array JSON POST returned %d: %s", arrayResponse.Code, arrayResponse.Body.String())
+	}
+}
+
 func TestPushDiscoveryNegotiatesHTMLMarkdownAndJSON(t *testing.T) {
 	s, _ := newEndToEndServer(t)
 	h, deviceKey := pairAndRegister(t, s)
@@ -248,6 +347,9 @@ func TestPushDiscoveryNegotiatesHTMLMarkdownAndJSON(t *testing.T) {
 		{"/" + deviceKey + ".md", "", "text/markdown", "# Drel Push Discovery"},
 		{"/" + deviceKey + "?format=markdown", "text/html", "text/markdown", "## Quick start"},
 		{"/" + deviceKey + "?format=json", "text/html", "application/json", `"schema":"drel.push-discovery.v1"`},
+		// The discovery document advertises the POST body and MCP surfaces.
+		{"/" + deviceKey + "?format=json", "text/html", "application/json", `"mcp":"https://push.example.test/mcp/` + deviceKey + `"`},
+		{"/" + deviceKey + ".md", "", "text/markdown", "## MCP (AI agents)"},
 	}
 	for _, check := range checks {
 		req := httptest.NewRequest(http.MethodGet, check.path, nil)

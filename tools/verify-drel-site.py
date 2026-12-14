@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
@@ -409,12 +410,17 @@ def check_lab_pages(site: Site, failures: list[str]) -> int:
         if node is None:
             failures.append(f"[lab] {rel}: node is required to parse its script")
             continue
-        result = subprocess.run(
-            [node, "--check", "/dev/stdin"],
-            input="\n".join(scripts),
-            text=True,
-            capture_output=True,
-        )
+        # `node --check /dev/stdin` works on macOS but not on Linux (the
+        # ubuntu-latest runner answers a module read error for every page),
+        # so parse from a real temp file with a .js extension instead.
+        with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as handle:
+            handle.write("\n".join(scripts))
+            handle.flush()
+            result = subprocess.run(
+                [node, "--check", handle.name],
+                text=True,
+                capture_output=True,
+            )
         if result.returncode != 0:
             first_error = next(
                 (line for line in result.stderr.splitlines() if "SyntaxError" in line),

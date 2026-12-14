@@ -66,7 +66,7 @@
       </div>
       <div class="sidebar-group">
         <div class="sidebar-group-title">Agent Tooling</div>
-        <a href="/skills/drel-app-development/" class="sidebar-item">Drel Skill <span class="sidebar-badge">v1.3</span></a>
+        <a href="/skills/drel-app-development/" class="sidebar-item">Drel Skill <span class="sidebar-badge">v1.4</span></a>
       </div>
     </aside>
 
@@ -130,6 +130,7 @@
                 <tr><td>Bark-compatible path</td><td><code>GET /&lt;key&gt;/&lt;title&gt;/&lt;body&gt;</code></td><td>Simple shell scripts and curl with scalar query parameters.</td></tr>
                 <tr><td>Bark-compatible POST</td><td><code>POST /&lt;key&gt;</code></td><td>Form or JSON request bodies while keeping the device key in the path.</td></tr>
                 <tr><td>Structured JSON</td><td><code>POST /push</code></td><td>Use for structured parameters, including <code>params</code>, rich content, and app routes.</td></tr>
+                <tr><td>MCP</td><td><code>POST /mcp/&lt;key&gt;</code></td><td>Let an AI agent send notifications with one <code>notify</code> tool. See <a href="#mcp">the MCP section</a>.</td></tr>
               </tbody>
             </table>
           </div>
@@ -137,6 +138,14 @@
           <pre class="docs-code">curl "https://api.drel.app/YOUR_KEY/Build%20complete/Open%20the%20report" -G \
   --data-urlencode "url=https://tools.example/release/42" \
   --data-urlencode "mode=immersive"</pre>
+
+          <p>The same address takes the content as a form or JSON body, so a script never needs a <code>device_key</code> field or a separate route:</p>
+
+          <pre class="docs-code">curl -X POST https://api.drel.app/YOUR_KEY \
+  -d 'title=Build complete' -d 'body=Open the report' -d 'group=CI'
+
+curl -X POST https://api.drel.app/YOUR_KEY -H 'content-type: application/json' \
+  -d '{ "title": "Build complete", "body": "Open the report", "group": "CI" }'</pre>
 
           <pre class="docs-code">curl https://api.drel.app/push -H 'content-type: application/json' -d '{
   "deviceKey": "YOUR_KEY",
@@ -146,6 +155,51 @@
   "mode": "immersive",
   "params": { "build": "42" }
 }'</pre>
+        </section>
+
+        <section id="mcp">
+          <h2>Let an AI agent send notifications</h2>
+          <p>The MCP endpoint turns a push address into a tool an agent can call. The device key stays in the URL, so the agent never has to learn a field name or a route. It speaks MCP Streamable HTTP and exposes one tool, <code>notify</code>, with the same arguments as Bark's MCP server — a prompt written for Bark keeps working once the URL is swapped.</p>
+          <div class="docs-table">
+            <table>
+              <thead>
+                <tr><th>Endpoint</th><th>Recipient</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>https://api.drel.app/mcp/&lt;key&gt;</code></td><td>Fixed by the URL. This is the address to give a client.</td></tr>
+                <tr><td><code>https://api.drel.app/mcp</code></td><td>Named per call with a <code>device_key</code> argument.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <pre class="docs-code">claude mcp add drel --transport http https://api.drel.app/mcp/YOUR_KEY</pre>
+          <pre class="docs-code">{
+  "mcpServers": {
+    "drel": { "type": "http", "url": "https://api.drel.app/mcp/YOUR_KEY" }
+  }
+}</pre>
+          <p>The second form is what Claude Code, Cursor, Cherry Studio and other MCP clients accept in their JSON config. A self-hosted relay has the same shape, <code>https://push.example.com/mcp/&lt;key&gt;</code>, from relay version <code>2026.12.14</code>.</p>
+          <div class="docs-table">
+            <table>
+              <thead>
+                <tr><th>Argument</th><th>Meaning</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>title</code> · <code>subtitle</code> · <code>body</code></td><td>What the notification says.</td></tr>
+                <tr><td><code>markdown</code></td><td>Markdown content; it replaces <code>body</code>.</td></tr>
+                <tr><td><code>group</code></td><td>Files the notification under a project.</td></tr>
+                <tr><td><code>level</code></td><td><code>active</code>, <code>passive</code> or <code>timeSensitive</code>.</td></tr>
+                <tr><td><code>url</code> · <code>copy</code></td><td>Where a tap goes, and what the copy action copies.</td></tr>
+                <tr><td><code>sound</code> · <code>icon</code> · <code>image</code> · <code>badge</code> · <code>volume</code></td><td>Presentation.</td></tr>
+                <tr><td><code>call</code> · <code>isArchive</code> · <code>ttl</code></td><td>Ring like a call, keep in Inbox, time to live in seconds. Booleans accept <code>"1"</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="docs-callout">
+            <strong>Only these arguments pass through.</strong> A tool call cannot set an app route or any internal field, and a <code>200</code> alone is never read as success: the tool answers with an explicit <code>isError</code> when nothing was delivered.
+          </div>
+          <div class="docs-callout">
+            <strong>A stale key fails at connect time.</strong> An address whose key is no longer registered makes the client report a failed connection instead of accepting a notification that never arrives. Resetting the address in Drel means updating the URL in every client.
+          </div>
         </section>
 
         <section>

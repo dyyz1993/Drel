@@ -27,7 +27,9 @@ final class SDKLabPreconditionsUITests: XCTestCase {
             "--ui-testing",
             "--show-pwa-app-center",
             "--clear-last-session",
-            "--reset-default-startup-app"
+            "--reset-default-startup-app",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
         ]
         app.launchEnvironment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
         app.launch()
