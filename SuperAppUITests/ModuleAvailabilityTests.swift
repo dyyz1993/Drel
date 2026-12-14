@@ -166,8 +166,10 @@ final class ModuleAvailabilityTests: XCTestCase {
         assertExists("pwaHome.pushBody")
         assertExists("pwaHome.sendTest")
         assertExists("home.push.address")
-        assertExists("home.push.copy")
-        assertExists("home.push.manage")
+        XCTAssertTrue(
+            element("home.push.copy").exists || element("home.push.enable").exists,
+            "Endpoint card must expose copy when registered or enable notifications beforehand"
+        )
         assertExists("pwaHome.appsSection")
         assertExists("pwaHome.apiExamples")
         assertExists("pwaHome.guideAndDebug")

@@ -167,15 +167,22 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
 
     // MARK: - State
 
+    private var isOfficialRegistered: Bool {
+        UserDefaults.standard.bool(forKey: "com.webbridgekit.officialPush.registered")
+    }
+
     private func refresh() {
         officialIdentity = try? OfficialPushIdentityStore.shared.currentOrMigrateToShortIdentity()
         let officialURL = officialAddress
         let channels = DrelPushChannelStore.shared.channels(officialPushURL: officialURL)
         let active = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialURL)
         let selfHosted = SelfHostedPushConfiguration.load()
+        let officialReady = isOfficialRegistered
+        let canCopyActive = !active.isOfficial || officialReady
 
         currentChannelLabel.text = "当前用于复制与示例发送：\(active.name)\n\(active.isOfficial ? "官方默认通道" : "自定义直连通道")"
-        officialDetailLabel.text = "默认可用，无需填写服务器。\n服务地址：\(officialBaseURL)\n推送标识：\(masked(officialIdentity))\n用途：为你的脚本、网页或 Agent 提供 Drel 官方推送入口。"
+        let identityLine = officialReady ? masked(officialIdentity) : L10n.tr("official.push.address.pending")
+        officialDetailLabel.text = "默认可用，无需填写服务器。\n服务地址：\(officialBaseURL)\n推送标识：\(identityLine)\n用途：为你的脚本、网页或 Agent 提供 Drel 官方推送入口。"
 
         if let selfHosted {
             selfHostedDetailLabel.text = selfHostedText(for: selfHosted)
@@ -190,9 +197,13 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         }
 
         useOfficialButton.setTitle(active.isOfficial ? "当前正在使用" : "设为当前复制通道", for: .normal)
-        copyAddressButton.setTitle("复制当前完整地址", for: .normal)
-        copyKeyButton.setTitle("复制当前推送标识", for: .normal)
-        rotateOfficialButton.isHidden = !active.isOfficial
+        copyAddressButton.isEnabled = canCopyActive
+        copyKeyButton.isEnabled = canCopyActive
+        copyAddressButton.alpha = canCopyActive ? 1 : 0.45
+        copyKeyButton.alpha = canCopyActive ? 1 : 0.45
+        copyAddressButton.setTitle(canCopyActive ? "复制当前完整地址" : "启用通知后可复制", for: .normal)
+        copyKeyButton.setTitle(canCopyActive ? "复制当前推送标识" : "启用通知后可复制", for: .normal)
+        rotateOfficialButton.isHidden = !active.isOfficial || !officialReady
 
         // The active channel must exist in the persisted channel list. A
         // removed custom configuration safely falls back to the official row.
@@ -226,6 +237,10 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
 
     @objc private func copyCurrentAddress() {
         let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialAddress)
+        guard !channel.isOfficial || isOfficialRegistered else {
+            showFeedback("请先在首页启用通知完成注册")
+            return
+        }
         UIPasteboard.general.string = channel.pushURL
         showFeedback("已复制 \(channel.name) 的完整地址")
         // Bark-style: the copied address is the whole capability, so show how
@@ -235,6 +250,10 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
 
     @objc private func copyCurrentKey() {
         let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialAddress)
+        guard !channel.isOfficial || isOfficialRegistered else {
+            showFeedback("请先在首页启用通知完成注册")
+            return
+        }
         let key = channel.pushURL.split(separator: "/").last.map(String.init) ?? ""
         guard !key.isEmpty else { return }
         UIPasteboard.general.string = key

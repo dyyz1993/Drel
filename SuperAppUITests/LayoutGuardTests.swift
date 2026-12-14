@@ -56,7 +56,7 @@ final class LayoutGuardTests: XCTestCase {
         app.terminate()
         app.launch()
         assertPageHasVisibleArea("pwaCenter.table")
-        XCTAssertTrue(app.buttons["home.push.copy"].isHittable)
+        XCTAssertTrue(app.buttons["home.push.copy"].isHittable || app.buttons["home.push.enable"].isHittable)
         retainScreenshot("home-relaunch")
     }
 
@@ -66,7 +66,7 @@ final class LayoutGuardTests: XCTestCase {
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             assertPageHasVisibleArea("pwaCenter.table")
-            XCTAssertTrue(app.buttons["home.push.copy"].isHittable)
+            XCTAssertTrue(app.buttons["home.push.copy"].isHittable || app.buttons["home.push.enable"].isHittable)
             retainScreenshot("home-orientation-\(orientation.rawValue)")
         }
     }
