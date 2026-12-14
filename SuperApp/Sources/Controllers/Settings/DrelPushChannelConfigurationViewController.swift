@@ -228,6 +228,9 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialAddress)
         UIPasteboard.general.string = channel.pushURL
         showFeedback("已复制 \(channel.name) 的完整地址")
+        // Bark-style: the copied address is the whole capability, so show how
+        // to use it right away (GET / POST / JSON samples + a test send).
+        PushExampleSheetViewController.present(from: self, channel: channel)
     }
 
     @objc private func copyCurrentKey() {
@@ -236,6 +239,7 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         guard !key.isEmpty else { return }
         UIPasteboard.general.string = key
         showFeedback("已复制推送标识")
+        PushExampleSheetViewController.present(from: self, channel: channel)
     }
 
     @objc private func openSelfHostedManagement() {

@@ -318,12 +318,12 @@ Run `bash scripts/services.sh` without args for full usage.
 ## Build & Run
 
 ```bash
-xcodebuild build -workspace WebBridgeKit.xcworkspace -scheme SuperApp -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd
+xcodebuild build -workspace Drel.xcworkspace -scheme Drel -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd
 ```
 
 Install to booted simulator:
 ```bash
-APP=$(find /tmp/wbk-dd -name "SuperApp.app" -maxdepth 5 | head -1)
+APP=$(find /tmp/wbk-dd -name "Drel.app" -maxdepth 5 | head -1)
 xcrun simctl install booted "$APP"
 xcrun simctl launch booted com.webbridgekit.superapp
 ```
@@ -594,7 +594,7 @@ job 与 `tools/run-release-gate.sh` 上。改了文档、CHANGELOG、官网或�
 ## Development Workflow
 
 1. Start services: `bash scripts/services.sh start`
-2. Build: `xcodebuild build -workspace WebBridgeKit.xcworkspace -scheme SuperApp -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd`
+2. Build: `xcodebuild build -workspace Drel.xcworkspace -scheme Drel -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd`
 3. Install to simulator: `xcrun simctl install booted "$APP" && xcrun simctl launch booted com.webbridgekit.superapp`
 4. Compare with prototype: open http://localhost:8083/index.html in browser
 5. Run tests: `xcodebuild test ...`
@@ -702,8 +702,8 @@ Example output:
 ```bash
 # Build and run UI tests
 xcodebuild test \
-  -workspace WebBridgeKit.xcworkspace \
-  -scheme SuperApp \
+  -workspace Drel.xcworkspace \
+  -scheme Drel \
   -sdk iphonesimulator \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
   -derivedDataPath /tmp/wbk-dd \

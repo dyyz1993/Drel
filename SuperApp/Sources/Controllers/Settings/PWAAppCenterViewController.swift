@@ -700,6 +700,9 @@ final class PWAAppCenterViewController: UIViewController {
             ? "推送地址已复制"
             : L10n.tr("official.push.address.copied_before_enable")
         HUDService.shared.showSuccess(withStatus: status)
+        // Bark-style: show how to use the copied address right away.
+        let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialPushURL)
+        PushExampleSheetViewController.present(from: self, channel: channel)
     }
 
     private func showPushAddressManagement() {
@@ -721,9 +724,12 @@ final class PWAAppCenterViewController: UIViewController {
         sheet.addAction(UIAlertAction(title: "复制完整地址", style: .default) { [weak self] _ in
             self?.copyPushURL()
         })
-        sheet.addAction(UIAlertAction(title: "复制推送标识", style: .default) { _ in
+        sheet.addAction(UIAlertAction(title: "复制推送标识", style: .default) { [weak self] _ in
             UIPasteboard.general.string = officialPushIdentity
             HUDService.shared.showSuccess(withStatus: "推送标识已复制")
+            guard let self else { return }
+            let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: self.officialPushURL)
+            PushExampleSheetViewController.present(from: self, channel: channel)
         })
         sheet.addAction(UIAlertAction(title: "重新生成推送地址", style: .destructive) { [weak self] _ in
             self?.confirmPushAddressRotation()
