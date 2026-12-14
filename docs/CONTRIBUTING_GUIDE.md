@@ -211,6 +211,20 @@ bash tools/release-drel.sh publish 1.5.0 99
 | 图表新鲜度 | `build-drel-diagrams.sh --check` |
 | 后端契约（可选） | `verify-drel-backend-contract.sh` |
 
+### tag 推上去之后自动发生的事
+
+官网 drel.app 不再从本机手动发布。推送 `v*` tag 会触发 `Deploy Drel Website`
+（`.github/workflows/deploy-drel-site.yml`），它先过一道硬门再部署：
+
+- `tools/require-ci-green.sh` 读取该 tag 所指提交的 CI 结果，`ci.yml` 的 7 个 job
+  必须全部 success；有 job 失败或被取消就立刻停止，还在跑就等（最多 150 分钟），
+  超时或没有 CI 记录同样停止。**测试没全过，官网不会更新。**
+- 通过后重新构建官网、跑 `verify-drel-site.py`、部署到 Cloudflare Pages，
+  再用 `verify-drel-live-site.py` 比对线上文件与构建产物的 SHA-256。
+
+所以发版时 tag 要打在已经合入 `main` 的提交上（`main` 的推送会为该提交跑 CI）；
+打在没有 CI 记录的提交上，官网发布会被门拦下。
+
 ### 后端契约测试
 
 同一套 curl 用例可以跑在任意后端上，用来证明实现之间兼容：
