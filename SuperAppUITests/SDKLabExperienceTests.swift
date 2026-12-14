@@ -643,8 +643,11 @@ final class SDKLabExperienceTests: XCTestCase {
         // identifier; a page shape only has the page's own button.
         let native = app.buttons["sdkLab.call"]
         if native.exists { return native }
+        // The demo page is the live https://drel.app/lab/v1/ site. A hosted
+        // runner outside the region can take well over a minute to fetch it,
+        // so allow the same budget as the other online-page waits.
         let page = app.webViews.buttons.firstMatch
-        return page.waitForExistence(timeout: 45) ? page : nil
+        return page.waitForExistence(timeout: 120) ? page : nil
     }
 
     // MARK: - Navigation
@@ -686,7 +689,12 @@ final class SDKLabExperienceTests: XCTestCase {
         search.tap()
         search.typeText(id)
         let target = row(id)
-        guard target.waitForExistence(timeout: 5), target.isHittable else { return false }
+        guard target.waitForExistence(timeout: 5) else { return false }
+        // On iOS 27 an off-screen or not-yet-laid-out element makes
+        // `isHittable` throw "Activation point invalid" instead of answering
+        // false, so judge the frame first.
+        let frame = target.frame
+        guard frame.width > 0, frame.height > 0, target.isHittable else { return false }
         target.tap()
         return app.scrollViews["sdkLab.interface"].waitForExistence(timeout: 10)
     }

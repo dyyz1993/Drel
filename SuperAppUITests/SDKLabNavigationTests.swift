@@ -43,7 +43,7 @@ final class SDKLabNavigationTests: XCTestCase {
         // The page names its button after the interface (短振动); it stopped
         // being a plain 调用 button when the shapes arrived (3f28d17).
         let call = app.webViews.buttons.firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 120), "the online demo page must load and arm its call button")
         // The「使用前须知」notice above the card pushes the button down; a tap
         // on a control under the home indicator goes nowhere.
         if call.frame.maxY > app.windows.firstMatch.frame.maxY - 140 { app.swipeUp() }
@@ -94,7 +94,7 @@ final class SDKLabNavigationTests: XCTestCase {
 
         // The sensor card's button is 开始 / 停止 (page 2.3.0), not 调用.
         let call = app.webViews.buttons.firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 120), "the online demo page must load and arm its call button")
         // The「使用前须知」notice above the card pushes the button down; a tap
         // on a control under the home indicator goes nowhere.
         if call.frame.maxY > app.windows.firstMatch.frame.maxY - 140 { app.swipeUp() }
@@ -226,7 +226,7 @@ final class SDKLabNavigationTests: XCTestCase {
         // 调用 button when the shapes arrived (3f28d17) — so take the page's
         // own primary button.
         let call = app.webViews.buttons.firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 120), "the online demo page must load and arm its call button")
         call.tap()
 
         // Screenshots are a grant-based capability: on a third-party page the
@@ -281,7 +281,7 @@ final class SDKLabNavigationTests: XCTestCase {
         // page shows its generic button, labelled with the interface's name;
         // both run the same `getState` call.
         let call = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["蓝牙", "扫描附近设备"])).firstMatch
-        XCTAssertTrue(call.waitForExistence(timeout: 60), "the online demo page must load and arm its call button")
+        XCTAssertTrue(call.waitForExistence(timeout: 120), "the online demo page must load and arm its call button")
         call.tap()
 
         let status = app.staticTexts["sdkLab.deviceStatus"]
