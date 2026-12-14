@@ -322,7 +322,9 @@ jobs:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Drel UI Fidelity Tests
     runs-on: xcode-27
-    timeout-minutes: 30
+    # 20 section tests at 20–110 s each on a hosted runner (the first launch
+    # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
+    timeout-minutes: 60
     needs: build
     continue-on-error: true
     steps:
