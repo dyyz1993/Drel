@@ -105,6 +105,18 @@ final class PWAAppCenterViewController: UIViewController {
         #endif
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        #if DEBUG
+        // Debug and UI-test entry: open the usage sheet straight away
+        // (`--show-push-example-sheet`), so a simulator can capture it.
+        PushExampleSheetViewController.presentDebugLaunch(
+            from: self,
+            channel: DrelPushChannelStore.shared.activeChannel(officialPushURL: officialPushURL)
+        )
+        #endif
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)

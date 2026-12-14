@@ -175,6 +175,32 @@ final class PushExampleSheetViewController: UIViewController {
 
     private var sendTask: URLSessionDataTask?
 
+    #if DEBUG
+    /// Set before presentation by the debug launch entry.
+    var initialPosture = PushExamplePosture.post
+    var autoSendOnAppear = false
+
+    /// Debug launch entry, so a simulator reaches the sheet without UI
+    /// automation: `--show-push-example-sheet[=get|post|json|mcp]`, plus
+    /// `--push-example-autosend` to fire the test send once. Compiled out of
+    /// release builds; its markers are listed in verify-release-no-debug.sh.
+    static var debugLaunchRequest: (posture: PushExamplePosture, autoSend: Bool)? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let argument = arguments.first(where: { $0.hasPrefix("--show-push-example-sheet") }) else { return nil }
+        let name = argument.split(separator: "=", maxSplits: 1).last ?? ""
+        let posture = PushExamplePosture.allCases.first { $0.title.lowercased() == name.lowercased() } ?? .post
+        return (posture, arguments.contains("--push-example-autosend"))
+    }
+
+    static func presentDebugLaunch(from presenting: UIViewController, channel: DrelPushChannel) {
+        guard let request = debugLaunchRequest else { return }
+        let sheet = PushExampleSheetViewController(pushURL: channel.pushURL, channelName: channel.name)
+        sheet.initialPosture = request.posture
+        sheet.autoSendOnAppear = request.autoSend
+        sheet.presentHalfScreen(from: presenting, animated: false)
+    }
+    #endif
+
     init(pushURL: String, channelName: String) {
         self.pushURL = pushURL
         self.channelName = channelName
@@ -190,11 +216,21 @@ final class PushExampleSheetViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = ThemeTokens.Color.background
         setupLayout()
+        #if DEBUG
+        segment.selectedSegmentIndex = initialPosture.rawValue
+        #else
         segment.selectedSegmentIndex = PushExamplePosture.post.rawValue
+        #endif
         segment.addTarget(self, action: #selector(exampleChanged), for: .valueChanged)
         copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
         renderExample()
+        #if DEBUG
+        if autoSendOnAppear {
+            // Long enough for the sheet to settle, so a screenshot catches the result line.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.sendTapped() }
+        }
+        #endif
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -205,14 +241,18 @@ final class PushExampleSheetViewController: UIViewController {
     /// Presents the sheet at the half-screen detent, matching the app's
     /// sheet convention (management surfaces stay within half-screen).
     static func present(from presenting: UIViewController, channel: DrelPushChannel) {
-        let sheet = PushExampleSheetViewController(pushURL: channel.pushURL, channelName: channel.name)
-        sheet.modalPresentationStyle = .pageSheet
-        if let presentation = sheet.sheetPresentationController {
+        PushExampleSheetViewController(pushURL: channel.pushURL, channelName: channel.name)
+            .presentHalfScreen(from: presenting, animated: true)
+    }
+
+    private func presentHalfScreen(from presenting: UIViewController, animated: Bool) {
+        modalPresentationStyle = .pageSheet
+        if let presentation = sheetPresentationController {
             presentation.detents = [.medium(), .large()]
             presentation.prefersGrabberVisible = true
             presentation.prefersEdgeAttachedInCompactHeight = true
         }
-        presenting.present(sheet, animated: true)
+        presenting.present(self, animated: animated)
     }
 
     // MARK: - Layout
