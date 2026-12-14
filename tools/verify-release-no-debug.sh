@@ -40,6 +40,8 @@ MARKERS=(
   "--show-component-catalog"
   "--show-annotation-editor"
   "ScreenshotAnnotationDebugLaunch"
+  "--show-push-example-sheet"
+  "--push-example-autosend"
   "webbridgekit://command/<token>"
 )
 

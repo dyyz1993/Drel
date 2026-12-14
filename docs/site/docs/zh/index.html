@@ -7,7 +7,15 @@ curl --get "$DREL_PUSH_URL" \
   --data-urlencode 'title=Build complete' \
   --data-urlencode 'body=Your build is ready'</pre><p>也可以使用 JSON；命令中的 <code>YOUR_DEVICE_KEY</code> 是占位符，先在私有环境中替换：</p><pre class="docs-code">curl https://api.drel.app/push \
   -H 'Content-Type: application/json' \
-  -d '{"deviceKey":"YOUR_DEVICE_KEY","title":"Build complete","body":"Your build is ready"}'</pre><p>仅打开不带消息参数的个人地址可查看发现信息；追加标题、正文或填写推送字段会触发发送。请求成功不等于用户已看到通知。详见 <a href="/docs/push/">Push API</a>。</p></section>
+  -d '{"deviceKey":"YOUR_DEVICE_KEY","title":"Build complete","body":"Your build is ready"}'</pre><p>地址里已经带着设备标识，所以内容也可以直接放进请求体，不必再写 <code>deviceKey</code> 或 <code>/push</code>：</p><pre class="docs-code">curl -X POST "$DREL_PUSH_URL" \
+  -d 'title=Build complete' -d 'body=Your build is ready'
+
+curl -X POST "$DREL_PUSH_URL" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Build complete","body":"Your build is ready"}'</pre><h3 id="mcp">让 AI 助手发通知（MCP）</h3><p>把地址里的路径换成 <code>/mcp/&lt;YOUR_DEVICE_KEY&gt;</code>，就得到一个 MCP 端点。它只提供一个 <code>notify</code> 工具，参数与 Bark 的 MCP 服务相同：</p><pre class="docs-code">claude mcp add drel --transport http https://api.drel.app/mcp/YOUR_DEVICE_KEY
+
+# 其它 MCP 客户端的 JSON 配置
+{ "mcpServers": { "drel": { "type": "http", "url": "https://api.drel.app/mcp/YOUR_DEVICE_KEY" } } }</pre><p>详见 <a href="/docs/push/#mcp">Push API 的 MCP 章节</a>。</p><p>仅打开不带消息参数的个人地址可查看发现信息；追加标题、正文或填写推送字段会触发发送。请求成功不等于用户已看到通知。详见 <a href="/docs/push/">Push API</a>。</p></section>
 <section><h2>2. 版本与能力</h2><p>推送协议与 iOS App 版本分别演进。下面是已核对的版本边界；安装包、签名清单和用户授权共同决定实际可用能力。</p><div class="docs-table"><table><thead><tr><th>能力</th><th>最低 Drel 版本</th><th>条件</th></tr></thead><tbody>
 <tr><td>Bark 兼容推送、打开 HTTPS 页面</td><td>1.4.x</td><td>个人地址；无需网页 Bridge</td></tr>
 <tr><td><code>haptic</code>、<code>vibrate</code>、<code>share</code>、<code>fullscreen</code>、<code>clipboard</code>、<code>getLocation</code>、<code>addToHomeScreen</code></td><td>1.5.0</td><td>签名清单声明和可信来源；132 起受控动作均需前台用户操作</td></tr>

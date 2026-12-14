@@ -14,7 +14,13 @@ final class DrelSmokeTests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        app.launchArguments = ["--UITesting", "-UITesting"]
+        // UIKit reads AppleLanguages/AppleLocale from launch arguments (UserDefaults),
+        // not environment variables; hosted runners boot in en_US by default.
+        app.launchArguments = [
+            "--UITesting", "-UITesting",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
+        ]
         app.launchEnvironment = [
             "AppleLanguages": "(zh-Hans)",
             "AppleLocale": "zh_CN"

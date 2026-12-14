@@ -202,7 +202,9 @@ final class SDKLabExperienceTests: XCTestCase {
             "--ui-testing",
             "--show-pwa-app-center",
             "--clear-last-session",
-            "--reset-default-startup-app"
+            "--reset-default-startup-app",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
         ]
         var environment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
         app.launchEnvironment = environment
@@ -243,7 +245,18 @@ final class SDKLabExperienceTests: XCTestCase {
         for id in ids where Self.expectations[id] != nil {
             // Printed at once: a run that is cut short still shows every
             // interface it got through.
-            let line = experience(id)
+            //
+            // Every interface already starts from a launch of its own, so one
+            // that fails is tried once more from a fresh launch. The demo page
+            // is the live drel.app site, and a hosted runner sometimes takes
+            // longer than any fixed wait to fetch it; an interface that really
+            // fails fails the second launch too. Both answers go on the line.
+            var line = experience(id)
+            if !line.passed {
+                let first = line.summary
+                line = experience(id)
+                if !line.passed { line.note = "两次都失败，首次：\(first)" }
+            }
             lines.append(line)
             print("SDK-LAB-ROW \(line.summary)")
         }
@@ -311,6 +324,15 @@ final class SDKLabExperienceTests: XCTestCase {
             state = settle(10)
             checkFullscreen(&line)
         case .immersiveApp:
+            // The page keeps its button disabled until Drel hands it the
+            // registered apps, and that list only arrives with the gateway
+            // bootstrap (network). A disabled button is in the accessibility
+            // tree like an enabled one, so "exists" says nothing: wait for
+            // enabled, and name the page's own reason when it never is.
+            guard waitEnabled(control, seconds: 150, line: &line) else {
+                app.terminate()
+                return line
+            }
             control.tap()
             checkAppLink(&line)
         }
@@ -384,13 +406,37 @@ final class SDKLabExperienceTests: XCTestCase {
     }
 
     private func closeShareSheet(_ line: inout Line) {
-        let close = app.buttons["关闭"].firstMatch
-        guard close.waitForExistence(timeout: 8) else {
+        let closeButtons = [app.buttons["关闭"].firstMatch, app.buttons["Close"].firstMatch]
+        // iOS 27's Liquid Glass UIActivityViewController removed the top-right
+        // Close ("关闭") button; detect the sheet via its ActivityListView or
+        // Copy action as well, then dismiss by tapping close or the backdrop.
+        let sheetIndicators: [XCUIElement] = closeButtons + [
+            app.otherElements["ActivityListView"].firstMatch,
+            app.buttons["拷贝"].firstMatch,
+            app.cells["拷贝"].firstMatch,
+            app.buttons["Copy"].firstMatch,
+            app.cells["Copy"].firstMatch
+        ]
+        let deadline = Date().addingTimeInterval(8)
+        var appeared = false
+        while Date() < deadline {
+            if sheetIndicators.contains(where: \.exists) {
+                appeared = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        guard appeared else {
             line.verdict = "失败：系统分享面板没有出现"
             return
         }
         shoot("\(line.id)-panel")
-        close.tap()
+        if let close = closeButtons.first(where: { $0.exists && $0.isHittable }) {
+            close.tap()
+        } else {
+            // Tap above the half-height share sheet to dismiss it on iOS 27.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        }
         line.note = "系统分享面板已出现并关闭"
     }
 
@@ -451,15 +497,34 @@ final class SDKLabExperienceTests: XCTestCase {
     /// The page hands `drel://app` to Drel and never gets an answer itself:
     /// the proof is that Drel opened the app. Drel saying why it could not
     /// goes on the line and fails the entry.
+    /// Whether a web button became enabled in time. A disabled one is left
+    /// described on the line: its label is the page's own explanation.
+    private func waitEnabled(_ element: XCUIElement, seconds: TimeInterval, line: inout Line) -> Bool {
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: element)
+        let result = XCTWaiter().wait(for: [enabled], timeout: seconds)
+        if result == .completed { return true }
+        line.verdict = "失败：页面的按钮是禁用的「\(element.label)」（Drel 还没从网关拿到应用清单）"
+        shoot("\(line.id)-disabled")
+        return false
+    }
+
     private func checkAppLink(_ line: inout Line) {
         let capsule = app.descendants(matching: .any)["browserManager.immersiveReturnButton"].firstMatch
         // A refusal is an action sheet (「无法打开…」) with the reason on it,
-        // or an alert.
+        // or an alert — Drel's own, or one iOS puts on the home screen.
         let sheet = app.sheets.firstMatch
         let alert = app.alerts.firstMatch
-        let deadline = Date().addingTimeInterval(12)
-        while Date() < deadline, !capsule.exists, !sheet.exists, !alert.exists {
+        let systemAlert = springboard.alerts.firstMatch
+        // Opening the immersive container is slow on a loaded hosted runner:
+        // poll for a while, and answer as soon as the capsule is there.
+        let deadline = Date().addingTimeInterval(45)
+        while Date() < deadline, !capsule.exists, !sheet.exists, !alert.exists, !systemAlert.exists {
             RunLoop.current.run(until: Date().addingTimeInterval(0.7))
+        }
+        if systemAlert.exists, !capsule.exists, !sheet.exists, !alert.exists {
+            shoot("\(line.id)-system-alert")
+            line.verdict = "失败：iOS 弹了系统提示「\(systemAlert.label.prefix(160))」"
+            return
         }
         if capsule.exists {
             shoot("\(line.id)-opened")
@@ -473,7 +538,23 @@ final class SDKLabExperienceTests: XCTestCase {
         } else {
             shoot("\(line.id)-nothing")
             line.verdict = "失败：Drel 没有打开应用，也没有说明原因"
+            // The job log keeps only what reaches the assertion (xcpretty
+            // drops the runner's stdout), so the screen goes on the line.
+            line.note = "界面：\(outlineOfScreen())"
         }
+    }
+
+    /// What the app is showing, compressed: windows and anything that looks
+    /// like a control, a sheet or a page, cut to fit an assertion message.
+    private func outlineOfScreen() -> String {
+        let lines = app.debugDescription
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("Attributes:") && !$0.hasPrefix("Element subtree") }
+            .filter { $0.contains("Window") || $0.contains("Alert") || $0.contains("Sheet") || $0.contains("WebView")
+                || $0.contains("NavigationBar") || $0.contains("Button") }
+        let text = lines.prefix(28).joined(separator: " / ")
+        return text.isEmpty ? "（空）" : String(text.prefix(1400))
     }
 
     /// The verdict for one answer, or nil when it is what the table expects.
@@ -591,7 +672,7 @@ final class SDKLabExperienceTests: XCTestCase {
             guard element.exists else { return false }
             let frame = settledFrame(element)
             guard frame != .null else { return false }
-            if frame.midY >= highest, frame.midY <= lowest, element.isHittable { return true }
+            if frame.width > 0, frame.height > 0, frame.midY >= highest, frame.midY <= lowest, element.isHittable { return true }
             // A page that is scrolled as far as it goes does not move again.
             if frame == previous { break }
             previous = frame
@@ -613,7 +694,12 @@ final class SDKLabExperienceTests: XCTestCase {
         // still tapped; the caller's verdict says if that went nowhere.
         guard element.exists else { return false }
         let frame = element.frame
-        return element.isHittable && frame.midY >= screen.minY + 100 && frame.midY <= screen.maxY - 30
+        // Check screen bounds BEFORE asking `isHittable`: on iOS 27 an off-screen
+        // WKWebView button throws "Activation point invalid" inside `isHittable`
+        // instead of returning false.
+        guard frame.width > 0, frame.height > 0,
+              frame.midY >= screen.minY + 100, frame.midY <= screen.maxY - 30 else { return false }
+        return element.isHittable
     }
 
     /// The control's frame once it has stopped moving — while the page is
@@ -636,8 +722,11 @@ final class SDKLabExperienceTests: XCTestCase {
         // identifier; a page shape only has the page's own button.
         let native = app.buttons["sdkLab.call"]
         if native.exists { return native }
+        // The demo page is the live https://drel.app/lab/v1/ site. A hosted
+        // runner outside the region can take well over a minute to fetch it,
+        // so allow the same budget as the other online-page waits.
         let page = app.webViews.buttons.firstMatch
-        return page.waitForExistence(timeout: 45) ? page : nil
+        return page.waitForExistence(timeout: 120) ? page : nil
     }
 
     // MARK: - Navigation
@@ -679,7 +768,12 @@ final class SDKLabExperienceTests: XCTestCase {
         search.tap()
         search.typeText(id)
         let target = row(id)
-        guard target.waitForExistence(timeout: 5), target.isHittable else { return false }
+        guard target.waitForExistence(timeout: 5) else { return false }
+        // On iOS 27 an off-screen or not-yet-laid-out element makes
+        // `isHittable` throw "Activation point invalid" instead of answering
+        // false, so judge the frame first.
+        let frame = target.frame
+        guard frame.width > 0, frame.height > 0, target.isHittable else { return false }
         target.tap()
         return app.scrollViews["sdkLab.interface"].waitForExistence(timeout: 10)
     }
