@@ -202,7 +202,9 @@ final class SDKLabExperienceTests: XCTestCase {
             "--ui-testing",
             "--show-pwa-app-center",
             "--clear-last-session",
-            "--reset-default-startup-app"
+            "--reset-default-startup-app",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
         ]
         var environment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
         app.launchEnvironment = environment
@@ -591,7 +593,7 @@ final class SDKLabExperienceTests: XCTestCase {
             guard element.exists else { return false }
             let frame = settledFrame(element)
             guard frame != .null else { return false }
-            if frame.midY >= highest, frame.midY <= lowest, element.isHittable { return true }
+            if frame.width > 0, frame.height > 0, frame.midY >= highest, frame.midY <= lowest, element.isHittable { return true }
             // A page that is scrolled as far as it goes does not move again.
             if frame == previous { break }
             previous = frame
@@ -613,7 +615,12 @@ final class SDKLabExperienceTests: XCTestCase {
         // still tapped; the caller's verdict says if that went nowhere.
         guard element.exists else { return false }
         let frame = element.frame
-        return element.isHittable && frame.midY >= screen.minY + 100 && frame.midY <= screen.maxY - 30
+        // Check screen bounds BEFORE asking `isHittable`: on iOS 27 an off-screen
+        // WKWebView button throws "Activation point invalid" inside `isHittable`
+        // instead of returning false.
+        guard frame.width > 0, frame.height > 0,
+              frame.midY >= screen.minY + 100, frame.midY <= screen.maxY - 30 else { return false }
+        return element.isHittable
     }
 
     /// The control's frame once it has stopped moving — while the page is

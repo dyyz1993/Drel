@@ -11,7 +11,9 @@ final class SDKLabNavigationTests: XCTestCase {
             "--ui-testing",
             "--show-pwa-app-center",
             "--clear-last-session",
-            "--reset-default-startup-app"
+            "--reset-default-startup-app",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
         ]
         app.launchEnvironment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
         app.launch()
@@ -271,7 +273,7 @@ final class SDKLabNavigationTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         search.typeText("bluetooth")
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "bluetooth")).firstMatch
+        let row = app.buttons["sdkLab.interface.bluetooth"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
 
