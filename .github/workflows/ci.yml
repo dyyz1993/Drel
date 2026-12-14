@@ -117,8 +117,9 @@ jobs:
     runs-on: xcode-27
     # SDKLabExperienceTests launches the app once per interface (23 launches):
     # ~25 minutes end to end on a hosted runner, on top of the other suites.
-    # Give room for a retry if a single network-dependent test flakes.
-    timeout-minutes: 90
+    # One attempt of all five suites takes ~40 minutes on a busy runner
+    # (measured 2026-12-14: 45 tests, 2226 s), so three attempts need 150.
+    timeout-minutes: 150
     needs: build
     continue-on-error: true
     steps:
