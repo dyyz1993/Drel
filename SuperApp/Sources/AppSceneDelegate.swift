@@ -1,4 +1,5 @@
 import UIKit
+import os
 #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
 import WebKit
 import CryptoKit
