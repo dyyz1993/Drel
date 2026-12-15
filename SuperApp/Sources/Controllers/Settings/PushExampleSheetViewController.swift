@@ -116,17 +116,24 @@ enum PushExampleCommand {
     /// says a push was accepted (or, for MCP, that the tool call succeeded).
     static func outcome(_ example: PushExamplePosture, status: Int, data: Data?) -> (text: String, success: Bool) {
         let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let unpairedHint = "发送失败：该地址尚未在服务端注册，请先返回 Drel 首页启用通知或重新复制地址（no paired recipient）"
         switch example {
         case .mcp:
             if let result = object?["result"] as? [String: Any] {
                 let failed = (result["isError"] as? Bool) ?? true
                 let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String
                 if failed {
+                    if let text, text.lowercased().contains("no paired recipient") {
+                        return (unpairedHint, false)
+                    }
                     return (text.map { "发送失败：\($0)" } ?? "发送失败", false)
                 }
                 return ("已通过 MCP 发送，请查看手机通知", true)
             }
             if let message = (object?["error"] as? [String: Any])?["message"] as? String {
+                if message.lowercased().contains("no paired recipient") {
+                    return ("发送失败：该地址尚未在服务端注册，请先返回 Drel 首页启用通知或重新复制地址（\(message)）", false)
+                }
                 return ("发送失败：\(message)", false)
             }
             if status == 404 || status == 405 {
@@ -135,7 +142,11 @@ enum PushExampleCommand {
             return ("发送失败（HTTP \(status)）", false)
         case .get, .post, .json:
             guard status == 200, (object?["code"] as? Int) == 200 else {
-                let reason = (object?["error"] as? String).map { "：\($0)" } ?? ""
+                let rawError = object?["error"] as? String
+                if status == 404, let rawError, rawError.lowercased().contains("no paired recipient") {
+                    return (unpairedHint, false)
+                }
+                let reason = rawError.map { "：\($0)" } ?? ""
                 return ("发送失败（HTTP \(status)）\(reason)", false)
             }
             return ("已发送，请查看手机通知", true)

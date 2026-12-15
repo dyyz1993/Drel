@@ -99,6 +99,7 @@ final class PushExampleCommandTests: XCTestCase {
         let failed = PushExampleCommand.outcome(.json, status: 404, data: unknown)
         XCTAssertFalse(failed.success)
         XCTAssertTrue(failed.text.contains("no paired recipient"), failed.text)
+        XCTAssertTrue(failed.text.contains("启用通知"), failed.text)
 
         XCTAssertFalse(PushExampleCommand.outcome(.post, status: 200, data: nil).success)
     }
