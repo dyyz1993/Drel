@@ -532,7 +532,7 @@ final class SDKLabExperienceTests: XCTestCase {
         let native = app.buttons["sdkLab.call"]
         if native.exists { return native }
         let page = app.webViews.buttons.firstMatch
-        return page.exists ? page : nil
+        return page.exists ? openButton(inPage: page) : nil
     }
 
     /// Whether Drel (or iOS) showed any answer to a `drel://` handover.
@@ -775,7 +775,21 @@ final class SDKLabExperienceTests: XCTestCase {
         // runner outside the region can take well over a minute to fetch it,
         // so allow the same budget as the other online-page waits.
         let page = app.webViews.buttons.firstMatch
-        return page.waitForExistence(timeout: 120) ? page : nil
+        return page.waitForExistence(timeout: 120) ? openButton(inPage: page) : nil
+    }
+
+    /// The page's open button, not the first button on the page.
+    ///
+    /// The host-shaped pages (route / app-link / offline) draw an app picker
+    /// — a `<select>` — above their open button. In the accessibility tree the
+    /// picker is a Button too and comes first, so `firstMatch` is the picker:
+    /// every tap opened the app list and 「在 Drel 里打开」 was never tapped
+    /// (the hosted lab job's screen outline and the absence of any link
+    /// handover in the simulator log, 2026-12-15). Take the button whose label
+    /// says it opens; a page with one button keeps it.
+    private func openButton(inPage page: XCUIElement) -> XCUIElement {
+        let opener = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS '打开'")).firstMatch
+        return opener.exists ? opener : page
     }
 
     // MARK: - Navigation
