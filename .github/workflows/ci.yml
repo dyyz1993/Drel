@@ -314,6 +314,30 @@ jobs:
         if: always()
         run: xcrun simctl spawn "${{ steps.prep.outputs.udid }}" log config --reset --subsystem com.apple.dt.xctest >/dev/null 2>&1 || true
 
+      # The lab leg's app-link rows fail with nothing on screen. The app logs
+      # each step of the handoff (`drel://app` → scene → resolver → browser)
+      # under the `app-link` category; keep that part of the simulator's log.
+      - name: Collect the app-link log (lab leg)
+        if: always() && matrix.prefix == 'lab'
+        run: |
+          UDID="${{ steps.prep.outputs.udid }}"
+          xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
+          xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+          mkdir -p simlog
+          xcrun simctl spawn "$UDID" log show --last 90m --style compact \
+            --predicate 'category == "app-link" OR eventMessage CONTAINS "NavigationController"' \
+            > simlog/app-link.log 2>/dev/null || true
+          wc -l simlog/app-link.log || true
+
+      - name: Upload the app-link log (lab leg)
+        if: always() && matrix.prefix == 'lab'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lab-sim-log
+          path: simlog/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Cleanup Simulators
         if: always()
         run: bash tools/ci-simulator.sh shutdown "${{ steps.prep.outputs.destination }}"
