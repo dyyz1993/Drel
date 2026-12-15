@@ -17,17 +17,28 @@ The LaunchAgent is configured with the local HTTP proxy on `<proxy-host>:<proxy-
 This only applies to the runner process; local and private-network addresses are
 excluded.
 
+## Current Status (2026-12-14)
+
+Now that the repository is public, **all standard workflows run on GitHub-hosted
+runners** (free on public repositories):
+
+- `ci.yml`, `design-lint.yml`, `architecture-lint.yml`, `ci-fork.yml`, and
+  `build-ipa.yml` run on `xcode-27` (arm64, Xcode 27.2, iOS 27.x simulators).
+- `deploy-drel-api-proxy.yml` runs on `ubuntu-latest`.
+- `build-ipa.yml` signs inside an ephemeral keychain from
+  `BUILD_CERTIFICATE_BASE64` / `P12_PASSWORD` and fetches the active App Store
+  provisioning profiles at run time via App Store Connect API (`ASC_KEY_P8`,
+  `ASC_KEY_ID`, `ASC_ISSUER`).
+
+This self-hosted runner is retained only as an optional fallback (`self-hosted-smoke.yml`).
+
 ## Usage
 
-Use the dedicated labels in workflows:
+If you need to target the self-hosted runner explicitly:
 
 ```yaml
 runs-on: [self-hosted, macOS, ARM64, drel-ios]
 ```
-
-`Build IPA` uses this runner for both unsigned manual smoke archives and signed
-tag releases. A pushed `v<version>+<build>` tag runs archive, distribution
-contract checks, TestFlight upload, and Apple processing-state polling.
 
 ## Required Repository Secrets
 

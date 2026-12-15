@@ -1,20 +1,17 @@
 name: Build IPA
 
-# Two modes:
-#   push tag v*        → signed archive, export, and TestFlight upload
-#   workflow_dispatch  → unsigned smoke archive (no credentials required)
+# Modes (all run on GitHub-hosted `xcode-27` runners; free on public repos):
+#   push tag v*                        → signed archive, export, and TestFlight upload
+#   workflow_dispatch (unsigned-smoke) → unsigned smoke archive (no credentials)
+#   workflow_dispatch (signed-dry-run) → signed archive + export + contract checks, no upload
 #
-# TestFlight mode needs these repository secrets:
-#   ASC_KEY_P8 / ASC_KEY_ID / ASC_ISSUER   App Store Connect API key for altool
-#
-# Signing uses the runner's login keychain directly (self-hosted runner on a
-# trusted machine that keeps the current Apple Development + Distribution
-# identities and WebBridgeKit App Store provisioning profiles installed).
-# That is why this is the only workflow that still targets the self-hosted
-# `drel-ios` runner; everything else runs on GitHub-hosted runners since the
-# repository went public. Moving the signed path too would mean exporting the
-# distribution certificate and profiles as repository secrets, which is a
-# deliberate decision for a maintainer, not a side effect of a CI change.
+# Signed mode needs these repository secrets:
+#   BUILD_CERTIFICATE_BASE64   base64 of the Apple Distribution .p12 (A3C0DCDF…)
+#   P12_PASSWORD               password of that .p12
+#   KEYCHAIN_PASSWORD          optional password for the ephemeral CI keychain
+#   ASC_KEY_P8 / ASC_KEY_ID / ASC_ISSUER   App Store Connect API key (fetches
+#                              the App Store provisioning profiles at run time
+#                              and authenticates altool uploads)
 
 on:
   push:
@@ -22,14 +19,32 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Run mode'
+        required: true
+        default: 'unsigned-smoke'
+        type: choice
+        options:
+          - unsigned-smoke
+          - signed-dry-run
       configuration:
-        description: 'Build configuration'
+        description: 'Build configuration (unsigned-smoke only)'
         required: true
         default: 'Release'
         type: choice
         options:
           - Release
           - Debug
+      marketing_version:
+        description: 'Marketing version (signed-dry-run only)'
+        required: false
+        default: '1.5.9'
+        type: string
+      build_number:
+        description: 'Build number (signed-dry-run only)'
+        required: false
+        default: '186'
+        type: string
 
 permissions:
   contents: write
@@ -42,11 +57,27 @@ jobs:
   build-ipa:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Build and publish IPA
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Determine run mode
+        id: mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "skip_upload=0" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event.inputs.mode }}" == "signed-dry-run" ]]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "skip_upload=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "skip_upload=1" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Show runner toolchain
         run: |
@@ -59,9 +90,9 @@ jobs:
         env:
           WBK_FRAMEWORK_PATH: '../WebBridgeKit-Framework'
 
-      # ── Signed TestFlight path (tag pushes only) ──────────────────────────
+      # ── Signed path (tag pushes and signed-dry-run) ───────────────────────
       - name: Write App Store Connect API key
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.mode.outputs.signed == 'true'
         shell: bash
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -72,47 +103,151 @@ jobs:
             echo "::error::ASC_KEY_P8 / ASC_KEY_ID secrets are missing."
             exit 1
           fi
-          mkdir -p "$RUNNER_TEMP/private_keys"
+          # Write to both $RUNNER_TEMP/private_keys (used by asc-api.sh and
+          # xcodebuild -authenticationKeyPath) and ~/.appstoreconnect/private_keys
+          # (where `xcrun altool --apiKey` searches by default on a clean VM).
+          mkdir -p "$RUNNER_TEMP/private_keys" "$HOME/.appstoreconnect/private_keys"
           printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           chmod 600 "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          cp "$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
+            "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
 
-      - name: Resolve release version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Import signing certificate into ephemeral keychain
+        if: steps.mode.outputs.signed == 'true'
+        id: keychain
+        shell: bash
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BUILD_CERTIFICATE_BASE64:-}" ]]; then
+            echo "::error::BUILD_CERTIFICATE_BASE64 secret is missing; cannot sign."
+            exit 1
+          fi
+          KC_PASS="${KEYCHAIN_PASSWORD:-}"
+          if [[ -z "$KC_PASS" ]]; then
+            KC_PASS="$(openssl rand -hex 24)"
+          fi
+          echo "::add-mask::$KC_PASS"
+          echo "password=$KC_PASS" >> "$GITHUB_OUTPUT"
+
+          CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing-${GITHUB_RUN_ID}.keychain-db"
+          echo "path=$KEYCHAIN_PATH" >> "$GITHUB_OUTPUT"
+
+          printf '%s' "$BUILD_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+          chmod 600 "$CERT_PATH"
+
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+
+          # Ensure Apple's WWDR G3 intermediate certificate is available for chain
+          # verification on a fresh hosted runner image.
+          if ! security find-certificate -c "Apple Worldwide Developer Relations Certification Authority" -a /Library/Keychains/System.keychain 2>/dev/null | grep -q "G3"; then
+            WWDR_PATH="$RUNNER_TEMP/AppleWWDRCAG3.cer"
+            curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$WWDR_PATH"
+            security import "$WWDR_PATH" -k "$KEYCHAIN_PATH" -T /usr/bin/codesign >/dev/null || true
+            rm -f "$WWDR_PATH"
+          fi
+
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -s "$KEYCHAIN_PATH"
+
+          echo "Imported signing identities:"
+          IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH")"
+          echo "$IDENTITIES"
+          EXPECTED_SHA1="A3C0DCDF6570C81A052C8A4BD0A7795382E0055E"
+          if ! echo "$IDENTITIES" | grep -q "$EXPECTED_SHA1"; then
+            echo "::error::Expected Apple Distribution identity $EXPECTED_SHA1 not found in BUILD_CERTIFICATE_BASE64. Update BUILD_CERTIFICATE_BASE64 / P12_PASSWORD with the exported A3C0DCDF… Distribution .p12."
+            exit 1
+          fi
+
+      - name: Install App Store provisioning profiles from App Store Connect
+        if: steps.mode.outputs.signed == 'true'
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER }}
+          ASC_KEY_PATH: ${{ runner.temp }}/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
+        run: |
+          set -euo pipefail
+          # Fetch the active App Store profiles on demand via ASC API so no
+          # expiring profile blobs have to be kept in repository secrets.
+          bash tools/asc-api.sh get '/v1/profiles?filter%5BprofileState%5D=ACTIVE&limit=50' | python3 -c '
+          import base64, hashlib, json, pathlib, plistlib, subprocess, sys, tempfile
+
+          WANTED = {"WebBridgeKit App Store", "WebBridgeKit NSE App Store"}
+          EXPECTED_CERT = "A3C0DCDF6570C81A052C8A4BD0A7795382E0055E"
+          TARGETS = [
+              pathlib.Path.home() / "Library/MobileDevice/Provisioning Profiles",
+              pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles",
+          ]
+          for d in TARGETS:
+              d.mkdir(parents=True, exist_ok=True)
+
+          data = json.load(sys.stdin)
+          installed = set()
+          for row in data.get("data", []):
+              attrs = row.get("attributes", {})
+              name = attrs.get("name", "")
+              if name not in WANTED:
+                  continue
+              raw = base64.b64decode(attrs.get("profileContent", ""))
+              with tempfile.NamedTemporaryFile(suffix=".mobileprovision", delete=False) as f:
+                  f.write(raw)
+                  tmp = pathlib.Path(f.name)
+              try:
+                  xml = subprocess.check_output(["security", "cms", "-D", "-i", str(tmp)], stderr=subprocess.DEVNULL)
+              finally:
+                  tmp.unlink()
+              pl = plistlib.loads(xml)
+              uuid = pl["UUID"]
+              exp = attrs.get("expirationDate")
+              certs = [hashlib.sha1(c).hexdigest().upper() for c in pl.get("DeveloperCertificates", [])]
+              if EXPECTED_CERT not in certs:
+                  print(f"::error::Profile {name!r} does not embed {EXPECTED_CERT} (has {certs})")
+                  sys.exit(1)
+              for d in TARGETS:
+                  (d / f"{uuid}.mobileprovision").write_bytes(raw)
+              print(f"Installed profile {name!r} ({uuid}, expires {exp})")
+              installed.add(name)
+
+          missing = WANTED - installed
+          if missing:
+              print(f"::error::Missing active App Store profiles from ASC: {sorted(missing)}")
+              sys.exit(1)
+          '
+
+      - name: Resolve release version
+        if: steps.mode.outputs.signed == 'true'
         id: release
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME#v}"
-          VERSION="${TAG%%+*}"
-          BUILD="${TAG##*+}"
-          if [[ "$VERSION" == "$TAG" || -z "$BUILD" ]]; then
-            echo "::error::Tag must look like v1.5.0+110 (got ${GITHUB_REF_NAME})."
-            exit 1
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            VERSION="${TAG%%+*}"
+            BUILD="${TAG##*+}"
+            if [[ "$VERSION" == "$TAG" || -z "$BUILD" ]]; then
+              echo "::error::Tag must look like v1.5.0+110 (got ${GITHUB_REF_NAME})."
+              exit 1
+            fi
+          else
+            VERSION="${{ github.event.inputs.marketing_version }}"
+            BUILD="${{ github.event.inputs.build_number }}"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
-          echo "Releasing Drel $VERSION ($BUILD)"
-
-      - name: Unlock login keychain for signing
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          LOGIN_KEYCHAIN_PASSWORD: ${{ secrets.LOGIN_KEYCHAIN_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${LOGIN_KEYCHAIN_PASSWORD:-}" ]]; then
-            echo "::error::LOGIN_KEYCHAIN_PASSWORD secret is missing."
-            exit 1
-          fi
-          security unlock-keychain -p "$LOGIN_KEYCHAIN_PASSWORD" login.keychain-db
-          security set-key-partition-list \
-            -S apple-tool:,apple:,codesign: -s \
-            -k "$LOGIN_KEYCHAIN_PASSWORD" login.keychain-db >/dev/null
-          security show-keychain-info login.keychain-db
-          echo "login keychain unlocked and codesign partition authorized"
+          echo "Target Drel $VERSION ($BUILD) (skip_upload=${{ steps.mode.outputs.skip_upload }})"
 
       - name: Archive, export and upload to TestFlight
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.mode.outputs.signed == 'true'
         shell: bash
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -121,13 +256,16 @@ jobs:
           WBK_ASC_KEY_PATH: ${{ runner.temp }}/private_keys/AuthKey_${{ secrets.ASC_KEY_ID }}.p8
           WBK_MARKETING_VERSION: ${{ steps.release.outputs.version }}
           WBK_ARCHIVE_SIGNING: project
+          WBK_SIGNING_KEYCHAIN: ${{ steps.keychain.outputs.path }}
+          WBK_SIGNING_KEYCHAIN_PASSWORD: ${{ steps.keychain.outputs.password }}
+          WBK_SKIP_UPLOAD: ${{ steps.mode.outputs.skip_upload }}
         run: |
           set -euo pipefail
           bash tools/publish-drel-testflight.sh "${{ steps.release.outputs.build }}"
 
-      # ── Unsigned smoke path (manual dispatch only) ────────────────────────
+      # ── Unsigned smoke path (manual dispatch default) ─────────────────────
       - name: Build Archive (unsigned smoke)
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.mode.outputs.signed == 'false'
         run: |
           set -o pipefail
           xcodebuild archive \
@@ -145,7 +283,7 @@ jobs:
             | xcpretty --color
 
       - name: Export IPA (unsigned smoke)
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.mode.outputs.signed == 'false'
         run: |
           mkdir -p build/Payload
           cp -r build/Drel.xcarchive/Products/Applications/Drel.app build/Payload/
@@ -153,7 +291,7 @@ jobs:
           zip -r Drel.ipa Payload/
 
       - name: Upload smoke artifact
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.mode.outputs.signed == 'false'
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -181,9 +319,7 @@ jobs:
           if [[ -f "$KEYCHAIN_PATH" ]]; then
             security delete-keychain "$KEYCHAIN_PATH" || true
           fi
-          if [[ -d "$RUNNER_TEMP/private_keys" ]]; then
-            find "$RUNNER_TEMP/private_keys" -type f -delete
-          fi
-          if [[ -f "$RUNNER_TEMP/build_certificate.p12" ]]; then
-            rm -f "$RUNNER_TEMP/build_certificate.p12"
-          fi
+          rm -rf "$RUNNER_TEMP/private_keys" "$HOME/.appstoreconnect/private_keys" \
+            "$RUNNER_TEMP/build_certificate.p12" "$RUNNER_TEMP/AppleWWDRCAG3.cer" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
