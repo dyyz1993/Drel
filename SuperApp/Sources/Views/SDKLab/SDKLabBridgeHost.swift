@@ -25,6 +25,7 @@ struct SDKLabTapEvent: Equatable {
 @MainActor
 final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let tapHandlerName = "DrelSDKLabet"
+    private static let handoffLog = OSLog(subsystem: Bundle.main.bundleIdentifier ?? "Drel", category: "app-link")
 
     /// Where the lab pages live. `/lab/v1/` names the page/host protocol this
     /// build speaks; a change to their message shapes ships as `/lab/v2/`.
@@ -301,7 +302,13 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         // `WKNavigationDelegate` callbacks run on the main thread; the class
         // is `@MainActor`, and `UIApplication` must be used from it.
         if verdict.opensExternally, let url = navigationAction.request.url {
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            // App ids and routes are not secrets; the query never carries a key.
+            os_log("lab page hands over %{public}@", log: Self.handoffLog, type: .default, url.absoluteString)
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if !opened {
+                    os_log("UIApplication.open refused %{public}@", log: Self.handoffLog, type: .error, url.absoluteString)
+                }
+            }
         }
         decisionHandler(verdict.policy)
     }
