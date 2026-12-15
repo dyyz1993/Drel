@@ -333,7 +333,7 @@ final class SDKLabExperienceTests: XCTestCase {
                 app.terminate()
                 return line
             }
-            control.tap()
+            tapUntilHandedOver(&line)
             checkAppLink(&line)
         }
         if line.passed, let problem = judge(expectation, state) {
@@ -506,6 +506,55 @@ final class SDKLabExperienceTests: XCTestCase {
         line.verdict = "失败：页面的按钮是禁用的「\(element.label)」（Drel 还没从网关拿到应用清单）"
         shoot("\(line.id)-disabled")
         return false
+    }
+
+    /// Taps the page's open button until Drel reacts.
+    ///
+    /// The simulator's log of a hosted run shows the page never handing the
+    /// `drel://` link over on the first tap: the app picker above the button
+    /// is focused (its options are on screen), and the tap only closes it.
+    /// So after a tap that changed nothing, the picker is dismissed by a tap
+    /// on the page's own title area and the button is tapped again.
+    private func tapUntilHandedOver(_ line: inout Line, attempts: Int = 3) {
+        for attempt in 1...max(attempts, 1) {
+            guard let control = primaryControlQuick() else { break }
+            bringIntoView(control)
+            control.tap()
+            if appLinkAnswered(within: 8) { return }
+            line.note += "第 \(attempt) 次点击后 Drel 没有反应；"
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+    }
+
+    /// The open button, without the loading budget (the page is up by now).
+    private func primaryControlQuick() -> XCUIElement? {
+        let native = app.buttons["sdkLab.call"]
+        if native.exists { return native }
+        let page = app.webViews.buttons.firstMatch
+        return page.exists ? page : nil
+    }
+
+    /// Whether Drel (or iOS) showed any answer to a `drel://` handover.
+    private func appLinkAnswered(within timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if appLinkAnswerOnScreen() != nil { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        return false
+    }
+
+    private func appLinkAnswerOnScreen() -> XCUIElement? {
+        let capsule = app.descendants(matching: .any)["browserManager.immersiveReturnButton"].firstMatch
+        if capsule.exists { return capsule }
+        let sheet = app.sheets.firstMatch
+        if sheet.exists { return sheet }
+        let alert = app.alerts.firstMatch
+        if alert.exists { return alert }
+        let systemAlert = springboard.alerts.firstMatch
+        if systemAlert.exists { return systemAlert }
+        return nil
     }
 
     private func checkAppLink(_ line: inout Line) {
