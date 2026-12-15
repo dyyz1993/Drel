@@ -318,12 +318,12 @@ Run `bash scripts/services.sh` without args for full usage.
 ## Build & Run
 
 ```bash
-xcodebuild build -workspace WebBridgeKit.xcworkspace -scheme SuperApp -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd
+xcodebuild build -workspace Drel.xcworkspace -scheme Drel -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd
 ```
 
 Install to booted simulator:
 ```bash
-APP=$(find /tmp/wbk-dd -name "SuperApp.app" -maxdepth 5 | head -1)
+APP=$(find /tmp/wbk-dd -name "Drel.app" -maxdepth 5 | head -1)
 xcrun simctl install booted "$APP"
 xcrun simctl launch booted com.webbridgekit.superapp
 ```
@@ -430,7 +430,9 @@ Debug 工具（调试中心、调试面板、Bridge 实验室、Web 缓存调试
 
 ## CI
 
-- `.github/workflows/ci.yml` - 14 jobs, Smoke Tests may need retry
+- **CI runs on GitHub-hosted runners** (the repository is public). `ci.yml` and the two lint workflows use the `xcode-27` arm64 image (Xcode 27.2, iOS 27.x simulators — the toolchain the project is developed against; `macos-26` only carries Xcode 26.x), and the Worker deploy workflow uses `ubuntu-latest`. Nothing in these workflows may depend on a machine the maintainers own: a job that needs a tool installs it, and the framework is fetched at the revision pinned in `framework-revision.txt`.
+- `build-ipa.yml` runs on the hosted `xcode-27` image as well (since 2026-12-15): it imports the Apple Distribution certificate from the `BUILD_CERTIFICATE_BASE64` secret into an ephemeral keychain and fetches the active App Store profiles through the App Store Connect API at run time. `workflow_dispatch` has a `signed-dry-run` mode that archives, exports and checks contracts without uploading. The self-hosted `drel-ios` runner is only a fallback (`self-hosted-smoke.yml`).
+- `.github/workflows/ci.yml` - 7 jobs (SwiftLint, Build, Smoke Tests, UI Fidelity, Design System Lint, Repository Conventions, Release Purity), all blocking. Smoke Tests is a matrix: four suites are required, `Drel SDK Lab Experience` is report-only until it passes on hosted runners (it drives the live lab page and the gateway catalog).
 - Check: `gh run list --limit 5`
 
 ## Design System
@@ -594,7 +596,7 @@ job 与 `tools/run-release-gate.sh` 上。改了文档、CHANGELOG、官网或�
 ## Development Workflow
 
 1. Start services: `bash scripts/services.sh start`
-2. Build: `xcodebuild build -workspace WebBridgeKit.xcworkspace -scheme SuperApp -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd`
+2. Build: `xcodebuild build -workspace Drel.xcworkspace -scheme Drel -sdk iphonesimulator -arch arm64 -derivedDataPath /tmp/wbk-dd`
 3. Install to simulator: `xcrun simctl install booted "$APP" && xcrun simctl launch booted com.webbridgekit.superapp`
 4. Compare with prototype: open http://localhost:8083/index.html in browser
 5. Run tests: `xcodebuild test ...`
@@ -702,8 +704,8 @@ Example output:
 ```bash
 # Build and run UI tests
 xcodebuild test \
-  -workspace WebBridgeKit.xcworkspace \
-  -scheme SuperApp \
+  -workspace Drel.xcworkspace \
+  -scheme Drel \
   -sdk iphonesimulator \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
   -derivedDataPath /tmp/wbk-dd \

@@ -110,11 +110,11 @@ struct PWAHomeView: View {
             .padding(.top, ThemeTokens.Spacing.md)
             .padding(.bottom, ThemeTokens.Spacing.screenBottom + 16)
         }
+        .accessibilityIdentifier("pwaCenter.table")
         .background(Color.appBackground.ignoresSafeArea())
         .overlay(alignment: .top) {
             StatusBarScrim()
         }
-        .accessibilityIdentifier("pwaCenter.table")
     }
 
     private var header: some View {

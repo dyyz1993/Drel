@@ -1,6 +1,6 @@
 ---
 name: drel-app-development
-description: Build a web app that runs in Drel — an iOS container for HTML apps and a Bark-compatible push client — and self-host Drel's own services. Use when a developer wants to ship a web app inside Drel, make it work offline, route a push into a specific screen, call a declared native action, or run a private push relay, a private gateway, or both on their own infrastructure. Covers the app manifest, the signed gateway manifest, strong offline packages, push routes, graceful fallback when the native bridge is absent, and the three self-hosting options.
+description: Build a web app that runs in Drel — an iOS container for HTML apps and a Bark-compatible push client — and self-host Drel's own services. Use when a developer wants to ship a web app inside Drel, make it work offline, send a notification from a script or an AI agent (MCP), route a push into a specific screen, call a declared native action, or run a private push relay, a private gateway, or both on their own infrastructure. Covers the app manifest, the signed gateway manifest, strong offline packages, push routes, graceful fallback when the native bridge is absent, and the three self-hosting options.
 ---
 
 # Drel App Development
@@ -13,7 +13,7 @@ metadata only for the opt-in, verified offline-installation path.
 
 | Item | Current public contract |
 | --- | --- |
-| Skill | `1.3.0` |
+| Skill | `1.4.0` |
 | Drel app | `1.5.x` |
 | Offline package | `1` |
 | Container protocol | `1` |
@@ -29,6 +29,9 @@ metadata only for the opt-in, verified offline-installation path.
 - **A durable offline app** — additionally publish the verified resource
   manifest and the `drel_offline` declaration. Read
   [offline packages](references/offline-packages.md) before generating files.
+- **A notification** — the address copied from Drel already carries the
+  device key: `POST` it a form or JSON body, or give an AI agent the MCP
+  address. Read [push and testing](references/push-and-testing.md).
 - **A push into an app route** — send a supported `appId + route + params`
   message. Read [push and testing](references/push-and-testing.md).
 - **A native action** — declare it in the signed manifest, then call it behind

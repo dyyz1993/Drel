@@ -447,6 +447,123 @@ test("a bark path GET with a title and body pushes instead of serving discovery"
     assert.match(discovery.headers.get("content-type") || "", /markdown/);
     assert.match(await discovery.text(), /Drel Push Discovery/);
     assert.equal(deliveries.length, 0);
+
+    // The discovery document advertises every way to use the address.
+    const discoveryJSON = await (await handleOfficialPush(new Request("https://edge/realkey1?format=json"), env)).json();
+    assert.deepEqual(discoveryJSON.api, {
+      get: "https://edge/realkey1/{title}/{body}",
+      post: "https://edge/push",
+      postKey: "https://edge/realkey1",
+      mcp: "https://edge/mcp/realkey1",
+    });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a bark POST with a form or JSON body pushes instead of serving discovery", async () => {
+  // Regression for drel#125: POST /<key> with a body used to fall into the
+  // discovery document because only query fields were read. Bark documents
+  // both a form-encoded and a JSON body on POST /<key>; a copied push URL
+  // already carries the key, so the body alone must be enough content.
+  const { state } = mockStorage();
+  const registry = new OfficialPushRegistry(state, testEnv());
+  await registry.fetch(
+    new Request("https://registry/device", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceKey: "realkey1", deviceToken: "tok", platform: "iOS" }),
+    })
+  );
+
+  const namespace = { idFromName: () => "test-id", get: () => registry };
+  const inner = registry.fetch.bind(registry);
+  registry.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    const body = request.body ? await request.text() : undefined;
+    return inner(new Request(`https://registry${url.pathname}${url.search}`, {
+      method: request.method,
+      headers: request.headers,
+      body,
+    }));
+  };
+
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const env = testEnv({
+    OFFICIAL_PUSH_REGISTRY: namespace,
+    APNS_AUTH_KEY_P8: privateKey.export({ format: "pem", type: "pkcs8" }),
+  });
+
+  const deliveries = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    deliveries.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+    return { ok: true, status: 200, text: async () => "" };
+  };
+  try {
+    // Bark's documented form-encoded posture: key in the path, content in
+    // the form body.
+    const form = await handleOfficialPush(new Request("https://edge/realkey1", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "body=%E6%8E%A8%E9%80%81%E5%86%85%E5%AE%B9&group=example&ttl=600&badge=1&call=0",
+    }), env);
+    assert.equal(form.status, 200);
+    assert.equal((await form.json()).code, 200);
+    assert.equal(deliveries.length, 1, "the form body must reach APNs exactly once");
+    assert.equal(deliveries[0].body.aps.alert.body, "推送内容");
+    assert.equal(deliveries[0].body.aps["thread-id"], "example");
+    // Form values arrive as strings; the app decodes strict JSON types, so
+    // they must reach APNs as the same types POST /push would carry.
+    assert.equal(deliveries[0].body.ttl, 600);
+    assert.equal(deliveries[0].body.badge, 1);
+    assert.equal(deliveries[0].body.aps.badge, 1);
+    assert.equal(deliveries[0].body.call, false);
+
+    // Bark's documented JSON posture. "1" is accepted for a boolean and a
+    // numeric string for a number, exactly like the form posture.
+    deliveries.length = 0;
+    const jsonPost = await handleOfficialPush(new Request("https://edge/realkey1", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Test Title", body: "Test Body", badge: 1, call: "1", ttl: "600" }),
+    }), env);
+    assert.equal(jsonPost.status, 200);
+    assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0].body.aps.alert.title, "Test Title");
+    assert.equal(deliveries[0].body.aps.alert.body, "Test Body");
+    assert.equal(deliveries[0].body.badge, 1);
+    assert.equal(deliveries[0].body.call, true);
+    assert.equal(deliveries[0].body.ttl, 600);
+
+    // Bark reads a single path segment as the body; JSON fields fill the rest.
+    deliveries.length = 0;
+    const mixed = await handleOfficialPush(new Request("https://edge/realkey1/Path%20seg%20body", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "JSON title" }),
+    }), env);
+    assert.equal(mixed.status, 200);
+    assert.equal(deliveries[0].body.aps.alert.title, "JSON title");
+    assert.equal(deliveries[0].body.aps.alert.body, "Path seg body");
+
+    // A body-less bare-key POST still serves discovery and pushes nothing.
+    deliveries.length = 0;
+    const bare = await handleOfficialPush(new Request("https://edge/realkey1", { method: "POST" }), env);
+    assert.match(await bare.text(), /Drel Push Discovery/);
+    assert.equal(deliveries.length, 0);
+
+    // Malformed JSON is a client error, not a silent discovery page.
+    deliveries.length = 0;
+    const bad = await handleOfficialPush(new Request("https://edge/realkey1", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not-json",
+    }), env);
+    assert.equal(bad.status, 400);
+    assert.equal(deliveries.length, 0);
   } finally {
     globalThis.fetch = realFetch;
   }

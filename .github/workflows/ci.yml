@@ -1,5 +1,11 @@
 name: CI
 
+# The repository is public, so every job here runs on GitHub-hosted runners.
+# `xcode-27` is the arm64 image with Xcode 27.2 and the iOS 27.x simulators,
+# the same toolchain the project is developed against; the `macos-26` image
+# only carries Xcode 26.x. Nothing in this workflow depends on a machine the
+# maintainers own; neither does build-ipa.yml, which signs from secrets.
+
 on:
   push:
     branches: [main, master, develop]
@@ -22,7 +28,7 @@ jobs:
   swiftlint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: SwiftLint
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -43,7 +49,7 @@ jobs:
   build:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Build
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -58,7 +64,7 @@ jobs:
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
 
-      - name: Reclaim self-hosted build disk
+      - name: Reclaim build disk
         shell: bash
         run: python3 -c 'import shutil; shutil.rmtree("/tmp/wbk-rel-gate", ignore_errors=True); shutil.rmtree("build/BuildResults.xcresult", ignore_errors=True); shutil.rmtree("build/DerivedData", ignore_errors=True)'
 
@@ -106,14 +112,34 @@ jobs:
   # ─── Job 3: Smoke Tests (with retry) ────────────────────────────
   smoke-tests:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    name: Drel Smoke Tests
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
-    # SDKLabExperienceTests launches the app once per interface (23 launches):
-    # 19 minutes end to end on a loaded machine, on top of the other suites.
-    # 30 minutes could not hold one attempt plus the retry loop.
-    timeout-minutes: 60
+    # Two legs. `Drel Smoke Tests` is blocking: no `continue-on-error`, because
+    # a job marked with it reports success when its tests fail, which would
+    # also let the release gate (tools/require-ci-green.sh) publish.
+    # `Drel SDK Lab Experience` is report-only for now: it drives the live
+    # drel.app lab page and the gateway catalog, and has failed on every
+    # hosted run since 2026-12-14 (tracked separately). It must become
+    # blocking again once it is green there: set `reportOnly: false` then.
+    name: ${{ matrix.title }}
+    runs-on: xcode-27
+    continue-on-error: ${{ matrix.reportOnly }}
+    timeout-minutes: ${{ matrix.timeout }}
     needs: build
-    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - title: Drel Smoke Tests
+            reportOnly: false
+            timeout: 120
+            suites: "DrelSmokeTests SDKLabNavigationTests SDKLabPreconditionsUITests ScreenshotAnnotationEditorTests"
+            report: Smoke Test Results
+            prefix: smoke
+          - title: Drel SDK Lab Experience
+            reportOnly: true
+            timeout: 120
+            suites: "SDKLabExperienceTests"
+            report: SDK Lab Experience Test Results
+            prefix: lab
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -140,7 +166,8 @@ jobs:
           # simulator (created once per runner; other projects keep creating
           # and mutating shared sims, whose first-launch state breaks the
           # smoke test). Fall back to any iPhone not created by another
-          # project's CI jobs.
+          # project's CI jobs. A hosted runner has neither, so there the
+          # fallback is simply the first iPhone the image ships with.
           DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
           if [ -z "$DESTINATION" ]; then
             echo "::error::No available iOS Simulator device"
@@ -155,6 +182,18 @@ jobs:
           # `getLocation` with kCLErrorDomain 0).
           UDID="${DESTINATION#id=}"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          # Hosted macOS images default to en_US; UI tests check Chinese copy
+          # and system sheets ("关闭" / "取消" / "返回"), so seed the simulator's
+          # global preferences before booting SpringBoard.
+          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+          import pathlib, plistlib, sys
+          p = pathlib.Path(sys.argv[1])
+          p.parent.mkdir(parents=True, exist_ok=True)
+          data = plistlib.loads(p.read_bytes()) if p.exists() else {}
+          data["AppleLanguages"] = ["zh-Hans"]
+          data["AppleLocale"] = "zh_CN"
+          p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+          PY
           # XCTAutomationSupport logs every accessibility attribute it fetches
           # at Default level (518k lines in 14 minutes for one session). A
           # process that logs that much is quarantined by libtrace
@@ -176,6 +215,8 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/test-results
+          ONLY=()
+          for SUITE in ${{ matrix.suites }}; do ONLY+=("-only-testing:DrelUITests/$SUITE"); done
           DESTINATION="${{ steps.prep.outputs.destination }}"
           UDID="${DESTINATION#id=}"
 
@@ -195,11 +236,7 @@ jobs:
               -destination "$DESTINATION" \
               -configuration Debug \
               -resultBundlePath "build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult" \
-              -only-testing:DrelUITests/DrelSmokeTests \
-              -only-testing:DrelUITests/SDKLabNavigationTests \
-              -only-testing:DrelUITests/SDKLabPreconditionsUITests \
-              -only-testing:DrelUITests/SDKLabExperienceTests \
-              -only-testing:DrelUITests/ScreenshotAnnotationEditorTests \
+              "${ONLY[@]}" \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
               CODE_SIGNING_ALLOWED=NO \
@@ -217,11 +254,14 @@ jobs:
           echo "❌ Smoke tests failed after 3 attempts"
           exit 1
 
+      # The lab leg keeps its evidence on pull requests too: the public
+      # repository has free artifact storage, and the investigation of that
+      # leg needs the result bundle and the screenshots.
       - name: Upload Test Results
-        if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        if: always() && (github.event_name == 'workflow_dispatch' || matrix.prefix == 'lab')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: smoke-test-results
+          name: ${{ matrix.prefix }}-test-results
           path: build/test-results/
           retention-days: 14
 
@@ -235,10 +275,10 @@ jobs:
           [ -n "$BOOTED_ID" ] && xcrun simctl io "$BOOTED_ID" screenshot screenshots/smoke_final.png 2>/dev/null || true
 
       - name: Upload Screenshots
-        if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        if: always() && (github.event_name == 'workflow_dispatch' || matrix.prefix == 'lab')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: screenshots-smoke-tests
+          name: screenshots-${{ matrix.prefix }}
           path: screenshots/
           retention-days: 14
 
@@ -247,7 +287,7 @@ jobs:
         uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
         with:
           report_paths: build/test-results/smoke-junit.xml
-          check_name: "Smoke Test Results"
+          check_name: ${{ matrix.report }}
 
       - name: Capture Diagnostics
         if: always()
@@ -301,10 +341,12 @@ jobs:
   ui-fidelity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Drel UI Fidelity Tests
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
-    timeout-minutes: 30
+    runs-on: xcode-27
+    # 20 section tests at 20–110 s each on a hosted runner (the first launch
+    # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
+    timeout-minutes: 60
     needs: build
-    continue-on-error: true
+    # Blocking, like the smoke job: a failing test must fail the run.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -331,7 +373,8 @@ jobs:
           # simulator (created once per runner; other projects keep creating
           # and mutating shared sims, whose first-launch state breaks the
           # smoke test). Fall back to any iPhone not created by another
-          # project's CI jobs.
+          # project's CI jobs. A hosted runner has neither, so there the
+          # fallback is simply the first iPhone the image ships with.
           DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
           if [ -z "$DESTINATION" ]; then
             echo "::error::No available iOS Simulator device"
@@ -339,6 +382,16 @@ jobs:
           fi
           echo "Using $DESTINATION"
           echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+          UDID="${DESTINATION#id=}"
+          python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+          import pathlib, plistlib, sys
+          p = pathlib.Path(sys.argv[1])
+          p.parent.mkdir(parents=True, exist_ok=True)
+          data = plistlib.loads(p.read_bytes()) if p.exists() else {}
+          data["AppleLanguages"] = ["zh-Hans"]
+          data["AppleLocale"] = "zh_CN"
+          p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+          PY
       - name: Run UI Fidelity Tests (retry 3x)
         env:
           CI: "true"
@@ -496,7 +549,7 @@ jobs:
   design-lint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🎨 Design System Lint
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 10
     needs: build
     steps:
@@ -544,12 +597,21 @@ jobs:
   repo-conventions:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 📋 Repository Conventions
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: ubuntu-latest
     # Mermaid rendering runs one Chrome launch per diagram (~2 min each with
     # a cold npm exec); give the eight diagrams headroom.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # README links into the sibling framework checkout, and the SDK Lab
+      # preconditions derive their iOS permissions from it. The self-hosted
+      # runner always had that directory next to the repository; a hosted
+      # runner does not.
+      - name: Fetch pinned WebBridgeKit Framework
+        uses: ./.github/actions/fetch-framework
+        with:
+          path: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
 
       - name: Repository hygiene (no large files, no credentials)
         run: python3 tools/verify-repo-hygiene.py --check-history
@@ -614,7 +676,7 @@ jobs:
   release-purity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🔒 Release Purity
-    runs-on: [self-hosted, macOS, ARM64, drel-ios]
+    runs-on: xcode-27
     timeout-minutes: 20
     needs: build
     steps:

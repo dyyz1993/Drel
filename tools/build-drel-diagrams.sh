@@ -49,7 +49,7 @@ say "Rendering ${#SOURCES[@]} diagram(s)"
 # back to a browser already on the machine so the diagrams can still be
 # built. The result carries the same content at a slightly different size.
 PUPPETEER_CONFIG=""
-if ! find "${PUPPETEER_CACHE_DIR:-$HOME/.cache/puppeteer}" -name "chrome-headless-shell" -type f -perm +111 -print -quit 2>/dev/null | grep -q .; then
+if ! find "${PUPPETEER_CACHE_DIR:-$HOME/.cache/puppeteer}" -name "chrome-headless-shell" -type f 2>/dev/null | grep -q .; then
   # Chromium is tried before Google Chrome: the installed Chrome auto-updates
   # itself, and a major update can leave the mermaid-cli puppeteer build
   # hanging on launch (observed with Chrome 157 in November 2026), while the
@@ -57,10 +57,17 @@ if ! find "${PUPPETEER_CACHE_DIR:-$HOME/.cache/puppeteer}" -name "chrome-headles
   for candidate in \
     "/Applications/Chromium.app/Contents/MacOS/Chromium" \
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"; do
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" \
+    "/usr/bin/google-chrome" \
+    "/usr/bin/chromium-browser" \
+    "/usr/bin/chromium"; do
     if [[ -x "$candidate" ]]; then
-      tmp_config="$(mktemp -t mermaid-puppeteer).json"
-      printf '{ "executablePath": "%s" }\n' "$candidate" > "$tmp_config"
+      tmp_config="$(mktemp).json"
+      if [[ "$(uname -s)" == "Linux" ]]; then
+        printf '{ "executablePath": "%s", "args": ["--no-sandbox", "--disable-setuid-sandbox"] }\n' "$candidate" > "$tmp_config"
+      else
+        printf '{ "executablePath": "%s" }\n' "$candidate" > "$tmp_config"
+      fi
       PUPPETEER_CONFIG="$tmp_config"
       say "Headless shell not installed, using local browser: $candidate"
       break

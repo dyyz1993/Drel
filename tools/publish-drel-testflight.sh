@@ -200,16 +200,22 @@ ARCHIVE_SIGNING_MODE=development
 if [[ "$ARCHIVE_SIGNING" == "project" ]]; then
   ARCHIVE_SIGNING_MODE=distribution
 fi
-DREL_V2_EXPECTED_BUILD="$BUILD" DREL_V2_ARCHIVE_SIGNING="$ARCHIVE_SIGNING_MODE" \
-  bash tools/verify-drel-v2-store-archive.sh "$ARCHIVE" >/dev/null 2>&1 \
-  || bad "归档契约校验失败"
+if ! DREL_V2_EXPECTED_BUILD="$BUILD" DREL_V2_ARCHIVE_SIGNING="$ARCHIVE_SIGNING_MODE" \
+  bash tools/verify-drel-v2-store-archive.sh "$ARCHIVE" >"$ROOT/build/verify-archive-$BUILD.log" 2>&1; then
+  cat "$ROOT/build/verify-archive-$BUILD.log" >&2 || true
+  bad "归档契约校验失败"
+fi
 ok "版本号/签名/隐私文案/定位文案/推送权限 全部符合"
 
 say "导出 App Store Connect IPA"
 rm -rf "$EXPORT_DIR"
-xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$EXPORT_OPTS" \
-  -exportPath "$EXPORT_DIR" -allowProvisioningUpdates "${ASC_AUTH_ARGS[@]}" >"$ROOT/build/export-$BUILD.log" 2>&1 \
-  || bad "导出失败，详见 build/export-$BUILD.log"
+if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$EXPORT_OPTS" \
+  -exportPath "$EXPORT_DIR" -allowProvisioningUpdates "${ASC_AUTH_ARGS[@]}" >"$ROOT/build/export-$BUILD.log" 2>&1; then
+  echo "---- export-$BUILD.log (tail) ----" >&2
+  tail -n 120 "$ROOT/build/export-$BUILD.log" >&2 || true
+  echo "---- end export-$BUILD.log ----" >&2
+  bad "导出失败，详见 build/export-$BUILD.log"
+fi
 IPA="$EXPORT_DIR/Drel.ipa"
 [[ -f "$IPA" ]] || bad "IPA 不存在：$IPA"
 ok "IPA 就绪：$IPA"
@@ -217,10 +223,12 @@ ok "IPA 就绪：$IPA"
 say "分发契约校验"
 rm -rf "$EXPORT_DIR/Payload-check" && mkdir -p "$EXPORT_DIR/Payload-check"
 unzip -q "$IPA" -d "$EXPORT_DIR/Payload-check"
-DREL_V2_EXPECTED_BUILD="$BUILD" DREL_V2_ARCHIVE_SIGNING=distribution \
+if ! DREL_V2_EXPECTED_BUILD="$BUILD" DREL_V2_ARCHIVE_SIGNING=distribution \
   DREL_V2_EXPORTED_APP_PATH="$EXPORT_DIR/Payload-check/Payload/Drel.app" \
-  bash tools/verify-drel-v2-store-archive.sh "$ARCHIVE" >/dev/null 2>&1 \
-  || bad "分发契约校验失败（生产 APNs / Distribution 签名 / 隐私文案）"
+  bash tools/verify-drel-v2-store-archive.sh "$ARCHIVE" >"$ROOT/build/verify-export-$BUILD.log" 2>&1; then
+  cat "$ROOT/build/verify-export-$BUILD.log" >&2 || true
+  bad "分发契约校验失败（生产 APNs / Distribution 签名 / 隐私文案）"
+fi
 ok "分发签名与生产推送权限符合"
 
 if [[ "$SKIP_UPLOAD" == "1" ]]; then

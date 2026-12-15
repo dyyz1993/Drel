@@ -10,7 +10,13 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
         super.setUp()
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--show-annotation-editor"]
+        // UIKit reads AppleLanguages/AppleLocale from launch arguments (UserDefaults),
+        // not environment variables; hosted runners boot in en_US by default.
+        app.launchArguments = [
+            "--ui-testing", "--show-annotation-editor",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
+        ]
         app.launchEnvironment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
         app.launch()
     }

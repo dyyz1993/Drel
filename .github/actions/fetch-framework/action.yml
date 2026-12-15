@@ -1,0 +1,33 @@
+name: 'Fetch pinned WebBridgeKit Framework'
+description: >-
+  Fetch the public WebBridgeKit-Framework checkout at the revision pinned in
+  framework-revision.txt. For jobs that need the sibling checkout but not the
+  whole setup-project toolchain: README links point into it, and the SDK Lab
+  preconditions derive their iOS permissions from it. A hosted runner starts
+  without that directory.
+inputs:
+  path:
+    description: 'Directory to create the checkout in'
+    required: false
+    default: '../WebBridgeKit-Framework'
+runs:
+  using: 'composite'
+  steps:
+    - name: Fetch pinned WebBridgeKit Framework
+      shell: bash
+      env:
+        FRAMEWORK_PATH: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        python3 -c 'import shutil,os; shutil.rmtree(os.environ["FRAMEWORK_PATH"]) if os.path.exists(os.environ["FRAMEWORK_PATH"]) else None'
+        FRAMEWORK_URL="https://github.com/dyyz1993/WebBridgeKit-Framework.git"
+        PINNED_FRAMEWORK_REVISION="$(cat framework-revision.txt)"
+        git init -q "$FRAMEWORK_PATH"
+        git -C "$FRAMEWORK_PATH" remote add origin "$FRAMEWORK_URL"
+        git -C "$FRAMEWORK_PATH" fetch --depth 1 origin "$PINNED_FRAMEWORK_REVISION"
+        git -C "$FRAMEWORK_PATH" checkout --detach FETCH_HEAD
+        ACTUAL_FRAMEWORK_REVISION="$(git -C "$FRAMEWORK_PATH" rev-parse HEAD)"
+        [[ "$ACTUAL_FRAMEWORK_REVISION" == "$PINNED_FRAMEWORK_REVISION" ]] || {
+          echo "::error::Framework revision does not match the pinned release revision"
+          exit 1
+        }
