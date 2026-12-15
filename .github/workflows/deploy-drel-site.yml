@@ -1,0 +1,86 @@
+name: Deploy Drel Website
+
+# The website (drel.app) is published the same way everything else is: by
+# pushing a version tag. Nothing is published from a branch push.
+#
+# Gate: every job of the `CI` workflow must have passed on the tagged commit
+# before the site is built or deployed. tools/require-ci-green.sh reads the
+# check runs for that commit and fails unless all of them are successful, so a
+# failed, cancelled, missing, or still-running job keeps the old site online.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit, branch or tag to publish (its CI must be green)'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: drel-deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Publish drel.app
+    runs-on: ubuntu-latest
+    # Up to 150 minutes may be spent waiting for the CI of the tagged commit.
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - name: Resolve the published commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # A tag is often pushed while the CI run of its commit is still going;
+      # the gate waits for it (the seven jobs take about an hour together)
+      # and stops at once when any job fails.
+      - name: Require every CI job to be green on this commit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/require-ci-green.sh "${{ steps.commit.outputs.sha }}" 150
+
+      - name: Fetch pinned WebBridgeKit Framework
+        uses: ./.github/actions/fetch-framework
+        with:
+          path: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # The rendered diagrams are committed next to their sources; the
+      # `CI` workflow already proved they are current for this commit.
+      - name: Build the website
+        env:
+          DREL_SKIP_DIAGRAMS: "1"
+        run: bash tools/build-drel-site.sh
+
+      - name: Website links, demos and asset digests
+        run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
+
+      - name: Publish to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          npm_config_cache: ${{ runner.temp }}/drel-wrangler-npm-cache
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@latest pages deploy build/drel-site-staging \
+            --project-name=drel --branch=main
+
+      # The default Python client identifies itself without a User-Agent
+      # and is answered with 403 by the edge; the script sets its own.
+      - name: Verify the live site serves this release
+        run: python3 tools/verify-drel-live-site.py --dir build/drel-site-staging
