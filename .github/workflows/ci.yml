@@ -115,10 +115,13 @@ jobs:
     # Two legs. `Drel Smoke Tests` is blocking: no `continue-on-error`, because
     # a job marked with it reports success when its tests fail, which would
     # also let the release gate (tools/require-ci-green.sh) publish.
-    # `Drel SDK Lab Experience` is report-only for now: it drives the live
-    # drel.app lab page and the gateway catalog, and has failed on every
-    # hosted run since 2026-12-14 (tracked separately). It must become
-    # blocking again once it is green there: set `reportOnly: false` then.
+    # `Drel SDK Lab Experience` drives the live drel.app lab page and the
+    # gateway catalog. It was report-only from 2026-12-14 (failing on every
+    # hosted run: the page was given up on its first failed load, and the test
+    # tapped the app picker instead of the open button) and is blocking again
+    # since 2026-12-15, after its first green hosted run. Keep the leg's
+    # result bundle, screenshots and app-link log uploaded on pull requests:
+    # they are what made the failure readable.
     name: ${{ matrix.title }}
     runs-on: xcode-27
     continue-on-error: ${{ matrix.reportOnly }}
@@ -135,7 +138,7 @@ jobs:
             report: Smoke Test Results
             prefix: smoke
           - title: Drel SDK Lab Experience
-            reportOnly: true
+            reportOnly: false
             timeout: 120
             suites: "SDKLabExperienceTests"
             report: SDK Lab Experience Test Results
