@@ -80,8 +80,7 @@ jobs:
           npx --yes wrangler@latest pages deploy build/drel-site-staging \
             --project-name=drel --branch=main
 
+      # The default Python client identifies itself without a User-Agent
+      # and is answered with 403 by the edge; the script sets its own.
       - name: Verify the live site serves this release
-        env:
-        # The default Python client identifies itself without a User-Agent
-        # and is answered with 403 by the edge; the script sets its own.
         run: python3 tools/verify-drel-live-site.py --dir build/drel-site-staging
