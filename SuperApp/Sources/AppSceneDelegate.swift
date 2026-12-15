@@ -1,4 +1,5 @@
 import UIKit
+import os
 #if DEBUG && DREL_ISOLATED_PREVIEW_TEST
 import WebKit
 import CryptoKit
@@ -54,11 +55,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         openURLContexts(URLContexts)
     }
 
+    private static let handoffLog = OSLog(subsystem: Bundle.main.bundleIdentifier ?? "Drel", category: "app-link")
+
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         continueUserActivities([userActivity])
     }
 
     private func openURLContexts(_ contexts: Set<UIOpenURLContext>) {
+        os_log("scene openURLContexts: %d url(s)", log: Self.handoffLog, type: .default, contexts.count)
         for context in contexts {
             _ = appDelegate?.application(UIApplication.shared, open: context.url)
         }

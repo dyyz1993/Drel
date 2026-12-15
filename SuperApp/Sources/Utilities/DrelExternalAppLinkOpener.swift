@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UIKit
 import WebBridgeKit
 
@@ -6,7 +7,11 @@ import WebBridgeKit
 /// any surface (open-url handoff, push message URL, message detail links).
 /// Only registered (gateway-signed) apps open; everything else fails closed
 /// with an explanation alert and never touches a browser.
+private let appLinkLog = OSLog(subsystem: Bundle.main.bundleIdentifier ?? "Drel", category: "app-link")
+
 enum DrelExternalAppLinkOpener {
+
+    private static let log = OSLog(subsystem: Bundle.main.bundleIdentifier ?? "Drel", category: "app-link")
 
     /// Returns true when the URL was recognized as a drel app link (opened or
     /// fail-closed). False means the caller should keep its normal handling.
@@ -28,6 +33,7 @@ enum DrelExternalAppLinkOpener {
         // Fail closed: only apps already trusted on this device open from an
         // external link; unregistered IDs get an explanation, not a browser.
         guard let manifest = registry.manifest(for: link.appID) else {
+            os_log("app-link %{public}@: not in the trust registry, showing the fallback sheet", log: Self.log, type: .error, link.appID)
             DrelAppOpenFallback.presentCannotOpen(.untrustedRoute(appID: link.appID), from: viewController)
             return
         }
@@ -40,7 +46,11 @@ enum DrelExternalAppLinkOpener {
         let route = (link.route?.isEmpty == false ? link.route : nil) ?? manifest.routes.first ?? "/"
         #endif
         Task { @MainActor in
-            guard let slotOwner = DrelHTMLAppLaunchSupport.acquireLaunchSlot(appID: link.appID, route: route, parameters: link.parameters, sourceID: "externalLink") else { return }
+            guard let slotOwner = DrelHTMLAppLaunchSupport.acquireLaunchSlot(appID: link.appID, route: route, parameters: link.parameters, sourceID: "externalLink") else {
+                os_log("app-link %{public}@: no launch slot (one is already held), doing nothing", log: Self.log, type: .error, link.appID)
+                return
+            }
+            os_log("app-link %{public}@ route %{public}@: resolving", log: Self.log, type: .default, link.appID, route)
             defer { DrelHTMLAppLaunchSupport.releaseLaunchSlot(owner: slotOwner) }
             do {
                 let target = try await DrelHTMLAppLaunchSupport.resolveWithColdStartGate {
@@ -82,6 +92,7 @@ enum DrelExternalAppLinkOpener {
                     DrelOAuthBridgeInstaller.attachIfPossible(context: oauthContext)
                 }
                 #else
+                os_log("app-link %{public}@: resolved, opening the immersive browser", log: Self.log, type: .default, link.appID)
                 // Earlier trains keep the external link's bridge-free contract.
                 let params = DrelMessageOpenPolicy.browserParams(
                     for: target.containerOnlyURL,
@@ -95,6 +106,7 @@ enum DrelExternalAppLinkOpener {
                 WebBrowserManager.shared.openBrowser(url: target.containerOnlyURL, params: params, from: viewController)
                 #endif
             } catch {
+                os_log("app-link %{public}@: resolution failed: %{public}@", log: Self.log, type: .error, link.appID, error.localizedDescription)
                 OfflineAppDiagnosticsCoordinator.recordLaunchResolutionFailure(
                     appID: link.appID,
                     source: "externalLink",

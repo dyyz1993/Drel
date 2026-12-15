@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UIKit
 import WebKit
 import WebBridgeKit
@@ -25,6 +26,7 @@ struct SDKLabTapEvent: Equatable {
 @MainActor
 final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let tapHandlerName = "DrelSDKLabet"
+    private static let handoffLog = OSLog(subsystem: Bundle.main.bundleIdentifier ?? "Drel", category: "app-link")
 
     /// Where the lab pages live. `/lab/v1/` names the page/host protocol this
     /// build speaks; a change to their message shapes ships as `/lab/v2/`.
@@ -82,6 +84,11 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     }
 
     static let loadTimeout: TimeInterval = 12
+    /// A page that fails or times out is fetched again this many times
+    /// before the lab gives up. One lost request on a poor network used to
+    /// end the page for good until the user came back to it.
+    static let loadRetries = 2
+    static let loadRetryDelay: TimeInterval = 1.5
 
     let webView: WKWebView
     @Published private(set) var isReady = false
@@ -104,6 +111,10 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     private var gestureInterceptor: WebGestureInterceptor?
     private var loadTimer: Timer?
     private var finishedLoading = false
+    private var retriesLeft = SDKLabBridgeHost.loadRetries
+    /// The navigation of the attempt in flight; a failure that belongs to an
+    /// earlier attempt (its timer fired and it was replaced) is ignored.
+    private var currentNavigation: WKNavigation?
     /// The call the page should be armed with. Kept here because `prepare`
     /// can run before the page has loaded: `window.drelLab` does not exist
     /// yet, so the script is a no-op and the call has to be replayed on
@@ -169,8 +180,14 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     }
 
     /// Loads (or reloads) the lab page, bypassing the cache so an update on
-    /// the website shows up on the next visit.
+    /// the website shows up on the next visit. An explicit load gets the
+    /// full retry budget again.
     func load() {
+        retriesLeft = SDKLabBridgeHost.loadRetries
+        loadPage()
+    }
+
+    private func loadPage() {
         var request = URLRequest(url: LabSite.pageURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         loadTimer?.invalidate()
@@ -181,13 +198,29 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         loadTimer = Timer.scheduledTimer(withTimeInterval: Self.loadTimeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.finishedLoading else { return }
-                self.finishedLoading = true
-                self.loadState = .offline
-                self.webView.stopLoading()
-                self.onEvent?(Self.labError("体验室页面未能加载，请检查网络后重试"))
+                self.gaveUp(.offline, "体验室页面未能加载，请检查网络后重试")
             }
         }
-        webView.load(request)
+        currentNavigation = webView.load(request)
+    }
+
+    /// The attempt in flight is over without a page. Unless the budget is
+    /// spent, fetch again after a short pause; the page stays `loading`
+    /// meanwhile so nothing shows a failure that the next try may undo.
+    private func gaveUp(_ state: LoadState, _ message: String) {
+        finishedLoading = true
+        currentNavigation = nil
+        webView.stopLoading()
+        guard retriesLeft > 0 else {
+            loadState = state
+            onEvent?(Self.labError(message))
+            return
+        }
+        retriesLeft -= 1
+        loadState = .loading
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.loadRetryDelay) { [weak self] in
+            self?.loadPage()
+        }
     }
 
     /// Arms the page with the next call; the user still has to tap it.
@@ -270,26 +303,33 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         // `WKNavigationDelegate` callbacks run on the main thread; the class
         // is `@MainActor`, and `UIApplication` must be used from it.
         if verdict.opensExternally, let url = navigationAction.request.url {
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            // App ids and routes are not secrets; the query never carries a key.
+            os_log("lab page hands over %{public}@", log: Self.handoffLog, type: .default, url.absoluteString)
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if !opened {
+                    os_log("UIApplication.open refused %{public}@", log: Self.handoffLog, type: .error, url.absoluteString)
+                }
+            }
         }
         decisionHandler(verdict.policy)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        navigationFailed(error)
+        navigationFailed(error, navigation: navigation)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        navigationFailed(error)
+        navigationFailed(error, navigation: navigation)
     }
 
-    private func navigationFailed(_ error: Error) {
+    private func navigationFailed(_ error: Error, navigation: WKNavigation?) {
         guard (error as NSError).code != NSURLErrorCancelled else { return }
+        // A failure of an attempt that was already replaced (its timer fired)
+        // says nothing about the one in flight.
+        guard navigation == nil || navigation === currentNavigation else { return }
         loadTimer?.invalidate()
-        finishedLoading = true
         isReady = false
-        loadState = .failed(error.localizedDescription)
-        onEvent?(Self.labError(error.localizedDescription))
+        gaveUp(.failed(error.localizedDescription), error.localizedDescription)
     }
 
     private static func jsString(_ value: String) -> String {
