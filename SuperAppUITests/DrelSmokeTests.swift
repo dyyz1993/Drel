@@ -55,7 +55,10 @@ final class DrelSmokeTests: XCTestCase {
         let home = app.descendants(matching: .any)["pwaCenter.table"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 5), "Home content must render, not just navigation")
         XCTAssertTrue(home.isHittable, "Home content must be visible, not hidden behind another layer")
-        XCTAssertTrue(app.buttons["home.push.copy"].isHittable)
+        XCTAssertTrue(
+            app.buttons["home.push.copy"].isHittable || app.buttons["home.push.enable"].isHittable,
+            "Endpoint card must show either copy (when ready) or enable notifications (before pairing)"
+        )
     }
 
     func testTabBarHasThreeUserTabs() {

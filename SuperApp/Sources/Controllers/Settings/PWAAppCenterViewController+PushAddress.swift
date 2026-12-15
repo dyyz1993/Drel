@@ -27,12 +27,12 @@ extension PWAAppCenterViewController {
     }
 
     func copyPushURL() {
-        guard !pushURL.isEmpty else { return }
+        guard homeViewModel.isPushReady, !pushURL.isEmpty else {
+            HUDService.shared.showInfo(withStatus: "请先启用通知完成注册")
+            return
+        }
         UIPasteboard.general.string = pushURL
-        let status = homeViewModel.isPushReady
-            ? "推送地址已复制"
-            : L10n.tr("official.push.address.copied_before_enable")
-        HUDService.shared.showSuccess(withStatus: status)
+        HUDService.shared.showSuccess(withStatus: "推送地址已复制")
         // Bark-style: show how to use the copied address right away.
         let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialPushURL)
         PushExampleSheetViewController.present(from: self, channel: channel)
@@ -43,10 +43,8 @@ extension PWAAppCenterViewController {
             navigationController?.pushViewController(SelfHostedPushConfigurationViewController(), animated: true)
             return
         }
-        guard let officialPushIdentity, !officialPushIdentity.isEmpty else {
-            // An absent identity previously failed silently here; a tap with
-            // zero feedback reads as a dead button on fresh installs.
-            HUDService.shared.showInfo(withStatus: "推送身份尚未生成，请先启用通知完成授权")
+        guard homeViewModel.isPushReady, let officialPushIdentity, !officialPushIdentity.isEmpty else {
+            HUDService.shared.showInfo(withStatus: "推送地址尚未完成注册，请先启用通知完成授权")
             return
         }
         let sheet = UIAlertController(

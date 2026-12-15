@@ -185,7 +185,12 @@ struct PWAHomeView: View {
         return DrelBrand.image ?? DrelBrand.SelfHosted.image ?? UIImage()
     }
 
-    private var endpointCard: some View {        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.sm) {
+    private var hasReadyPushAddress: Bool {
+        viewModel.isPushReady && !viewModel.pushURL.isEmpty
+    }
+
+    private var endpointCard: some View {
+        VStack(alignment: .leading, spacing: ThemeTokens.Spacing.sm) {
             HStack(spacing: ThemeTokens.Spacing.md) {
                 // 产品标识而非功能图标：官方通道用标准蓝紫品牌标，自建通道用
                 // 同一造型的青绿变体，一眼可分当前在用哪套服务。
@@ -202,74 +207,85 @@ struct PWAHomeView: View {
                     Text(viewModel.activePushChannel?.isOfficial == false ? "自建推送地址" : "你的推送地址")
                         .font(Font.app(ThemeTokens.Typography.sectionTitle))
                         .foregroundColor(Color.appText)
-                    Text("复制后即可从你的服务、脚本或网页发起推送")
+                    Text(hasReadyPushAddress
+                         ? "复制后即可从你的服务、脚本或网页发起推送"
+                         : "启用通知完成注册后即可复制并使用推送地址")
                         .font(Font.app(ThemeTokens.Typography.metadata))
                         .foregroundColor(Color.appTextSecondary)
                 }
             }
 
-            HStack(spacing: ThemeTokens.Spacing.md) {
-                VStack(alignment: .leading, spacing: ThemeTokens.Spacing.xs) {
-                    Text(viewModel.pushURL.isEmpty ? L10n.tr("official.push.address.pending") : viewModel.pushURL)
+            // Never expose an unregistered local identity before APNs + server
+            // pairing completes (issue #128): copying an unpaired URL leads
+            // directly to `404 no paired recipient`.
+            if hasReadyPushAddress {
+                HStack(spacing: ThemeTokens.Spacing.md) {
+                    Text(viewModel.pushURL)
                         .font(Font.app(ThemeTokens.Typography.monospaceMeta))
                         .foregroundColor(Color.appTextSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .accessibilityLabel(
-                            !viewModel.pushURL.isEmpty
-                                ? "我的推送地址 \(viewModel.pushURL)"
-                                : L10n.tr("official.push.address.pending")
-                        )
+                        .accessibilityLabel("我的推送地址 \(viewModel.pushURL)")
                         .accessibilityIdentifier("home.push.address")
+
+                    Spacer(minLength: ThemeTokens.Spacing.sm)
+
+                    Button(action: onCopyPushURL) {
+                        Image(uiImage: LucideIcon.copy.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
+                            .renderingMode(.template)
+                            .foregroundColor(Color.appPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Color(ThemeTokens.Color.primarySoft))
+                            .clipShape(RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                    .accessibilityLabel("复制推送地址")
+                    .accessibilityIdentifier("home.push.copy")
+
+                    Button(action: onManagePushAddress) {
+                        Image(uiImage: LucideIcon.ellipsis.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
+                            .renderingMode(.template)
+                            .foregroundColor(Color.appPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Color(ThemeTokens.Color.primarySoft))
+                            .clipShape(RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                    }
+                    .buttonStyle(PressScaleButtonStyle())
+                    .accessibilityLabel("管理推送地址")
+                    .accessibilityIdentifier("home.push.manage")
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("pwaHome.copyPushURL")
+            } else {
+                Text(L10n.tr("official.push.address.pending"))
+                    .font(Font.app(ThemeTokens.Typography.monospaceMeta))
+                    .foregroundColor(Color.appTextSecondary)
+                    .lineLimit(1)
+                    .accessibilityLabel(L10n.tr("official.push.address.pending"))
+                    .accessibilityIdentifier("home.push.address")
 
-                Spacer(minLength: ThemeTokens.Spacing.sm)
-
-                Button(action: onCopyPushURL) {
-                    Image(uiImage: LucideIcon.copy.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
-                        .renderingMode(.template)
-                        .foregroundColor(Color.appPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Color(ThemeTokens.Color.primarySoft))
-                        .clipShape(RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
+                Button(action: onConfigurePush) {
+                    HStack(spacing: ThemeTokens.Spacing.sm) {
+                        Image(uiImage: LucideIcon.bell.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage())
+                            .renderingMode(.template)
+                        Text(viewModel.primaryActionTitle)
+                    }
+                    .font(Font.app(ThemeTokens.Typography.button))
+                    .foregroundColor(Color(ThemeTokens.Color.onPrimary))
+                    .frame(maxWidth: .infinity, minHeight: ThemeTokens.ComponentContract.Button.height)
+                    .background(Color.appPrimary)
+                    .clipShape(RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
                 }
                 .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel("复制推送地址")
-                // The address is generated locally before notification permission
-                // is requested. Developers must be able to copy and inspect the
-                // public API endpoint on first launch; permission only gates
-                // delivery, not discovery of their personal endpoint.
-                .disabled(viewModel.pushURL.isEmpty)
-                .accessibilityIdentifier("home.push.copy")
-
-                Button(action: onManagePushAddress) {
-                    Image(uiImage: LucideIcon.ellipsis.templateImage(pointSize: ThemeTokens.Icons.Sizes.md) ?? UIImage())
-                        .renderingMode(.template)
-                        .foregroundColor(Color.appPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Color(ThemeTokens.Color.primarySoft))
-                        .clipShape(RoundedRectangle(cornerRadius: ThemeTokens.CornerRadius.md))
-                }
-                .buttonStyle(PressScaleButtonStyle())
-                .accessibilityLabel("管理推送地址")
-                .disabled(viewModel.pushURL.isEmpty)
-                .accessibilityIdentifier("home.push.manage")
+                .disabled(viewModel.pushState == .identityPreparing || viewModel.pushState == .registering)
+                .accessibilityIdentifier("home.push.enable")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("pwaHome.copyPushURL")
 
             if viewModel.pushState == .denied {
                 Text(L10n.tr("official.push.permission.denied"))
                     .font(Font.app(ThemeTokens.Typography.caption))
                     .foregroundColor(Color(ThemeTokens.Color.warning))
                     .accessibilityIdentifier("home.push.permission-denied")
-            }
-
-            if !viewModel.isPushReady, !viewModel.pushURL.isEmpty {
-                Text(L10n.tr("official.push.address.enable_to_receive"))
-                    .font(Font.app(ThemeTokens.Typography.caption))
-                    .foregroundColor(Color.appTextSecondary)
-                    .accessibilityIdentifier("home.push.address.enable-to-receive")
             }
         }
         .padding(ThemeTokens.Spacing.md)

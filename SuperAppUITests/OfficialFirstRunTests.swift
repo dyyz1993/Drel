@@ -3,23 +3,26 @@ import XCTest
 final class OfficialFirstRunTests: XCTestCase {
     private let fixtureIdentity = "official_test_identity_0123456789abcdef"
 
-    func testFreshLaunchShowsAPIAddressBeforeExplicitEnable() {
+    func testFreshLaunchHidesAddressUntilNotificationsEnabled() {
         let app = launch(state: "permission-required")
 
         XCTAssertTrue(app.descendants(matching: .any)["pwaCenter.table"].waitForExistence(timeout: 15))
+        let enableButton = app.buttons["home.push.enable"]
+        XCTAssertTrue(enableButton.waitForExistence(timeout: 5))
+        XCTAssertEqual(enableButton.label, "启用通知")
         XCTAssertTrue(app.buttons["home.push.send-safari"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["home.push.send-safari"].label, "启用通知")
         XCTAssertFalse(app.textFields["gateway.url"].exists)
         let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
         XCTAssertTrue(makeVisible(address, in: app))
-        XCTAssertTrue(address.label.contains("https://api.drel.app/"))
-        XCTAssertNotEqual(address.label, "启用通知后显示")
-        XCTAssertTrue(app.buttons["home.push.copy"].isEnabled)
+        XCTAssertEqual(address.label, "启用通知后显示")
+        XCTAssertFalse(address.label.contains("https://api.drel.app/"))
+        XCTAssertFalse(app.buttons["home.push.copy"].exists, "unregistered push address must not be copyable")
     }
 
     func testExplicitEnableShowsSystemNotificationAuthorization() {
         let app = launch(state: "permission-required")
-        let action = app.buttons["home.push.send-safari"]
+        let action = app.buttons["home.push.enable"]
         XCTAssertTrue(action.waitForExistence(timeout: 15))
         XCTAssertEqual(action.label, "启用通知")
 
@@ -45,27 +48,29 @@ final class OfficialFirstRunTests: XCTestCase {
 
     func testExplicitEnableMakesPushAddressAvailable() {
         let app = launch(state: "ready")
-        let action = app.buttons["home.push.send-safari"]
+        let action = app.buttons["home.push.enable"]
         XCTAssertTrue(action.waitForExistence(timeout: 15))
 
         action.tap()
 
-        XCTAssertTrue(waitUntil(timeout: 5) { action.label == "发送测试通知" })
+        XCTAssertTrue(waitUntil(timeout: 5) { app.buttons["home.push.send-safari"].label == "发送测试通知" })
         let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
         XCTAssertTrue(makeVisible(address, in: app))
         XCTAssertTrue(address.label.contains(fixtureIdentity))
         XCTAssertTrue(app.buttons["home.push.copy"].isEnabled)
+        XCTAssertFalse(app.buttons["home.push.enable"].exists)
     }
 
     func testDeniedPermissionOffersSystemSettingsRecovery() {
         let app = launch(state: "denied")
-        let action = app.buttons["home.push.send-safari"]
+        let action = app.buttons["home.push.enable"]
         XCTAssertTrue(action.waitForExistence(timeout: 15))
 
         action.tap()
 
         XCTAssertTrue(waitUntil(timeout: 5) { action.label == "前往系统设置" })
         XCTAssertTrue(app.staticTexts["home.push.permission-denied"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["home.push.copy"].exists)
     }
 
     func testRecoverableServiceErrorKeepsInput() {
@@ -76,10 +81,11 @@ final class OfficialFirstRunTests: XCTestCase {
         XCTAssertTrue(action.waitForExistence(timeout: 5))
         // Recoverable error intentionally disables direct form actions; the
         // invariant is that the user's existing form remains visible so retry
-        // does not erase context.
+        // does not erase context, and the unregistered address stays hidden.
         XCTAssertEqual(title.value as? String ?? "", "测试通知")
         XCTAssertEqual(title.label, "标题")
-        XCTAssertTrue(app.buttons["home.push.copy"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["home.push.enable"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["home.push.copy"].exists)
     }
 
     func testSupportedV1PushExamplesRemainAvailable() {
@@ -103,7 +109,11 @@ final class OfficialFirstRunTests: XCTestCase {
 
     private func launch(state: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--UITesting", "-UITesting"]
+        app.launchArguments = [
+            "--UITesting", "-UITesting",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
+        ]
         app.launchEnvironment = [
             "AppleLanguages": "(zh-Hans)",
             "AppleLocale": "zh_CN",
