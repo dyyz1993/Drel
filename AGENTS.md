@@ -137,11 +137,18 @@ while Apple silently rejected every request. Rules that must not regress:
 - Sound files: ship Bark's original `Sounds/*.caf` byte-identical; do NOT transcode —
   hand-transcoded variants (mono IMA4, PCM) failed on device even though `afinfo`
   showed valid formats.
-- **Inbox recording semantics (iOS):** a push is stored only when it arrives while the app
-  is foreground (`willPresent`) or the user taps the banner (`didReceive`). Background
-  delivery without a tap is lost to the Inbox until the `/ws/stream` SSE relay exists on
-  the Swift backend (currently 404). Design UI tests accordingly: return the app to the
-  foreground before the push is expected to land.
+- **Inbox recording semantics (iOS):** a push is stored when it arrives while the app
+  is foreground (`willPresent`), when the user taps the banner (`didReceive`), or when
+  the app next becomes active after the Notification Service Extension recorded a
+  background delivery in the App Group (`pending_messages/`, imported by
+  `PendingMessageImporter`). Every path stamps the message with its delivery time —
+  `UNNotification.date` on the live paths, the record's `wbkDeliveredAtMs` on replay —
+  so a pile-up sorts by when each push arrived, not by the import (2026-12-19; gate:
+  `tools/verify-inbox-replay-simulator.sh`). Design UI tests accordingly: return the
+  app to the foreground before the push is expected to land. The simulator does not
+  launch the Notification Service Extension for `simctl push` (verified 2026-12-19:
+  three `mutable-content` pushes, zero extension log lines), so the extension's own
+  record is only observable on a physical device.
 - **China-region iPhones gate every fresh install** behind a「允许使用无线数据」dialog that
   silently kills all app traffic. Real-device UI tests must auto-tap
   「无线局域网与蜂窝网络」(see `RealDevicePushSmokeTests` alert handling); the test runner
@@ -370,6 +377,9 @@ Rules that must not regress:
    products instead:
    `strings -a /tmp/wbk-archive/.../PlugIns/*.appex/* | grep <marker>`
    Every NSE change should ship with an ASCII marker string worth grepping.
+   A Debug build keeps the extension's code in
+   `NotificationServiceExtension.debug.dylib` next to a stub executable —
+   grep that file; the stub carries no strings.
    **Marker 必须≥16 字节**（2026-08-20 教训）：Swift 小字符串优化会把 ≤15 字节的
    字面量编码成立即数、不落数据段，`strings` 永远看不到（`wbk.sounds.30s` 14 字节
    在二进制里存在却 0 命中）。此时改查 dSYM 符号：
@@ -541,6 +551,7 @@ job 与 `tools/run-release-gate.sh` 上。改了文档、CHANGELOG、官网或�
 | `xcodebuild test ... -only-testing:SuperAppUITests/ModuleAvailabilityTests` | Current information architecture/module availability UI gate | 14 tests, 0 failures | Verifies `Web`, `Push`, `Bridge`, real WebView JSBridge Promise execution, `Settings`, Debug Center concrete child entries, Debug Center diagnostics/network/manifest child-tool content/actions, Deep Links, About/Legal, appearance preferences, remember-last-app, iOS Settings handoff |
 | `bash tools/verify-module-availability-report.sh` | Guards `docs/verification/module-availability-verification.md` coverage: required sections, core modules, all `SettingsAction` entries, real WebView JSBridge evidence, Debug Center concrete-screen/content/action evidence, legacy fixture evidence, legacy command token semantics, and known unavailable markers | `100 passed, 0 failed` | Run after changing Settings navigation, module IA, availability docs, public fixture checks, legacy command checks, or known unavailable status |
 | `cd Server/native && go test ./...` | Go self-hosted relay and gateway route semantics | `go test` exits 0 | Does not prove public deployment or APNs delivery |
+| `bash tools/verify-inbox-replay-simulator.sh` | Replayed-push receive time: installs the simulator Debug build, writes three extension-format records into the App Group while the app is terminated (delivered 60, 59 and 58 minutes earlier), relaunches the app so the real cold-launch import runs, then reads the persisted inbox and asserts each message kept its arrival time and order and the records were consumed | `5 passed, 0 failed` | Needs a simulator (UDID argument, else the booted one) and a Debug build at `/tmp/drel-dd` (`APP_PATH` overrides); goes red on a build that stamps the import time. The simulator never launches the Notification Service Extension for `simctl push`, so the extension's own write is only provable on a physical device |
 
 ### UI And Visual Gates
 

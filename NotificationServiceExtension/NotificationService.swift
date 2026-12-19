@@ -208,8 +208,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
         var dict: [String: Any] = [
             "title": title,
-            "body": body,
-            "timestamp": Int(Date().timeIntervalSince1970),
+            "body": body
         ]
         // Preserve every custom top-level key; drop `aps` and anything a
         // plist cannot represent so the write can never fail on exotic values.
@@ -219,7 +218,12 @@ final class NotificationService: UNNotificationServiceExtension {
             dict[key] = value
         }
 
-        let fileName = "msg-\(Int(Date().timeIntervalSince1970 * 1000)).plist"
+        // Stamped last so no custom key can rewrite it. The app restores each
+        // message's receive time and arrival order from this value, so it is
+        // taken once, in milliseconds, and shared with the file name.
+        let deliveredAt = Date()
+        dict["wbkDeliveredAtMs"] = Int(deliveredAt.timeIntervalSince1970 * 1000)
+        let fileName = "msg-\(Int(deliveredAt.timeIntervalSince1970 * 1000)).plist"
         let fileURL = pendingDir.appendingPathComponent(fileName)
         NSDictionary(dictionary: dict).write(to: fileURL, atomically: true)
     }
