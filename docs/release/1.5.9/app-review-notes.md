@@ -1,12 +1,16 @@
 # Drel 1.5.9 App Review Notes
 
-Status: updated 2026-12-12 for build 186 (TestFlight).
+Status: updated 2026-12-19 for build 187 (TestFlight).
 
 ## What changed
 
 1.5.9 adds one user-initiated media action and one hardware action to the
 surface a trusted web app can use, and finishes the SDK Lab:
 
+- Inbox timestamps (build 187) — pushes that arrive while the app is closed
+  are recorded by the notification extension and imported when the app opens;
+  they now keep the time each one arrived instead of taking the time of the
+  import. No new capability, permission, entitlement or screen is involved.
 - `captureScreenshot` — takes a snapshot (by default of the page's own
   content, rendered by WebKit in the web process; no native chrome, keyboard
   or other apps), optionally opens a host annotation editor, encodes the

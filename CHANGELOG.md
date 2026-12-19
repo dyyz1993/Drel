@@ -182,6 +182,18 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- Messages that pile up while the app is closed keep the time each push
+  arrived (build 187, from user feedback on build 186): pushes recorded by
+  the notification extension and imported when the app opens — and banners
+  tapped long after delivery — were all stamped with the time of the import,
+  so an hour-old batch showed "now" and sorted above newer messages. The
+  extension record now carries `wbkDeliveredAtMs` (one millisecond reading
+  shared with the record's file name, written after the custom keys), the
+  live paths pass `UNNotification.date`, and the mapper hands the delivery
+  time to the engine through the existing `MessagePayload.createdAt`
+  (WebBridgeKit `ce453a3`, framework #38). A replayed push's `ttl` now counts
+  from its arrival. — Scope: `App` — Verified: `simulator` — Evidence:
+  [docs/release/1.5.9/verification-187.md](docs/release/1.5.9/verification-187.md)
 - The screenshot annotation editor (build 186, from user feedback on build
   185): ① the tool
   bar is now a **floating ball** — a brand-gradient ball that shows the

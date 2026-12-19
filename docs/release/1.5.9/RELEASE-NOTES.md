@@ -1,6 +1,6 @@
 # Drel 1.5.9 What's New
 
-Status: release notes for 1.5.9 (build 186), updated 2026-12-12.
+Status: release notes for 1.5.9 (build 187), updated 2026-12-19.
 
 1.5.9 lets an authorized web app take a screenshot of itself and hand it back after the user marks it, so a chat can look at what is wrong in the UI.
 The SDK Lab (SDK 体验室) gains a Bluetooth card, a preconditions notice on every interface and seven example apps.
@@ -17,6 +17,7 @@ Drel 1.5.9 更新
 • 修复：在「找不同」等示例应用里点「截图并标注」，现在截的是整个应用画面（之前只截了半屏面板里的那一块）
 • 修复：在屏幕下半部点文字标注时，「完成」按钮被键盘挡住
 • 修复：网页应用查询能力列表（getCapabilities）时现在包含蓝牙（之前蓝牙能用，但列表里没有）
+• 修复：应用没打开期间收到的推送，打开后现在按各自的到达时间显示和排序（之前整批都显示成打开应用的那一刻，还排到了更新的消息上面）
 
 • 已授权的网页应用可以截图反馈：点击页面上的按钮后弹出授权确认，截图进入标注界面，可双指放大、框选、打字、马赛克、撤销；可以直接发送，也可以标完再发
 • 马赛克是真正的打码：拖选的区域会被像素化，原内容不可还原，适合遮住密钥、手机号等
@@ -49,6 +50,7 @@ Drel 1.5.9
 • Fixed: 截图并标注 in the 找不同 example now captures the whole app screen (it captured only the half-sheet panel's page)
 • Fixed: tapping a text mark in the lower half of the screen hid 完成 under the keyboard
 • Fixed: getCapabilities now lists Bluetooth (the feature worked, but the list did not show it)
+• Fixed: pushes that arrive while the app is closed now show and sort by the time each one arrived; the whole batch used to take the moment the app was opened and sit above newer messages
 
 • Authorized web apps can now capture a screenshot for feedback: tap a button in the page, confirm the permission, annotate (pinch to zoom, rectangles, mosaic, text, undo), and send with or without marking
 • The mosaic is a real redaction: the dragged region is pixelated and the original content cannot be recovered, for keys, phone numbers and the like
