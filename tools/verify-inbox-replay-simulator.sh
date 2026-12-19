@@ -75,9 +75,10 @@ OPENED_AT="$(date +%s)"
 echo "== 启动 App（$(date -r "$OPENED_AT" +%H:%M:%S)）让它导入 =="
 xcrun simctl launch "$UDID" "$BUNDLE" >/dev/null
 sleep 8
-# UserDefaults 由 cfprefsd 缓存，App 运行中 plist 不落盘：必须先终止再读。
+# UserDefaults 由 cfprefsd 缓存，App 运行中 plist 不落盘：必须先终止再读；
+# 终止后落盘仍是异步的，断言那一段会等这次的记录出现（最多 30 秒）。
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-sleep 2
+sleep 1
 
 PREFS="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Library/Preferences/$BUNDLE.plist"
 python3 -I - "$PREFS" "$STORE_KEY" "$OPENED_AT" "$PENDING_DIR" "${PAIRS[@]}" <<'PY'
@@ -86,9 +87,24 @@ import json, os, plistlib, sys, time
 prefs_path, store_key = sys.argv[1], sys.argv[2]
 opened_at, pending_dir = int(sys.argv[3]), sys.argv[4]
 sent = dict((key, int(value)) for key, value in (pair.split("=") for pair in sys.argv[5:]))
-prefs = plistlib.load(open(prefs_path, 'rb'))
-messages = json.loads(prefs.get(store_key) or b'[]')
-received = {m['payload']['id']: 978307200 + m['receivedAt'] for m in messages}  # JSONEncoder: 秒数，2001-01-01 起
+
+def stored_receive_times():
+    try:
+        prefs = plistlib.load(open(prefs_path, 'rb'))
+    except Exception:
+        return {}  # cfprefsd may be rewriting the plist right now
+    messages = json.loads(prefs.get(store_key) or b'[]')
+    return {m['payload']['id']: 978307200 + m['receivedAt'] for m in messages}  # JSONEncoder: 秒数，2001-01-01 起
+
+# cfprefsd writes the store asynchronously. A fixed sleep read it too early once:
+# the records had been consumed but the file was not written yet, so three
+# correctly stored messages were reported as missing. Wait for them to land.
+received = {}
+for _ in range(30):
+    received = stored_receive_times()
+    if all(message_id in received for message_id in sent):
+        break
+    time.sleep(1)
 
 def clock(seconds):
     return time.strftime('%H:%M:%S', time.localtime(seconds))
