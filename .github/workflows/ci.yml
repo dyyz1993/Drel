@@ -212,7 +212,15 @@ jobs:
           # The SDK Lab guard asks `getLocation` for a real fix: give the
           # simulator a location so CoreLocation answers coordinates.
           xcrun simctl location "$UDID" set 31.2304,121.4737
-      - name: Run Smoke Tests (retry 3x)
+      # A retry runs only what has not passed. After a failed attempt the test
+      # cases that passed are read from its result bundle and skipped from the
+      # next attempt on. A test that never ran — the runner died before it —
+      # has no pass on record, so it runs like a failed one: nothing is skipped
+      # without a recorded pass (tools/test-ci-test-retry.py pins that). Before
+      # 2026-12-19 every attempt repeated the whole leg: the UI fidelity job
+      # spent 57 minutes running 19 tests three times to get past two one-test
+      # flakes, and both smoke legs ran out of the 120-minute job timeout.
+      - name: Run Smoke Tests (retry what has not passed)
         env:
           CI: "true"
         run: |
@@ -222,15 +230,28 @@ jobs:
           for SUITE in ${{ matrix.suites }}; do ONLY+=("-only-testing:DrelUITests/$SUITE"); done
           DESTINATION="${{ steps.prep.outputs.destination }}"
           UDID="${DESTINATION#id=}"
+          SKIPPED="build/test-results/smoke-passed.txt"
+          : > "$SKIPPED"
+          report() {
+            # One report for the job: every attempt's tests, and the later
+            # result of a test a retry ran again.
+            cp -f build/test-results/smoke-junit-attempt-1.xml build/test-results/smoke-junit.xml 2>/dev/null || true
+            python3 tools/ci-test-retry.py merge-junit build/test-results/smoke-junit.xml build/test-results/smoke-junit-attempt-*.xml \
+              || echo "::warning::The per-attempt reports could not be merged; publishing attempt 1's."
+          }
 
           for ATTEMPT in 1 2 3; do
-            echo "=== Smoke test attempt $ATTEMPT/3 ==="
+            SKIP=()
+            while IFS= read -r ARG; do [[ -n "$ARG" ]] && SKIP+=("$ARG"); done < "$SKIPPED"
+            echo "=== Smoke test attempt $ATTEMPT/3: ${#SKIP[@]} passed tests skipped ==="
             rm -rf build/test-results/SmokeResults-*.xcresult 2>/dev/null || true
             # A failed attempt shuts the device down below; set the location
             # again after the boot so every attempt starts with a fix.
             xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl location "$UDID" set 31.2304,121.4737
+            BUNDLE="build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult"
+            JUNIT="build/test-results/smoke-junit-attempt-${ATTEMPT}.xml"
 
             if xcodebuild test \
               -workspace Drel.xcworkspace \
@@ -238,18 +259,25 @@ jobs:
               -scheme Drel \
               -destination "$DESTINATION" \
               -configuration Debug \
-              -resultBundlePath "build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult" \
+              -resultBundlePath "$BUNDLE" \
               "${ONLY[@]}" \
+              "${SKIP[@]}" \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
               CODE_SIGNING_ALLOWED=NO \
-              | xcpretty --color --report junit --output build/test-results/smoke-junit.xml; then
+              | xcpretty --color --report junit --output "$JUNIT"; then
               echo "✅ Smoke tests passed on attempt $ATTEMPT"
-              mv "build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult" build/test-results/SmokeResults.xcresult 2>/dev/null || true
+              mv "$BUNDLE" build/test-results/SmokeResults.xcresult 2>/dev/null || true
+              report
               exit 0
             fi
 
             echo "⚠️ Attempt $ATTEMPT failed"
+            # The next attempt skips what this one passed. A bundle that cannot
+            # be read adds nothing, and that attempt runs the whole leg.
+            python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" >> "$SKIPPED" \
+              || echo "::warning::Attempt $ATTEMPT's result bundle could not be read; the next attempt repeats the whole leg."
+            report
             bash tools/ci-simulator.sh shutdown "$UDID"
             sleep 5
           done
@@ -419,17 +447,31 @@ jobs:
           data["AppleLocale"] = "zh_CN"
           p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
           PY
-      - name: Run UI Fidelity Tests (retry 3x)
+      # The same retry as the smoke job above: only what has not passed runs again.
+      - name: Run UI Fidelity Tests (retry what has not passed)
         env:
           CI: "true"
         run: |
           set -o pipefail
           mkdir -p build/screenshots/actual build/test-results
           DESTINATION="${{ steps.prep.outputs.destination }}"
+          SKIPPED="build/test-results/ui-fidelity-passed.txt"
+          : > "$SKIPPED"
+          report() {
+            # One report for the job: every attempt's tests, and the later
+            # result of a test a retry ran again.
+            cp -f build/test-results/ui-fidelity-junit-attempt-1.xml build/test-results/ui-fidelity-junit.xml 2>/dev/null || true
+            python3 tools/ci-test-retry.py merge-junit build/test-results/ui-fidelity-junit.xml build/test-results/ui-fidelity-junit-attempt-*.xml \
+              || echo "::warning::The per-attempt reports could not be merged; publishing attempt 1's."
+          }
 
           for ATTEMPT in 1 2 3; do
-            echo "=== UI fidelity attempt $ATTEMPT/3 ==="
+            SKIP=()
+            while IFS= read -r ARG; do [[ -n "$ARG" ]] && SKIP+=("$ARG"); done < "$SKIPPED"
+            echo "=== UI fidelity attempt $ATTEMPT/3: ${#SKIP[@]} passed tests skipped ==="
             rm -rf build/test-results/UIFidelityResults-*.xcresult 2>/dev/null || true
+            BUNDLE="build/test-results/UIFidelityResults-attempt-${ATTEMPT}.xcresult"
+            JUNIT="build/test-results/ui-fidelity-junit-attempt-${ATTEMPT}.xml"
 
             if xcodebuild test \
               -workspace Drel.xcworkspace \
@@ -437,18 +479,25 @@ jobs:
               -scheme Drel \
               -destination "$DESTINATION" \
               -configuration Debug \
-              -resultBundlePath "build/test-results/UIFidelityResults-attempt-${ATTEMPT}.xcresult" \
+              -resultBundlePath "$BUNDLE" \
               -only-testing:DrelUITests/UIFidelityTests \
+              "${SKIP[@]}" \
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
               CODE_SIGNING_ALLOWED=NO \
-              | xcpretty --color --report junit --output build/test-results/ui-fidelity-junit.xml; then
+              | xcpretty --color --report junit --output "$JUNIT"; then
               echo "✅ UI fidelity passed on attempt $ATTEMPT"
-              mv "build/test-results/UIFidelityResults-attempt-${ATTEMPT}.xcresult" build/test-results/UIFidelityResults.xcresult 2>/dev/null || true
+              mv "$BUNDLE" build/test-results/UIFidelityResults.xcresult 2>/dev/null || true
+              report
               exit 0
             fi
 
             echo "⚠️ Attempt $ATTEMPT failed"
+            # The next attempt skips what this one passed. A bundle that cannot
+            # be read adds nothing, and that attempt runs the whole suite.
+            python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" >> "$SKIPPED" \
+              || echo "::warning::Attempt $ATTEMPT's result bundle could not be read; the next attempt repeats the whole suite."
+            report
             bash tools/ci-simulator.sh shutdown "$DESTINATION"
             sleep 5
           done
@@ -678,6 +727,11 @@ jobs:
 
       - name: SDK Lab example apps (Node, no browser)
         run: node --test tools/test-drel-lab-examples.mjs
+
+      # The hosted UI test jobs retry only what has not passed; these cases pin
+      # that a test is never skipped without a recorded pass.
+      - name: UI test retry tool (Python, no Xcode)
+        run: python3 tools/test-ci-test-retry.py
 
       - name: Website links, demos and asset digests
         run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
