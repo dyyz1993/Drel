@@ -21,7 +21,9 @@ enum PendingMessageImporter {
 
     // MARK: - Tier 1: NSE plist files (Bark pattern)
 
-    private static func importFromAppGroup() async {
+    /// Internal so a unit test can replay extension records without the
+    /// Tier-2 server round trip.
+    static func importFromAppGroup() async {
         guard let groupURL = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
         else { return }

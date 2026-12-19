@@ -823,7 +823,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             let payload = makeMessagePayload(
                 identifier: request.identifier,
                 userInfo: wireUserInfo,
-                content: request.content
+                content: request.content,
+                deliveredAt: notification.date
             )
             try? await MessageEngine.shared.receive(payload)
         }
@@ -870,7 +871,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             let payload = self?.makeMessagePayload(
                 identifier: response.notification.request.identifier,
                 userInfo: userInfo,
-                content: content
+                content: content,
+                deliveredAt: response.notification.date
             )
             if let payload {
                 try? await MessageEngine.shared.receive(payload)
@@ -959,23 +961,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             options: []
         )
         UNUserNotificationCenter.current().setNotificationCategories([category])
-    }
-
-    private func makeMessagePayload(
-        identifier: String,
-        userInfo: [AnyHashable: Any],
-        content: UNNotificationContent
-    ) -> MessagePayload {
-        NotificationPayloadMapper.makePayload(
-            identifier: identifier,
-            userInfo: userInfo,
-            fallbacks: NotificationPayloadMapper.ContentFallbacks(
-                title: content.title,
-                body: content.body,
-                subtitle: content.subtitle,
-                badge: content.badge?.intValue
-            )
-        )
     }
 
     // MARK: - DEBUG Helpers
