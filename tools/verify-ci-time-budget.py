@@ -6,9 +6,9 @@ smoke jobs ended that way without a log, a report or a named failing test, and
 on 2026-12-20 a smoke leg ran its two hours out in one upload step, before its
 report. So in the two jobs that run the UI tests, every step from the test
 step on has a time limit, and the limits of those steps, with the minutes the
-setup may take, stay under the job's limit for each leg of its matrix. A
-runner that stops answering then costs the job minutes per step, and the job
-still publishes its report and its log.
+setup and the runner's own teardown may take, stay under the job's limit for
+each leg of its matrix. A runner that stops answering then costs the job
+minutes per step, and the job still publishes its report and its log.
 
 The workflow is read line by line, for what this file needs: a job's
 `timeout-minutes`, the `timeout` of each matrix leg, and each step's `name`
@@ -39,6 +39,13 @@ TEST_STEPS = {
 # steps. They have no limits of their own; every simulator call in them
 # does (tools/ci-simulator.sh).
 SETUP_MINUTES = 12
+
+# What the runner's own closing takes after the last step of the workflow:
+# the checkout action's post step and the job's completion. On 2026-12-20,
+# on a runner that was starved, they took 7 to 20 and more than 25 minutes:
+# both smoke legs finished their last step at 177 minutes, and the job's
+# limit of 200 cut the completion — which left no job log behind.
+TEARDOWN_MINUTES = 30
 
 JOB_ID = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
 JOB_KEY = re.compile(r"^    ([A-Za-z-]+):(?:\s+(.*))?$")
@@ -141,16 +148,16 @@ def check(path: pathlib.Path) -> list[str]:
         limits = job_limits(job)
         if not limits:
             failures.append(f"{job_id}: its time limit is neither a number nor a matrix leg's")
-        total = (test_limit or 0) + after + SETUP_MINUTES
+        total = (test_limit or 0) + after + SETUP_MINUTES + TEARDOWN_MINUTES
         tight = sorted({limit for limit in limits if total > limit})
         if tight:
             failures.append(
-                f"{job_id}: the test step, the {len(later)} steps after it and the setup may take "
-                f"{total} minutes in a job limited to {', '.join(str(limit) for limit in tight)}"
+                f"{job_id}: the test step, the {len(later)} steps after it, the setup and the runner's "
+                f"teardown may take {total} minutes in a job limited to {', '.join(str(limit) for limit in tight)}"
             )
         print(
             f"{job_id}: test {test_limit} + {len(later)} later steps {after} + setup {SETUP_MINUTES}"
-            f" = {total}, against the job's {', '.join(str(limit) for limit in limits) or 'missing limit'}"
+            f" + teardown {TEARDOWN_MINUTES} = {total}, against the job's {', '.join(str(limit) for limit in limits) or 'missing limit'}"
         )
     return failures
 

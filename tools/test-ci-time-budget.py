@@ -2,8 +2,8 @@
 """Prove ``verify-ci-time-budget.py`` against small workflows.
 
 The rule: in the jobs that run the UI tests, every step from the test step on
-has a time limit, and the limits with the setup stay under the job's — for
-each leg of a matrix on its own. These cases pin what the check refuses, and
+has a time limit, and the limits with the setup and the runner's own teardown
+stay under the job's — for each leg of a matrix on its own. These cases pin what the check refuses, and
 that it reads a step's limit wherever in the step it stands and takes a
 script's lines for what they are.
 
@@ -97,7 +97,7 @@ def main() -> int:
         finished = check(workflow(good))
         case(
             "limits that fit pass, with the last step's read after its script",
-            finished.returncode == 0 and "Summary: all checks passed." in finished.stdout and "test 50 + 3 later steps 19 + setup 12 = 81" in finished.stdout,
+            finished.returncode == 0 and "Summary: all checks passed." in finished.stdout and "test 50 + 3 later steps 19 + setup 12 + teardown 30 = 111" in finished.stdout,
             f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
         )
 
@@ -117,15 +117,15 @@ def main() -> int:
             f"exit={finished.returncode} out={finished.stdout!r}",
         )
 
-        finished = check(workflow(job("smoke-tests", limit="80") + "\n" + job("ui-fidelity", limit="80")))
+        finished = check(workflow(job("smoke-tests", limit="110") + "\n" + job("ui-fidelity", limit="110")))
         case(
             "limits that overrun the job are refused with the numbers, once per limit",
             finished.returncode == 1
             and all(
                 line in refused(finished)
                 for line in (
-                    "FAIL smoke-tests: the test step, the 3 steps after it and the setup may take 81 minutes in a job limited to 80",
-                    "FAIL ui-fidelity: the test step, the 3 steps after it and the setup may take 81 minutes in a job limited to 80",
+                    "FAIL smoke-tests: the test step, the 3 steps after it, the setup and the runner's teardown may take 111 minutes in a job limited to 110",
+                    "FAIL ui-fidelity: the test step, the 3 steps after it, the setup and the runner's teardown may take 111 minutes in a job limited to 110",
                 )
             )
             and len(refused(finished)) == 2,
@@ -133,13 +133,13 @@ def main() -> int:
         )
 
         finished = check(
-            workflow(job("smoke-tests", limit="${{ matrix.timeout }}", legs=[120, 80, 80]) + "\n" + job("ui-fidelity", limit="130"))
+            workflow(job("smoke-tests", limit="${{ matrix.timeout }}", legs=[120, 110, 110]) + "\n" + job("ui-fidelity", limit="130"))
         )
         case(
             "each matrix leg is checked on its own, and a script's lines are not legs",
             finished.returncode == 1
-            and refused(finished) == ["FAIL smoke-tests: the test step, the 3 steps after it and the setup may take 81 minutes in a job limited to 80"]
-            and "against the job's 120, 80, 80" in finished.stdout,
+            and refused(finished) == ["FAIL smoke-tests: the test step, the 3 steps after it, the setup and the runner's teardown may take 111 minutes in a job limited to 110"]
+            and "against the job's 120, 110, 110" in finished.stdout,
             f"exit={finished.returncode} out={finished.stdout!r}",
         )
 

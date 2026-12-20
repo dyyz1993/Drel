@@ -133,13 +133,13 @@ jobs:
         include:
           - title: Drel Smoke Tests
             reportOnly: false
-            timeout: 200
+            timeout: 240
             suites: "DrelSmokeTests SDKLabNavigationTests SDKLabPreconditionsUITests ScreenshotAnnotationEditorTests"
             report: Smoke Test Results
             prefix: smoke
           - title: Drel SDK Lab Experience
             reportOnly: false
-            timeout: 200
+            timeout: 240
             suites: "SDKLabExperienceTests"
             report: SDK Lab Experience Test Results
             prefix: lab
@@ -239,7 +239,10 @@ jobs:
       # two hours in that step, before its report.
       # 100 minutes: a healthy leg took 84 of them on 2026-12-15, when a
       # retry still repeated the whole leg. tools/verify-ci-time-budget.py
-      # keeps this limit, the limits after it and the setup inside the job's.
+      # keeps this limit, the limits after it, the setup and the runner's
+      # own teardown inside the job's: on 2026-12-20 two legs finished their
+      # last step at 177 minutes and a limit of 200 cut the completion,
+      # which left no job log.
       - name: Run Smoke Tests (retry what has not passed)
         timeout-minutes: 100
         env:
@@ -450,9 +453,10 @@ jobs:
     # hour before the watchdog stops it; a full attempt takes up to 30, and
     # a retry of the tests that failed a few more. The test step gives up at
     # 75 minutes — what the whole job had before every step got a limit —
-    # and every step after it has one: with the setup, the job ends by its
-    # steps inside 150 (tools/verify-ci-time-budget.py).
-    timeout-minutes: 150
+    # and every step after it has one: with the setup and the runner's own
+    # teardown, the job ends by its steps inside 200
+    # (tools/verify-ci-time-budget.py).
+    timeout-minutes: 200
     needs: build
     # Blocking, like the smoke job: a failing test must fail the run.
     steps:
