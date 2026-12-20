@@ -50,8 +50,11 @@ within() {
   # own, or 124 when the command was stopped. The command is asked about by
   # its process id once a second, and stopped by process id too: nothing here
   # depends on job control, a terminal or a session, so it behaves the same
-  # in a CI step as on a developer's machine.
-  local limit="${1:-}" waited=0 pid status=0
+  # in a CI step as on a developer's machine. The limit is wall-clock time,
+  # not turns of the loop: on a starved runner one `sleep 1` took five
+  # seconds, and a 300-second limit on `simctl shutdown` ran for 27 minutes
+  # (2026-12-20).
+  local limit="${1:-}" pid status=0 started=$SECONDS
   if [[ $# -lt 3 || ! "$limit" =~ ^[0-9]+$ || "$2" != "--" ]]; then
     echo "usage: $0 within <seconds> -- command…" >&2
     return 2
@@ -59,17 +62,15 @@ within() {
   shift 2
   "$@" </dev/null &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && (( waited < limit )); do
+  while kill -0 "$pid" 2>/dev/null && (( SECONDS - started < limit )); do
     sleep 1
-    waited=$((waited + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
     # Out of time: TERM, five seconds, KILL.
     signal_tree "$pid" TERM
-    waited=0
-    while kill -0 "$pid" 2>/dev/null && (( waited < 5 )); do
+    started=$SECONDS
+    while kill -0 "$pid" 2>/dev/null && (( SECONDS - started < 5 )); do
       sleep 1
-      waited=$((waited + 1))
     done
     kill -0 "$pid" 2>/dev/null && signal_tree "$pid" KILL
   fi
