@@ -18,7 +18,8 @@ Usage:
         The one report a job publishes: every test of every attempt, and where
         a later attempt ran a test again, that later result.
 
-``XCRESULTTOOL`` replaces the ``xcrun xcresulttool`` command, for the tests.
+``XCRESULTTOOL`` replaces the ``xcrun xcresulttool`` command, for the tests;
+``XCRESULTTOOL_SECONDS`` (default 120) is how long it may take on one bundle.
 """
 
 from __future__ import annotations
@@ -34,12 +35,28 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
 
 XCRESULTTOOL = os.environ.get("XCRESULTTOOL", "xcrun xcresulttool")
+XCRESULTTOOL_SECONDS = int(os.environ.get("XCRESULTTOOL_SECONDS", "120"))
 
 
 def result_tree(bundle: str) -> dict:
-    """The ``test-results tests`` tree of one result bundle."""
+    """The ``test-results tests`` tree of one finished result bundle.
+
+    xcodebuild writes a bundle's ``Info.plist`` last, so a bundle without one
+    was interrupted. The watchdog stops such a run after fifteen minutes of
+    silence, and on 2026-12-20 xcresulttool then sat on the unfinished bundle
+    for 18 to 50 minutes before saying it has no ``Info.plist`` — time the
+    next attempt never got. The file is checked first, and xcresulttool is
+    stopped after ``XCRESULTTOOL_SECONDS`` whatever it is doing.
+    """
+    if not os.path.isfile(os.path.join(bundle, "Info.plist")):
+        raise RuntimeError(f"{bundle} was never finished: it has no Info.plist, so nothing in it says what passed")
     command = shlex.split(XCRESULTTOOL) + ["get", "test-results", "tests", "--path", bundle]
-    finished = subprocess.run(command, capture_output=True, text=True)
+    try:
+        finished = subprocess.run(
+            command, capture_output=True, text=True, timeout=XCRESULTTOOL_SECONDS
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"{' '.join(command)} did not finish within {XCRESULTTOOL_SECONDS}s") from error
     if finished.returncode != 0:
         raise RuntimeError(
             finished.stderr.strip() or f"{' '.join(command)} exited {finished.returncode}"
