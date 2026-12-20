@@ -216,9 +216,14 @@ bash tools/release-drel.sh publish 1.5.0 99
 官网 drel.app 不再从本机手动发布。推送 `v*` tag 会触发 `Deploy Drel Website`
 （`.github/workflows/deploy-drel-site.yml`），它先过一道硬门再部署：
 
-- `tools/require-ci-green.sh` 读取该 tag 所指提交的 CI 结果，`ci.yml` 的 7 个 job
-  必须全部 success；有 job 失败或被取消就立刻停止，还在跑就等（最多 150 分钟），
-  超时或没有 CI 记录同样停止。**测试没全过，官网不会更新。**
+- `tools/require-ci-green.sh` 读取该提交的 CI 结果。需要哪些 CI 跟着版本大小走
+  （`tools/release-scope.py`，2026-12-20 定的规矩）：**小版本**（版本号只动第三段，
+  或同一版本的新构建）要求 `ci.yml` 里不跑模拟器的 5 个 job 全部 success，改动本身
+  由每条变更记录自带的 Scope / Verified / Evidence 覆盖；**动了主版本号或次版本号
+  的版本**要求 7 个 job 全部 success。需要的 job 有失败或被取消就立刻停止，还在跑
+  就等（最多 150 分钟），超时或没有 CI 记录同样停止。**这个版本需要的测试没全过，
+  官网不会更新。** 手动触发 `Deploy Drel Website` 时可以用 `scope` 入参
+  （`auto` / `patch` / `full`）覆盖判定。
 - 通过后重新构建官网、跑 `verify-drel-site.py`、部署到 Cloudflare Pages，
   再用 `verify-drel-live-site.py` 比对线上文件与构建产物的 SHA-256。
 
