@@ -220,7 +220,23 @@ jobs:
       # 2026-12-19 every attempt repeated the whole leg: the UI fidelity job
       # spent 57 minutes running 19 tests three times to get past two one-test
       # flakes, and both smoke legs ran out of the 120-minute job timeout.
+      #
+      # A run that gets stuck is cut short. On the hosted image of
+      # 2026-12-16 some first attempts never connect to the simulator's
+      # device service and xcodebuild sits for about fifty minutes with no
+      # test run; and a test that relaunches the app can hang for over an
+      # hour in "Setting up automation session".
+      # tools/ci-xcodebuild-watchdog.sh stops a run that prints nothing for
+      # ten minutes, or one that cannot reach the simulator and has started
+      # no test; the next attempt, on a simulator that is already up, starts
+      # its tests in about three minutes.
+      #
+      # The step gives up before the job does, so the steps below still
+      # publish the report and the job still uploads its log. A job cancelled
+      # by its own time limit leaves nothing to read: on 2026-12-19 six smoke
+      # jobs ended that way without a log, a report or a named failing test.
       - name: Run Smoke Tests (retry what has not passed)
+        timeout-minutes: 100
         env:
           CI: "true"
         run: |
@@ -252,8 +268,9 @@ jobs:
             xcrun simctl location "$UDID" set 31.2304,121.4737
             BUNDLE="build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult"
             JUNIT="build/test-results/smoke-junit-attempt-${ATTEMPT}.xml"
+            RAW="build/test-results/smoke-raw-attempt-${ATTEMPT}.log"
 
-            if xcodebuild test \
+            if bash tools/ci-xcodebuild-watchdog.sh --log "$RAW" -- xcodebuild test \
               -workspace Drel.xcworkspace \
               -derivedDataPath build/DerivedData \
               -scheme Drel \
@@ -285,11 +302,12 @@ jobs:
           echo "❌ Smoke tests failed after 3 attempts"
           exit 1
 
-      # The lab leg keeps its evidence on pull requests too: the public
-      # repository has free artifact storage, and the investigation of that
-      # leg needs the result bundle and the screenshots.
+      # Both legs keep their evidence: the public repository has free artifact
+      # storage, and an investigation needs the result bundle, the per-attempt
+      # reports and the raw xcodebuild logs — a leg that only reports a timeout
+      # cannot be read.
       - name: Upload Test Results
-        if: always() && (github.event_name == 'workflow_dispatch' || matrix.prefix == 'lab')
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.prefix }}-test-results
@@ -320,8 +338,11 @@ jobs:
           report_paths: build/test-results/smoke-junit.xml
           check_name: ${{ matrix.report }}
 
+      # `simctl diagnose` can run for a long time against a simulator that is
+      # not answering; it must not be what keeps the job from uploading its log.
       - name: Capture Diagnostics
         if: always()
+        timeout-minutes: 5
         run: |
           mkdir -p diagnostics
           xcrun simctl diagnose --output diagnostics/ 2>/dev/null || true
@@ -399,7 +420,10 @@ jobs:
     runs-on: xcode-27
     # 20 section tests at 20–110 s each on a hosted runner (the first launch
     # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
-    timeout-minutes: 60
+    # On the image of 2026-12-16 a first attempt can lose a quarter of an
+    # hour before the watchdog stops it; a full attempt takes up to 30, and
+    # a retry of the tests that failed a few more.
+    timeout-minutes: 75
     needs: build
     # Blocking, like the smoke job: a failing test must fail the run.
     steps:
@@ -472,8 +496,9 @@ jobs:
             rm -rf build/test-results/UIFidelityResults-*.xcresult 2>/dev/null || true
             BUNDLE="build/test-results/UIFidelityResults-attempt-${ATTEMPT}.xcresult"
             JUNIT="build/test-results/ui-fidelity-junit-attempt-${ATTEMPT}.xml"
+            RAW="build/test-results/ui-fidelity-raw-attempt-${ATTEMPT}.log"
 
-            if xcodebuild test \
+            if bash tools/ci-xcodebuild-watchdog.sh --log "$RAW" -- xcodebuild test \
               -workspace Drel.xcworkspace \
               -derivedDataPath build/DerivedData \
               -scheme Drel \
@@ -739,6 +764,11 @@ jobs:
       # that a test is never skipped without a recorded pass.
       - name: UI test retry tool (Python, no Xcode)
         run: python3 tools/test-ci-test-retry.py
+
+      # A test run that cannot reach the simulator is stopped, so the retry
+      # gets its turn inside the job's time; these cases pin when it is stopped.
+      - name: Simulator watchdog tool (Bash, no Xcode)
+        run: bash tools/test-ci-xcodebuild-watchdog.sh
 
       - name: Website links, demos and asset digests
         run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
