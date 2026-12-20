@@ -228,7 +228,13 @@ jobs:
       # tools/ci-xcodebuild-watchdog.sh stops such a run once no test suite
       # has started; the next attempt, on a simulator that is already up,
       # starts its tests in about three minutes.
+      #
+      # The step gives up before the job does, so the steps below still
+      # publish the report and the job still uploads its log. A job cancelled
+      # by its own time limit leaves nothing to read: on 2026-12-19 six smoke
+      # jobs ended that way without a log, a report or a named failing test.
       - name: Run Smoke Tests (retry what has not passed)
+        timeout-minutes: 100
         env:
           CI: "true"
         run: |
@@ -294,11 +300,12 @@ jobs:
           echo "❌ Smoke tests failed after 3 attempts"
           exit 1
 
-      # The lab leg keeps its evidence on pull requests too: the public
-      # repository has free artifact storage, and the investigation of that
-      # leg needs the result bundle and the screenshots.
+      # Both legs keep their evidence: the public repository has free artifact
+      # storage, and an investigation needs the result bundle, the per-attempt
+      # reports and the raw xcodebuild logs — a leg that only reports a timeout
+      # cannot be read.
       - name: Upload Test Results
-        if: always() && (github.event_name == 'workflow_dispatch' || matrix.prefix == 'lab')
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.prefix }}-test-results
@@ -329,8 +336,11 @@ jobs:
           report_paths: build/test-results/smoke-junit.xml
           check_name: ${{ matrix.report }}
 
+      # `simctl diagnose` can run for a long time against a simulator that is
+      # not answering; it must not be what keeps the job from uploading its log.
       - name: Capture Diagnostics
         if: always()
+        timeout-minutes: 5
         run: |
           mkdir -p diagnostics
           xcrun simctl diagnose --output diagnostics/ 2>/dev/null || true
