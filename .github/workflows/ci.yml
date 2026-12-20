@@ -221,13 +221,15 @@ jobs:
       # spent 57 minutes running 19 tests three times to get past two one-test
       # flakes, and both smoke legs ran out of the 120-minute job timeout.
       #
-      # A run that cannot reach the simulator is cut short. On the hosted
-      # image of 2026-12-16 some first attempts never connect to the
-      # simulator's device service, and xcodebuild sits for about fifty
-      # minutes before it gives up with no test run.
-      # tools/ci-xcodebuild-watchdog.sh stops such a run once no test suite
-      # has started; the next attempt, on a simulator that is already up,
-      # starts its tests in about three minutes.
+      # A run that gets stuck is cut short. On the hosted image of
+      # 2026-12-16 some first attempts never connect to the simulator's
+      # device service and xcodebuild sits for about fifty minutes with no
+      # test run; and a test that relaunches the app can hang for over an
+      # hour in "Setting up automation session".
+      # tools/ci-xcodebuild-watchdog.sh stops a run that prints nothing for
+      # ten minutes, or one that cannot reach the simulator and has started
+      # no test; the next attempt, on a simulator that is already up, starts
+      # its tests in about three minutes.
       #
       # The step gives up before the job does, so the steps below still
       # publish the report and the job still uploads its log. A job cancelled

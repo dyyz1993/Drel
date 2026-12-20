@@ -33,6 +33,10 @@ case "$1" in
     echo "$STARTED"; sleep 1; echo "$CONNECT"; sleep 4; echo "** TEST SUCCEEDED **"; exit 0 ;;
   late-start)
     sleep 2; echo "$STARTED"; sleep 2; echo "** TEST SUCCEEDED **"; exit 0 ;;
+  stall)
+    echo "$STARTED"; echo "Setting up automation session"; exec sleep 300 ;;
+  quiet-then-finish)
+    echo "$STARTED"; sleep 3; echo "** TEST SUCCEEDED **"; exit 0 ;;
 esac
 STUB
 
@@ -77,14 +81,21 @@ check '[[ $RC == 0 && $ELAPSED -ge 5 && "$OUT" == *"TEST SUCCEEDED"* ]]' "a conn
 run late-start --no-start-seconds 3 --poll-seconds 1
 check '[[ $RC == 0 && "$OUT" == *"TEST SUCCEEDED"* ]]' "a run whose tests start just inside the budget is left alone" "rc=$RC out=$OUT"
 
+run stall --stall-seconds 2 --poll-seconds 1
+check '[[ $RC == 124 && $ELAPSED -le 20 ]]' "a run whose tests started and then went silent is stopped after the stall period" "rc=$RC seconds=$ELAPSED"
+check '[[ "$ERR" == *"printed nothing for 2s"* && "$ERR" == *"Setting up automation session"* ]]' "and the reason and the last lines are on stderr" "err=$ERR"
+
+run quiet-then-finish --stall-seconds 10 --poll-seconds 1
+check '[[ $RC == 0 && "$OUT" == *"TEST SUCCEEDED"* ]]' "a short silence inside the stall period is not a stall" "rc=$RC out=$OUT"
+
 bash "$WATCHDOG" --log "$WORK/raw.log" >/dev/null 2>&1
 USAGE_RC=$?
 check '[[ $USAGE_RC == 2 ]]' "no command is a usage error" "rc=$USAGE_RC"
 
 echo
 if [[ $FAILED -eq 0 ]]; then
-  echo "PASS: all 9 ci-xcodebuild-watchdog cases hold."
+  echo "PASS: all 12 ci-xcodebuild-watchdog cases hold."
 else
-  echo "FAIL: $FAILED of the 9 ci-xcodebuild-watchdog cases failed."
+  echo "FAIL: $FAILED of the 12 ci-xcodebuild-watchdog cases failed."
 fi
 exit $(( FAILED != 0 ))
