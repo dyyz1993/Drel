@@ -1,28 +1,39 @@
 #!/usr/bin/env bash
-# Refuse a release step until the CI workflow has passed on a commit.
+# Refuse a release step until the CI it needs has passed on a commit.
 #
 # Usage:
-#   GITHUB_TOKEN=… bash tools/require-ci-green.sh <sha> [wait-minutes]
+#   GITHUB_TOKEN=… bash tools/require-ci-green.sh <sha> [wait-minutes] [scope]
 #
-# Every job of the `CI` workflow (ci.yml) must have a completed, successful
-# check run on <sha>, so a release can never be published ahead of the tests
-# that cover it. A job that failed or was cancelled fails the gate at once.
-# A job that is still running, or has no check run yet (a tag pushed moments
-# after its commit), is waited for up to <wait-minutes> (default 0: no
-# waiting) and only then counts as not passed. Reruns replace the earlier
-# attempt: only the newest check run per job name is looked at.
+# How much CI a release needs follows its size (tools/release-scope.py; the
+# user's rule of 2026-12-20): a patch release — the third part of the version
+# moves, or it is a new build of the same version — is tested for what it
+# changed, and every changelog entry already has to carry its own
+# Scope / Verified / Evidence record (the release notes gate, which is part of
+# Repository Conventions). So a patch release asks for the CI jobs that do
+# not run the simulator suites. A release that moves the major or minor part
+# gets the full regression: every job of the `CI` workflow.
+#
+# <scope> is `auto` (the default: read from CHANGELOG.md in the checkout),
+# `patch` or `full`.
+#
+# Each job that is needed must have a completed, successful check run on
+# <sha>, so a release can never be published ahead of the tests that cover
+# it. A job that failed or was cancelled fails the gate at once. A job that
+# is still running, or has no check run yet (a tag pushed moments after its
+# commit), is waited for up to <wait-minutes> (default 0: no waiting) and
+# only then counts as not passed. Reruns replace the earlier attempt: only
+# the newest check run per job name is looked at.
 set -euo pipefail
 
-SHA="${1:?usage: require-ci-green.sh <sha> [wait-minutes]}"
+SHA="${1:?usage: require-ci-green.sh <sha> [wait-minutes] [scope]}"
 WAIT_MINUTES="${2:-0}"
+SCOPE="${3:-auto}"
 REPO="${GITHUB_REPOSITORY:-dyyz1993/Drel}"
 API="${GITHUB_API_URL:-https://api.github.com}"
 
 REQUIRED=(
   "SwiftLint"
   "Build"
-  "Drel Smoke Tests"
-  "Drel UI Fidelity Tests"
   "🎨 Design System Lint"
   "📋 Repository Conventions"
   "🔒 Release Purity"
@@ -32,6 +43,19 @@ if [[ -z "${GITHUB_TOKEN:-}" ]]; then
   echo "::error::GITHUB_TOKEN is not set; cannot read the CI results for $SHA." >&2
   exit 1
 fi
+
+case "$SCOPE" in
+  patch | full) echo "release scope: $SCOPE (given)" ;;
+  auto)
+    SCOPE="$(python3 "$(dirname "$0")/release-scope.py" --changelog "${RELEASE_CHANGELOG:-CHANGELOG.md}")" \
+      || { echo "::error::could not tell the release scope from the changelog." >&2; exit 1; }
+    ;;
+  *) echo "::error::unknown scope '$SCOPE' (auto, patch or full)." >&2; exit 1 ;;
+esac
+if [[ "$SCOPE" == "full" ]]; then
+  REQUIRED+=("Drel Smoke Tests" "Drel UI Fidelity Tests")
+fi
+echo "release scope: $SCOPE — ${#REQUIRED[@]} CI jobs must pass"
 
 RUNS="$(mktemp)"
 trap 'rm -f "$RUNS"' EXIT

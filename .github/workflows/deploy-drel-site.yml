@@ -3,10 +3,12 @@ name: Deploy Drel Website
 # The website (drel.app) is published the same way everything else is: by
 # pushing a version tag. Nothing is published from a branch push.
 #
-# Gate: every job of the `CI` workflow must have passed on the tagged commit
-# before the site is built or deployed. tools/require-ci-green.sh reads the
-# check runs for that commit and fails unless all of them are successful, so a
-# failed, cancelled, missing, or still-running job keeps the old site online.
+# Gate: the CI a release needs must have passed on the published commit before
+# the site is built or deployed. How much CI that is follows the size of the
+# release (tools/require-ci-green.sh, tools/release-scope.py): a patch release
+# needs the jobs that do not run the simulator suites, a release that moves
+# the major or minor part needs every job. A failed, cancelled, missing or
+# still-running job that the release needs keeps the old site online.
 
 on:
   push:
@@ -15,9 +17,18 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Commit, branch or tag to publish (its CI must be green)'
+        description: 'Commit, branch or tag to publish (the CI its release scope needs must be green)'
         required: false
         default: 'main'
+      scope:
+        description: 'How much CI the release needs'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - full
 
 permissions:
   contents: read
@@ -44,12 +55,13 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # A tag is often pushed while the CI run of its commit is still going;
-      # the gate waits for it (the seven jobs take about an hour together)
-      # and stops at once when any job fails.
-      - name: Require every CI job to be green on this commit
+      # the gate waits for it and stops at once when a job the release needs
+      # fails. The scope is read from the changelog of the published commit
+      # unless the dispatch says otherwise.
+      - name: Require the CI this release needs to be green
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash tools/require-ci-green.sh "${{ steps.commit.outputs.sha }}" 150
+        run: bash tools/require-ci-green.sh "${{ steps.commit.outputs.sha }}" 150 "${{ github.event.inputs.scope || 'auto' }}"
 
       - name: Fetch pinned WebBridgeKit Framework
         uses: ./.github/actions/fetch-framework

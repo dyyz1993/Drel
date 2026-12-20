@@ -728,6 +728,13 @@ jobs:
       - name: SDK Lab example apps (Node, no browser)
         run: node --test tools/test-drel-lab-examples.mjs
 
+      # How much CI a release needs follows its size; these cases pin where the
+      # line falls and what the site gate does with it.
+      - name: Release scope and site gate (no GitHub, no Xcode)
+        run: |
+          python3 tools/test-release-scope.py
+          bash tools/test-require-ci-green.sh
+
       # The hosted UI test jobs retry only what has not passed; these cases pin
       # that a test is never skipped without a recorded pass.
       - name: UI test retry tool (Python, no Xcode)
