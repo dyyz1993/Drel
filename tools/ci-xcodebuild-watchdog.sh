@@ -14,11 +14,19 @@
 #
 # This wrapper runs the command with its output in a log file and stops it
 # (exit 124) when it prints nothing for a stall period, or when no test suite
-# has started and either that connect error has been in the log for a grace
-# period or a start budget has run out. Healthy runs start their tests within
-# 13 minutes of launch and never wait more than two or three minutes on one
-# step. A command that finishes on its own prints its log here and exits with
-# the command's own status, so the caller can still pipe this into xcpretty.
+# has started and that connect error has been in the log for a grace period.
+#
+# The start budget is only a backstop, and a wide one. At twenty minutes it
+# stopped a run on 2026-12-20 whose tests were two minutes under way: a slow
+# build had taken seventeen, and the test lines had not reached the log file
+# yet. On that image the build output arrives as it is printed, but what the
+# UI tests print reached the file minutes late (inferred: the stop came at the
+# end of the budget although the file had grown a moment before, so no stall
+# explains it). A run that keeps printing is therefore left alone until it
+# goes quiet; the stall period is longer than the quietest healthy phase seen
+# there, three minutes between two batches of test output. A command that
+# finishes on its own prints its log here and exits with the command's own
+# status, so the caller can still pipe this into xcpretty.
 #
 # Usage:
 #   tools/ci-xcodebuild-watchdog.sh --log RAW.log [--no-start-seconds N]
@@ -30,9 +38,9 @@ set -u
 LOG=""
 # The defaults are what CI uses; the CI_WATCHDOG_* variables only let a
 # harness shrink them.
-NO_START_SECONDS="${CI_WATCHDOG_NO_START_SECONDS:-1200}"
+NO_START_SECONDS="${CI_WATCHDOG_NO_START_SECONDS:-3600}"
 GRACE_SECONDS="${CI_WATCHDOG_GRACE_SECONDS:-180}"
-STALL_SECONDS="${CI_WATCHDOG_STALL_SECONDS:-600}"
+STALL_SECONDS="${CI_WATCHDOG_STALL_SECONDS:-900}"
 POLL_SECONDS="${CI_WATCHDOG_POLL_SECONDS:-15}"
 
 while [[ $# -gt 0 ]]; do
