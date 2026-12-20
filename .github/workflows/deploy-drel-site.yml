@@ -9,6 +9,13 @@ name: Deploy Drel Website
 # needs the jobs that do not run the simulator suites, a release that moves
 # the major or minor part needs every job. A failed, cancelled, missing or
 # still-running job that the release needs keeps the old site online.
+#
+# Credentials: CLOUDFLARE_API_TOKEN needs two permissions — `Workers Scripts:
+# Edit` (deploy-drel-api-proxy.yml deploys the Worker with the same token) and
+# `Cloudflare Pages: Edit`. It was created with only the first, so `wrangler
+# pages deploy` answered "Authentication error [code: 10000]" until the second
+# was added on 2026-12-20. To add a permission, edit the token; never roll it,
+# the value lives only in the repository secret.
 
 on:
   push:

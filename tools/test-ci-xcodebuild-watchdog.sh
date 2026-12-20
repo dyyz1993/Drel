@@ -92,10 +92,16 @@ bash "$WATCHDOG" --log "$WORK/raw.log" >/dev/null 2>&1
 USAGE_RC=$?
 check '[[ $USAGE_RC == 2 ]]' "no command is a usage error" "rc=$USAGE_RC"
 
+# The defaults are what CI runs with. A twenty-minute start budget stopped a
+# run whose tests were under way (2026-12-20): a slow build and the late test
+# output of that image need this much room.
+DEFAULTS="$(grep -E '^((NO_START|STALL)_SECONDS)=' "$WATCHDOG")"
+check '[[ "$DEFAULTS" == *"NO_START_SECONDS=\"\${CI_WATCHDOG_NO_START_SECONDS:-3600}\""* && "$DEFAULTS" == *"STALL_SECONDS=\"\${CI_WATCHDOG_STALL_SECONDS:-900}\""* ]]' "the start budget stays at an hour and the stall period at fifteen minutes" "defaults=$DEFAULTS"
+
 echo
 if [[ $FAILED -eq 0 ]]; then
-  echo "PASS: all 12 ci-xcodebuild-watchdog cases hold."
+  echo "PASS: all 13 ci-xcodebuild-watchdog cases hold."
 else
-  echo "FAIL: $FAILED of the 12 ci-xcodebuild-watchdog cases failed."
+  echo "FAIL: $FAILED of the 13 ci-xcodebuild-watchdog cases failed."
 fi
 exit $(( FAILED != 0 ))

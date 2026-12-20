@@ -171,7 +171,7 @@ jobs:
           # smoke test). Fall back to any iPhone not created by another
           # project's CI jobs. A hosted runner has neither, so there the
           # fallback is simply the first iPhone the image ships with.
-          DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
+          DESTINATION="$(bash tools/ci-simulator.sh within 300 -- xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
           if [ -z "$DESTINATION" ]; then
             echo "::error::No available iOS Simulator device"
             exit 1
@@ -197,21 +197,15 @@ jobs:
           data["AppleLocale"] = "zh_CN"
           p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
           PY
-          # XCTAutomationSupport logs every accessibility attribute it fetches
-          # at Default level (518k lines in 14 minutes for one session). A
-          # process that logs that much is quarantined by libtrace
-          # ("QUARANTINED DUE TO HIGH LOGGING VOLUME" in the unified log),
-          # and a UI test that walks many screens — the SDK Lab guard does 23
-          # — did not get through a session before this. That stream is
-          # diagnostics only; turn it off for this simulator. The setting
-          # survives a simulator shutdown and boot, which is why the last
-          # step of the job resets it.
-          xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl spawn "$UDID" log config --mode "level:off" --subsystem com.apple.dt.xctest
-          # The SDK Lab guard asks `getLocation` for a real fix: give the
-          # simulator a location so CoreLocation answers coordinates.
-          xcrun simctl location "$UDID" set 31.2304,121.4737
+          # XCTAutomationSupport logs every accessibility attribute it fetches,
+          # enough to be quarantined by libtrace before a long UI test session
+          # ends; `prepare` turns that stream off for this simulator and pins
+          # the location the SDK Lab guard reads (both explained in the
+          # script), and the last steps of the job put the setting back.
+          # Every call it makes has a time limit: a runner whose simulator
+          # service stops answering costs the job minutes here, not the hour
+          # and a half an unbounded `bootstatus` cost on 2026-12-20.
+          bash tools/ci-simulator.sh prepare "$UDID"
       # A retry runs only what has not passed. After a failed attempt the test
       # cases that passed are read from its result bundle and skipped from the
       # next attempt on. A test that never ran — the runner died before it —
@@ -227,16 +221,22 @@ jobs:
       # test run; and a test that relaunches the app can hang for over an
       # hour in "Setting up automation session".
       # tools/ci-xcodebuild-watchdog.sh stops a run that prints nothing for
-      # ten minutes, or one that cannot reach the simulator and has started
-      # no test; the next attempt, on a simulator that is already up, starts
-      # its tests in about three minutes.
+      # fifteen minutes, or one that cannot reach the simulator and has
+      # started no test. A run that keeps printing is left alone: on that
+      # image a healthy build takes up to twenty minutes, and what the UI
+      # tests print reaches the log file minutes late — a twenty-minute start
+      # budget stopped a run whose tests were already under way on 2026-12-20.
+      # The next attempt, on a simulator that is already up, starts its tests
+      # in about three minutes.
       #
       # The step gives up before the job does, so the steps below still
       # publish the report and the job still uploads its log. A job cancelled
       # by its own time limit leaves nothing to read: on 2026-12-19 six smoke
       # jobs ended that way without a log, a report or a named failing test.
+      # 85 minutes leave the 35 the steps after it may take at their own time
+      # limits, the longest being the ones that ask the simulator for something.
       - name: Run Smoke Tests (retry what has not passed)
-        timeout-minutes: 100
+        timeout-minutes: 85
         env:
           CI: "true"
         run: |
@@ -261,11 +261,18 @@ jobs:
             while IFS= read -r ARG; do [[ -n "$ARG" ]] && SKIP+=("$ARG"); done < "$SKIPPED"
             echo "=== Smoke test attempt $ATTEMPT/3: ${#SKIP[@]} passed tests skipped ==="
             rm -rf build/test-results/SmokeResults-*.xcresult 2>/dev/null || true
-            # A failed attempt shuts the device down below; set the location
-            # again after the boot so every attempt starts with a fix.
-            xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
-            xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl location "$UDID" set 31.2304,121.4737
+            # A failed attempt shuts the device down below, so every attempt
+            # gets the simulator up again, with its location fix. Each call in
+            # `prepare` has a time limit: an attempt whose simulator does not
+            # come up is a failed attempt and the next one starts, instead of
+            # an unbounded wait in front of the watchdog.
+            if ! bash tools/ci-simulator.sh prepare "$UDID"; then
+              echo "⚠️ Attempt $ATTEMPT: the simulator did not get ready"
+              report
+              bash tools/ci-simulator.sh shutdown "$UDID"
+              sleep 5
+              continue
+            fi
             BUNDLE="build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult"
             JUNIT="build/test-results/smoke-junit-attempt-${ATTEMPT}.xml"
             RAW="build/test-results/smoke-raw-attempt-${ATTEMPT}.log"
@@ -316,6 +323,7 @@ jobs:
 
       - name: Collect Screenshots
         if: always()
+        timeout-minutes: 5
         run: |
           mkdir -p screenshots
           find build/test-results -name "*.png" -exec cp {} screenshots/ \; 2>/dev/null || true
@@ -360,23 +368,24 @@ jobs:
           retention-days: 7
 
       # The subsystem's logging settings go back to their defaults. This is
-      # the same simulator-scoped `log config` call as above (no sudo) and
-      # only touches com.apple.dt.xctest on the CI simulator.
+      # the same simulator-scoped `log config` call as in `prepare` (no sudo)
+      # and only touches com.apple.dt.xctest on the CI simulator.
       - name: Restore the CI simulator's automation logging
         if: always()
-        run: xcrun simctl spawn "${{ steps.prep.outputs.udid }}" log config --reset --subsystem com.apple.dt.xctest >/dev/null 2>&1 || true
+        timeout-minutes: 10
+        run: bash tools/ci-simulator.sh restore-logging "${{ steps.prep.outputs.udid }}"
 
       # The lab leg's app-link rows fail with nothing on screen. The app logs
       # each step of the handoff (`drel://app` → scene → resolver → browser)
       # under the `app-link` category; keep that part of the simulator's log.
       - name: Collect the app-link log (lab leg)
         if: always() && matrix.prefix == 'lab'
+        timeout-minutes: 25
         run: |
           UDID="${{ steps.prep.outputs.udid }}"
-          xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
-          xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+          bash tools/ci-simulator.sh boot "$UDID" || true
           mkdir -p simlog
-          xcrun simctl spawn "$UDID" log show --last 90m --style compact \
+          bash tools/ci-simulator.sh within 180 -- xcrun simctl spawn "$UDID" log show --last 90m --style compact \
             --predicate 'category == "app-link" OR eventMessage CONTAINS "NavigationController"' \
             > simlog/app-link.log 2>/dev/null || true
           wc -l simlog/app-link.log || true
@@ -392,10 +401,15 @@ jobs:
 
       - name: Cleanup Simulators
         if: always()
+        timeout-minutes: 10
         run: bash tools/ci-simulator.sh shutdown "${{ steps.prep.outputs.destination }}"
 
+      # The scan asks the simulator for its log. When the simulator has stopped
+      # answering that call never returns: on 2026-12-20 it kept two smoke jobs
+      # running until the job's time limit, which left no job log behind.
       - name: Scan Crash Logs
         if: always()
+        timeout-minutes: 10
         run: bash scripts/scan-crash-logs.sh --json || true
 
       - name: Upload Crash Logs
@@ -454,7 +468,7 @@ jobs:
           # smoke test). Fall back to any iPhone not created by another
           # project's CI jobs. A hosted runner has neither, so there the
           # fallback is simply the first iPhone the image ships with.
-          DESTINATION="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
+          DESTINATION="$(bash tools/ci-simulator.sh within 300 -- xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
           if [ -z "$DESTINATION" ]; then
             echo "::error::No available iOS Simulator device"
             exit 1
@@ -523,7 +537,10 @@ jobs:
             python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" >> "$SKIPPED" \
               || echo "::warning::Attempt $ATTEMPT's result bundle could not be read; the next attempt repeats the whole suite."
             report
-            bash tools/ci-simulator.sh shutdown "$DESTINATION"
+            # The simulator stays up: the next attempt starts its tests in
+            # about three minutes on a device that is already booted. (Until
+            # 2026-12-20 a shutdown stood here and did nothing: it was given
+            # xcodebuild's `id=` prefix, which simctl rejects.)
             sleep 5
           done
 
@@ -532,6 +549,7 @@ jobs:
 
       - name: Collect Screenshots
         if: always()
+        timeout-minutes: 5
         run: |
           mkdir -p build/screenshots/actual
           if [ -d "build/test-results/UIFidelityResults.xcresult" ]; then
@@ -625,10 +643,15 @@ jobs:
 
       - name: Cleanup Simulators
         if: always()
+        timeout-minutes: 10
         run: bash tools/ci-simulator.sh shutdown "${{ steps.prep.outputs.destination }}"
 
+      # The scan asks the simulator for its log. When the simulator has stopped
+      # answering that call never returns: on 2026-12-20 it kept two smoke jobs
+      # running until the job's time limit, which left no job log behind.
       - name: Scan Crash Logs
         if: always()
+        timeout-minutes: 10
         run: bash scripts/scan-crash-logs.sh --json || true
 
       - name: Upload Crash Logs
@@ -769,6 +792,12 @@ jobs:
       # gets its turn inside the job's time; these cases pin when it is stopped.
       - name: Simulator watchdog tool (Bash, no Xcode)
         run: bash tools/test-ci-xcodebuild-watchdog.sh
+
+      # Every simulator call the jobs make has a time limit, so a runner whose
+      # simulator service stops answering costs an attempt, not the job; these
+      # cases pin the limit and the calls each helper makes.
+      - name: Simulator helper (Bash, no Xcode)
+        run: bash tools/test-ci-simulator.sh
 
       - name: Website links, demos and asset digests
         run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
