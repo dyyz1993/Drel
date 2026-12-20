@@ -449,9 +449,10 @@ jobs:
     # On the image of 2026-12-16 a first attempt can lose a quarter of an
     # hour before the watchdog stops it; a full attempt takes up to 30, and
     # a retry of the tests that failed a few more. The test step gives up at
-    # 50 minutes, and every step after it has a limit: with the setup, the
-    # job ends by its steps inside 130 (tools/verify-ci-time-budget.py).
-    timeout-minutes: 130
+    # 75 minutes — what the whole job had before every step got a limit —
+    # and every step after it has one: with the setup, the job ends by its
+    # steps inside 150 (tools/verify-ci-time-budget.py).
+    timeout-minutes: 150
     needs: build
     # Blocking, like the smoke job: a failing test must fail the run.
     steps:
@@ -501,7 +502,7 @@ jobs:
           PY
       # The same retry as the smoke job above: only what has not passed runs again.
       - name: Run UI Fidelity Tests (retry what has not passed)
-        timeout-minutes: 50
+        timeout-minutes: 75
         env:
           CI: "true"
         run: |
@@ -627,14 +628,19 @@ jobs:
           path: build/ui-fidelity-diff-report/
           retention-days: 14
 
+      # The whole results folder, on pull requests too: the per-attempt
+      # bundles and xcodebuild's raw logs are what makes a run that was
+      # stopped readable. On 2026-12-20 a UI fidelity run was cut at 59
+      # minutes and nothing said what it had been doing.
       - name: Upload Test Results
-        if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        if: always()
         timeout-minutes: 10
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-fidelity-test-results
-          path: build/test-results/UIFidelityResults.xcresult
+          path: build/test-results/
           retention-days: 14
+          if-no-files-found: ignore
 
       - name: Publish Test Report
         if: always()
