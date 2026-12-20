@@ -256,24 +256,21 @@ Go 二进制、Swift 服务端、CF Worker 三者跑出的报告逐行一致。
 
 ## 7. 建议的 GitHub 分支保护
 
-仓库转 Public 后，在 `Settings → Branches → main` 开启：
-
-**Required status checks**（勾选这 5 个）：
+`main` 上已开启。2026-12-21 起，必需状态检查（required status checks）是这 5 个：
 
 ```
+SwiftLint
+Build
 📋 Repository Conventions
 🔒 Release Purity
 🎨 Design System Lint
-SwiftLint
-Drel Smoke Tests
 ```
 
 **Rules**：
 - Require a pull request before merging
 - Require branches to be up to date
-- Do not allow bypassing the above settings
 
-这样即使有人直接 push 到 main，规范也拦得住。
+跑模拟器的两个 job（`Drel Smoke Tests`、`Drel UI Fidelity Tests`）在 PR 上照跑、照出报告，但不是必需检查：托管机镜像 2026-12-16 更新后它们反复超时、掉线，与代码无关，一拦就是几小时。与改动无关的检查不该卡住合并——和「发版按版本大小决定测多少」（`tools/release-scope.py`）是同一条规矩。发版门禁 `tools/require-ci-green.sh` 是另一套名单，没变：小版本要上面五个全绿，大版本七个都要。
 
 ---
 

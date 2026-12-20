@@ -130,6 +130,17 @@ check '[[ $RC == 2 ]]' "within: a time that is not a number of seconds is a usag
 run "" 30 within 5 true
 check '[[ $RC == 2 ]]' "within: the command follows --" "rc=$RC"
 
+# On a starved runner one `sleep 1` took five seconds; the limit must not
+# grow with them (2026-12-20: a 300-second shutdown ran for 27 minutes).
+mkdir -p "$WORK/slow-bin"
+printf '#!/bin/bash\nexec /bin/sleep 3\n' > "$WORK/slow-bin/sleep"
+chmod +x "$WORK/slow-bin/sleep"
+saved_path="$PATH"
+PATH="$WORK/slow-bin:$PATH"
+run "" 30 within 5 -- /bin/sleep 30
+PATH="$saved_path"
+check '[[ $RC == 124 && $ELAPSED -le 12 ]]' "within: the limit is wall-clock time, not turns of a loop that runs slow" "rc=$RC seconds=$ELAPSED"
+
 # ---- udid
 run "" 30 udid
 check '[[ $RC == 0 && "$OUT" == "$UDID" ]]' "udid: finds the CI simulator by name" "rc=$RC out=$OUT"
@@ -193,8 +204,8 @@ check '[[ $RC == 2 ]]' "no command is a usage error" "rc=$RC"
 
 echo
 if [[ $FAILED -eq 0 ]]; then
-  echo "PASS: all 32 ci-simulator cases hold."
+  echo "PASS: all 33 ci-simulator cases hold."
 else
-  echo "FAIL: $FAILED of the 32 ci-simulator cases failed."
+  echo "FAIL: $FAILED of the 33 ci-simulator cases failed."
 fi
 exit $(( FAILED != 0 ))
