@@ -133,13 +133,13 @@ jobs:
         include:
           - title: Drel Smoke Tests
             reportOnly: false
-            timeout: 120
+            timeout: 200
             suites: "DrelSmokeTests SDKLabNavigationTests SDKLabPreconditionsUITests ScreenshotAnnotationEditorTests"
             report: Smoke Test Results
             prefix: smoke
           - title: Drel SDK Lab Experience
             reportOnly: false
-            timeout: 120
+            timeout: 200
             suites: "SDKLabExperienceTests"
             report: SDK Lab Experience Test Results
             prefix: lab
@@ -233,10 +233,15 @@ jobs:
       # publish the report and the job still uploads its log. A job cancelled
       # by its own time limit leaves nothing to read: on 2026-12-19 six smoke
       # jobs ended that way without a log, a report or a named failing test.
-      # 85 minutes leave the 35 the steps after it may take at their own time
-      # limits, the longest being the ones that ask the simulator for something.
+      # Every step after this one has a limit too, so the job ends by its
+      # steps: on 2026-12-20 a smoke leg spent 26 minutes uploading 64 KB of
+      # results on a runner that had stood still, and the job ran out of its
+      # two hours in that step, before its report.
+      # 100 minutes: a healthy leg took 84 of them on 2026-12-15, when a
+      # retry still repeated the whole leg. tools/verify-ci-time-budget.py
+      # keeps this limit, the limits after it and the setup inside the job's.
       - name: Run Smoke Tests (retry what has not passed)
-        timeout-minutes: 85
+        timeout-minutes: 100
         env:
           CI: "true"
         run: |
@@ -315,6 +320,7 @@ jobs:
       # cannot be read.
       - name: Upload Test Results
         if: always()
+        timeout-minutes: 10
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.prefix }}-test-results
@@ -323,7 +329,7 @@ jobs:
 
       - name: Collect Screenshots
         if: always()
-        timeout-minutes: 5
+        timeout-minutes: 3
         run: |
           mkdir -p screenshots
           find build/test-results -name "*.png" -exec cp {} screenshots/ \; 2>/dev/null || true
@@ -333,6 +339,7 @@ jobs:
 
       - name: Upload Screenshots
         if: always() && (github.event_name == 'workflow_dispatch' || matrix.prefix == 'lab')
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: screenshots-${{ matrix.prefix }}
@@ -341,6 +348,7 @@ jobs:
 
       - name: Publish Test Report
         if: always()
+        timeout-minutes: 2
         uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
         with:
           report_paths: build/test-results/smoke-junit.xml
@@ -361,6 +369,7 @@ jobs:
 
       - name: Upload Diagnostics
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: smoke-diagnostics
@@ -372,7 +381,7 @@ jobs:
       # and only touches com.apple.dt.xctest on the CI simulator.
       - name: Restore the CI simulator's automation logging
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 6
         run: bash tools/ci-simulator.sh restore-logging "${{ steps.prep.outputs.udid }}"
 
       # The lab leg's app-link rows fail with nothing on screen. The app logs
@@ -380,7 +389,7 @@ jobs:
       # under the `app-link` category; keep that part of the simulator's log.
       - name: Collect the app-link log (lab leg)
         if: always() && matrix.prefix == 'lab'
-        timeout-minutes: 25
+        timeout-minutes: 15
         run: |
           UDID="${{ steps.prep.outputs.udid }}"
           bash tools/ci-simulator.sh boot "$UDID" || true
@@ -392,6 +401,7 @@ jobs:
 
       - name: Upload the app-link log (lab leg)
         if: always() && matrix.prefix == 'lab'
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lab-sim-log
@@ -401,7 +411,7 @@ jobs:
 
       - name: Cleanup Simulators
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 6
         run: bash tools/ci-simulator.sh shutdown "${{ steps.prep.outputs.destination }}"
 
       # The scan asks the simulator for its log. When the simulator has stopped
@@ -409,11 +419,12 @@ jobs:
       # running until the job's time limit, which left no job log behind.
       - name: Scan Crash Logs
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: bash scripts/scan-crash-logs.sh --json || true
 
       - name: Upload Crash Logs
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: crash-logs-smoke
@@ -424,6 +435,7 @@ jobs:
 
       - name: Reclaim smoke-test disk
         if: always()
+        timeout-minutes: 3
         shell: bash
         run: python3 -c 'import shutil; shutil.rmtree("build/test-results", ignore_errors=True); shutil.rmtree("build/DerivedData", ignore_errors=True)'
 
@@ -436,8 +448,10 @@ jobs:
     # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
     # On the image of 2026-12-16 a first attempt can lose a quarter of an
     # hour before the watchdog stops it; a full attempt takes up to 30, and
-    # a retry of the tests that failed a few more.
-    timeout-minutes: 75
+    # a retry of the tests that failed a few more. The test step gives up at
+    # 50 minutes, and every step after it has a limit: with the setup, the
+    # job ends by its steps inside 130 (tools/verify-ci-time-budget.py).
+    timeout-minutes: 130
     needs: build
     # Blocking, like the smoke job: a failing test must fail the run.
     steps:
@@ -487,6 +501,7 @@ jobs:
           PY
       # The same retry as the smoke job above: only what has not passed runs again.
       - name: Run UI Fidelity Tests (retry what has not passed)
+        timeout-minutes: 50
         env:
           CI: "true"
         run: |
@@ -549,7 +564,7 @@ jobs:
 
       - name: Collect Screenshots
         if: always()
-        timeout-minutes: 5
+        timeout-minutes: 3
         run: |
           mkdir -p build/screenshots/actual
           if [ -d "build/test-results/UIFidelityResults.xcresult" ]; then
@@ -559,6 +574,7 @@ jobs:
           [ -n "$BOOTED_ID" ] && xcrun simctl io "$BOOTED_ID" screenshot build/screenshots/actual/final_state.png 2>/dev/null || true
 
       - name: Check Reference Images
+        timeout-minutes: 2
         id: references
         run: |
           if find docs/ui-fidelity/references -maxdepth 1 -type f -name '*.png' -print -quit 2>/dev/null | grep -q .; then
@@ -571,6 +587,7 @@ jobs:
 
       - name: Save Baseline Screenshots
         if: steps.references.outputs.has_references == 'false'
+        timeout-minutes: 3
         run: |
           mkdir -p docs/ui-fidelity/references
           if find build/screenshots/actual -maxdepth 1 -type f -name '*.png' -print -quit 2>/dev/null | grep -q .; then
@@ -580,6 +597,7 @@ jobs:
 
       - name: Run Diff Comparison
         if: steps.references.outputs.has_references == 'true'
+        timeout-minutes: 10
         run: |
           chmod +x tools/diff-screenshots.sh
           OUTPUT_DIR=build/ui-fidelity-diff-report ./tools/diff-screenshots.sh \
@@ -593,6 +611,7 @@ jobs:
 
       - name: Upload Screenshots
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-fidelity-screenshots
@@ -601,6 +620,7 @@ jobs:
 
       - name: Upload Diff Report
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-fidelity-diff-report
@@ -609,6 +629,7 @@ jobs:
 
       - name: Upload Test Results
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        timeout-minutes: 10
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-fidelity-test-results
@@ -617,6 +638,7 @@ jobs:
 
       - name: Publish Test Report
         if: always()
+        timeout-minutes: 2
         uses: mikepenz/action-junit-report@db71d41eb79864e25ab0337e395c352e84523afe # v4.3.1
         with:
           report_paths: build/test-results/ui-fidelity-junit.xml
@@ -624,6 +646,7 @@ jobs:
 
       - name: Fail on Diff Exceeding Threshold
         if: steps.references.outputs.has_references == 'true'
+        timeout-minutes: 1
         run: |
           if [ -f "build/ui-fidelity-diff-report/results.json" ]; then
             python3 -c "
@@ -643,7 +666,7 @@ jobs:
 
       - name: Cleanup Simulators
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 6
         run: bash tools/ci-simulator.sh shutdown "${{ steps.prep.outputs.destination }}"
 
       # The scan asks the simulator for its log. When the simulator has stopped
@@ -651,11 +674,12 @@ jobs:
       # running until the job's time limit, which left no job log behind.
       - name: Scan Crash Logs
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: bash scripts/scan-crash-logs.sh --json || true
 
       - name: Upload Crash Logs
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
+        timeout-minutes: 5
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: crash-logs-ui-fidelity
@@ -666,6 +690,7 @@ jobs:
 
       - name: Reclaim UI-test disk
         if: always()
+        timeout-minutes: 3
         shell: bash
         run: python3 -c 'import shutil; shutil.rmtree("build/test-results", ignore_errors=True); shutil.rmtree("build/DerivedData", ignore_errors=True); shutil.rmtree("build/screenshots", ignore_errors=True)'
 
@@ -798,6 +823,13 @@ jobs:
       # cases pin the limit and the calls each helper makes.
       - name: Simulator helper (Bash, no Xcode)
         run: bash tools/test-ci-simulator.sh
+
+      # The two simulator jobs must end by their steps' limits and still get
+      # to their report and log; the cases pin what the check refuses.
+      - name: Simulator jobs' time budget (no Xcode)
+        run: |
+          python3 tools/verify-ci-time-budget.py
+          python3 tools/test-ci-time-budget.py
 
       - name: Website links, demos and asset digests
         run: python3 tools/verify-drel-site.py --dir build/drel-site-staging
