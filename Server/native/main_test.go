@@ -336,6 +336,91 @@ func TestBarkPostBodyCarriesContent(t *testing.T) {
 	}
 }
 
+func TestPushKeyPathIsTheBarkSurface(t *testing.T) {
+	s, captured := newEndToEndServer(t)
+	h, deviceKey := pairAndRegister(t, s)
+
+	// `POST /push` takes the key in its JSON body and `/<key>…` takes it in the
+	// path. A sender that mixes the two used to reach barkPush with `push` as
+	// the first segment, so a paired key answered `no paired recipient`.
+	form := httptest.NewRequest(http.MethodPost, "/push/"+deviceKey, strings.NewReader("title=Build+ready&body=Open+Drel&group=CI"))
+	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	formResponse := httptest.NewRecorder()
+	h.ServeHTTP(formResponse, form)
+	if formResponse.Code != http.StatusOK {
+		t.Fatalf("POST /push/<key> returned %d: %s", formResponse.Code, formResponse.Body.String())
+	}
+	captured.mu.Lock()
+	if len(captured.requests) != 1 {
+		captured.mu.Unlock()
+		t.Fatalf("expected one APNs request after POST /push/<key>, got %d", len(captured.requests))
+	}
+	formPayload := captured.requests[0]
+	captured.mu.Unlock()
+	if formPayload["title"] != "Build ready" || formPayload["body"] != "Open Drel" || formPayload["drelEnvelope"] != nil {
+		t.Fatalf("POST /push/<key> payload wrong: %#v", formPayload)
+	}
+
+	// A JSON body works the same way, and the key in the path wins over a
+	// device_key field in the body.
+	jsonPost := httptest.NewRequest(http.MethodPost, "/push/"+deviceKey, strings.NewReader(`{"device_key":"someone-else","title":"JSON title","body":"JSON body"}`))
+	jsonPost.Header.Set("Content-Type", "application/json")
+	jsonResponse := httptest.NewRecorder()
+	h.ServeHTTP(jsonResponse, jsonPost)
+	if jsonResponse.Code != http.StatusOK {
+		t.Fatalf("POST /push/<key> with JSON returned %d: %s", jsonResponse.Code, jsonResponse.Body.String())
+	}
+	captured.mu.Lock()
+	if len(captured.requests) != 2 {
+		captured.mu.Unlock()
+		t.Fatalf("expected two APNs requests after the JSON POST, got %d", len(captured.requests))
+	}
+	jsonPayload := captured.requests[1]
+	captured.mu.Unlock()
+	if jsonPayload["title"] != "JSON title" || jsonPayload["body"] != "JSON body" {
+		t.Fatalf("POST /push/<key> JSON payload wrong: %#v", jsonPayload)
+	}
+
+	// The Bark path forms keep working behind the prefix.
+	path := httptest.NewRequest(http.MethodGet, "/push/"+deviceKey+"/Path%20title/Path%20body", nil)
+	pathResponse := httptest.NewRecorder()
+	h.ServeHTTP(pathResponse, path)
+	if pathResponse.Code != http.StatusOK {
+		t.Fatalf("GET /push/<key>/<title>/<body> returned %d: %s", pathResponse.Code, pathResponse.Body.String())
+	}
+	captured.mu.Lock()
+	if len(captured.requests) != 3 {
+		captured.mu.Unlock()
+		t.Fatalf("expected three APNs requests after the path GET, got %d", len(captured.requests))
+	}
+	pathPayload := captured.requests[2]
+	captured.mu.Unlock()
+	if pathPayload["title"] != "Path title" || pathPayload["body"] != "Path body" {
+		t.Fatalf("GET /push/<key>/<title>/<body> payload wrong: %#v", pathPayload)
+	}
+
+	// With nothing that carries content it is the discovery surface, like the
+	// bare key, and an unknown key is still an unknown key: neither delivers.
+	discovery := httptest.NewRequest(http.MethodPost, "/push/"+deviceKey+"?format=json", nil)
+	discoveryResponse := httptest.NewRecorder()
+	h.ServeHTTP(discoveryResponse, discovery)
+	if discoveryResponse.Code != http.StatusOK || !strings.Contains(discoveryResponse.Body.String(), "drel.push-discovery.v1") {
+		t.Fatalf("body-less POST /push/<key> served %d: %s", discoveryResponse.Code, discoveryResponse.Body.String())
+	}
+	unknown := httptest.NewRequest(http.MethodPost, "/push/unknownkey9", strings.NewReader("title=Build+ready"))
+	unknown.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	unknownResponse := httptest.NewRecorder()
+	h.ServeHTTP(unknownResponse, unknown)
+	if unknownResponse.Code != http.StatusNotFound {
+		t.Fatalf("POST /push/<unknown key> returned %d: %s", unknownResponse.Code, unknownResponse.Body.String())
+	}
+	captured.mu.Lock()
+	defer captured.mu.Unlock()
+	if len(captured.requests) != 3 {
+		t.Fatalf("discovery or an unknown key delivered a push: %#v", captured.requests)
+	}
+}
+
 func TestPushDiscoveryNegotiatesHTMLMarkdownAndJSON(t *testing.T) {
 	s, _ := newEndToEndServer(t)
 	h, deviceKey := pairAndRegister(t, s)
