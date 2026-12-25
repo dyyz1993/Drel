@@ -7,7 +7,7 @@ result bundle, and the one report merged out of the per-attempt ones. These
 cases pin both — in particular that only a passed case is ever skipped, and
 that an unreadable bundle fails the command instead of naming nothing as if
 that were a clean answer — and that a bundle xcodebuild never finished is
-refused without a wait.
+refused without a wait, its passes read from the raw log instead.
 
 Usage:
     python3 tools/test-ci-test-retry.py
@@ -100,6 +100,28 @@ TREE = {
     "testPlanConfigurations": [],
 }
 
+# What xcodebuild printed for that tree, as the watchdog keeps it (the job's
+# raw log): one line per result, in the old `Test Case '-[...]'` form the
+# hosted image's Xcode 27 prints. The runner hung inside testSettingsOpens —
+# on 2026-12-25 that was "Terminate com.webbridgekit.superapp" and then
+# nothing — and the watchdog stopped the command while the last line was
+# being written. One passed case belongs to another target.
+RAW_LOG = (
+    "Test Suite 'Selected tests' started at 2026-12-25 04:23:38.102\n"
+    "Test Case '-[DrelTests.PushCipherContractTests testRoundTrip]' passed (0.2 seconds).\n"
+    "Test Case '-[DrelUITests.DrelSmokeTests testHomeLoads]' started.\n"
+    "Test Case '-[DrelUITests.DrelSmokeTests testHomeLoads]' passed (12.5 seconds).\n"
+    "Test Case '-[DrelUITests.DrelSmokeTests testInboxShowsArrivalTime]' started.\n"
+    "    /path/DrelSmokeTests.swift:42: error: -[DrelUITests.DrelSmokeTests "
+    "testInboxShowsArrivalTime] : XCTAssertEqual failed: (\"21:52\") is not equal to (\"20:52\")\n"
+    "Test Case '-[DrelUITests.DrelSmokeTests testInboxShowsArrivalTime]' failed (10.1 seconds).\n"
+    "Test Case '-[DrelUITests.ScreenshotAnnotationEditorTests testArrowRenders]' started.\n"
+    "Test Case '-[DrelUITests.ScreenshotAnnotationEditorTests testArrowRenders]' passed (8.2 seconds).\n"
+    "Test Case '-[DrelUITests.DrelSmokeTests testSettingsOpens]' started.\n"
+    "    t =     0.04s             Terminate com.webbridgekit.superapp:35506\n"
+    "Test Case '-[DrelUITests.DrelSmokeTests testAboutShowsVersion]' pass"
+)
+
 
 def run(*arguments: str, xcresulttool: str = "", seconds: str = "") -> subprocess.CompletedProcess:
     environment = dict(os.environ)
@@ -188,6 +210,7 @@ def main() -> int:
 
         finished = run("passed", "--target", TARGET, str(bundle_of(TREE)), xcresulttool=tool)
         lines = finished.stdout.split()
+        from_bundle = lines
         case(
             "a passed case becomes a skip argument; a failed or skipped one does not",
             finished.returncode == 0
@@ -245,6 +268,212 @@ def main() -> int:
             and finished.stdout == ""
             and "was never finished" in finished.stderr
             and not pathlib.Path(f"{unfinished}.calls").exists(),
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+
+        # The watchdog stopped that run with cases already passed, and
+        # xcodebuild had said which. On 2026-12-25 two attempts of the UI
+        # fidelity job were stopped that way, at their ninth and eleventh
+        # test, and the third began the whole suite again: only the bundle
+        # had been asked.
+        raw = work / "ui-fidelity-raw-attempt-1.log"
+        raw.write_text(RAW_LOG, encoding="utf-8")
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(raw), xcresulttool=tool
+        )
+        case(
+            "a bundle xcodebuild never finished is answered from its log, case for case as a bundle would",
+            finished.returncode == 0
+            and finished.stdout.split() == from_bundle
+            and not pathlib.Path(f"{unfinished}.calls").exists(),
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+        case(
+            "the case the log shows failed, still running, cut short or of another target is not skipped",
+            all(
+                name not in finished.stdout
+                for name in (
+                    "testInboxShowsArrivalTime",
+                    "testSettingsOpens",
+                    "testAboutShowsVersion",
+                    "testRoundTrip",
+                )
+            ),
+            f"out={finished.stdout!r}",
+        )
+        case(
+            "and the job log says where the passes came from",
+            "was never finished" in finished.stderr
+            and str(raw) in finished.stderr
+            and "FAIL:" not in finished.stderr,
+            f"err={finished.stderr!r}",
+        )
+
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(work / "absent.log"),
+            xcresulttool=tool,
+        )
+        case(
+            "with a log that cannot be read either, it fails and names nothing",
+            finished.returncode == 1
+            and finished.stdout == ""
+            and "FAIL:" in finished.stderr
+            and "absent.log" in finished.stderr,
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+
+        # Stopped before any test ran: the build alone. Nothing passed is the
+        # answer then, and the next attempt runs the leg whole.
+        (work / "build-only.log").write_text(
+            "Build settings from command line:\n    CODE_SIGNING_ALLOWED = NO\n\n** BUILD SUCCEEDED **\n",
+            encoding="utf-8",
+        )
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(work / "build-only.log"),
+            xcresulttool=tool,
+        )
+        case(
+            "a log that names no passed case skips nothing, and is no error",
+            finished.returncode == 0 and finished.stdout == "",
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+
+        # xcodebuild ends a result line with a full stop. A log whose lines
+        # have none — the workflow harness's stand-in xcodebuild prints them
+        # that way — is still a record of what passed.
+        (work / "no-full-stop.log").write_text(
+            "Test Case '-[DrelUITests.DrelSmokeTests testHomeLoads]' passed (12.5 seconds)\n",
+            encoding="utf-8",
+        )
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(work / "no-full-stop.log"),
+            xcresulttool=tool,
+        )
+        case(
+            "a passed line without the full stop is a pass too",
+            finished.returncode == 0
+            and finished.stdout.split() == [f"-skip-testing:{TARGET}/DrelSmokeTests/testHomeLoads"],
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+
+        # The watchdog keeps the log of a run it stops, so the reporter behind
+        # it (xcpretty) wrote an empty report for that attempt — these are its
+        # bytes (the smoke leg of run 51807184914). With --report the cases the
+        # log names are written to it, the way xcpretty writes them (the UI
+        # fidelity report of run 50497321198, 2026-12-19):
+        #   <testsuites name='DrelUITests.xctest' tests='19' failures='0'>
+        #     <testsuite name='DrelUITests.UIFidelityTests' tests='19' failures='0'>
+        #       <testcase classname='DrelUITests.UIFidelityTests' name='testBadgesSection' time='79.091'/>
+        EMPTY_REPORT = "<?xml version='1.0' encoding='UTF-8'?>\n<testsuites tests='0' failures='0'/>\n"
+        attempt_report = work / "smoke-junit-attempt-1.xml"
+
+        def written_report() -> ElementTree.Element:
+            return ElementTree.parse(attempt_report).getroot()
+
+        attempt_report.write_text(EMPTY_REPORT, encoding="utf-8")
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(raw), "--report", str(attempt_report),
+            xcresulttool=tool,
+        )
+        written = written_report()
+        suites = written.findall("testsuite")
+        case(
+            "a stopped attempt's report, which holds nothing, is written from its log the way xcpretty writes one",
+            finished.returncode == 0
+            and finished.stdout.split() == from_bundle
+            and (written.tag, written.get("name"), written.get("tests"), written.get("failures"))
+            == ("testsuites", "DrelUITests.xctest", "3", "1")
+            and [(suite.get("name"), suite.get("tests"), suite.get("failures")) for suite in suites]
+            == [
+                ("DrelUITests.DrelSmokeTests", "2", "1"),
+                ("DrelUITests.ScreenshotAnnotationEditorTests", "1", "0"),
+            ]
+            and [
+                (
+                    suite.get("name"),
+                    case.get("name"),
+                    case.get("classname"),
+                    case.get("time"),
+                    case.find("failure") is not None,
+                )
+                for suite in suites
+                for case in suite.findall("testcase")
+            ]
+            == [
+                ("DrelUITests.DrelSmokeTests", "testHomeLoads", "DrelUITests.DrelSmokeTests", "12.5", False),
+                ("DrelUITests.DrelSmokeTests", "testInboxShowsArrivalTime", "DrelUITests.DrelSmokeTests", "10.1", True),
+                ("DrelUITests.ScreenshotAnnotationEditorTests", "testArrowRenders", "DrelUITests.ScreenshotAnnotationEditorTests", "8.2", False),
+            ],
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r} "
+            f"report={ElementTree.tostring(written, encoding='unicode')[:700]}",
+        )
+        case(
+            "and the job log says the report was written",
+            f"the attempt's report is written to {attempt_report}" in finished.stderr,
+            f"err={finished.stderr!r}",
+        )
+
+        # A report the reporter filled — the run ended on its own and its log
+        # reached xcpretty — is not touched: it has what only xcpretty reads
+        # from the log, the failures' text.
+        filled = attempt_report.read_bytes()
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(raw), "--report", str(attempt_report),
+            xcresulttool=tool,
+        )
+        case(
+            "a report that already holds tests is left as it is",
+            finished.returncode == 0 and attempt_report.read_bytes() == filled and "written to" not in finished.stderr,
+            f"exit={finished.returncode} err={finished.stderr!r}",
+        )
+
+        attempt_report.write_text(EMPTY_REPORT, encoding="utf-8")
+        finished = run(
+            "passed", "--target", TARGET, str(unfinished), "--log", str(work / "build-only.log"),
+            "--report", str(attempt_report), xcresulttool=tool,
+        )
+        case(
+            "a run stopped before any test finished leaves its report as it is",
+            finished.returncode == 0 and attempt_report.read_text(encoding="utf-8") == EMPTY_REPORT,
+            f"exit={finished.returncode} err={finished.stderr!r} report={attempt_report.read_text(encoding='utf-8')!r}",
+        )
+
+        attempt_report.write_text(EMPTY_REPORT, encoding="utf-8")
+        finished = run(
+            "passed", "--target", TARGET, str(bundle_of(TREE)), "--log", str(raw), "--report", str(attempt_report),
+            xcresulttool=tool,
+        )
+        case(
+            "a bundle that can be read leaves the report to the reporter",
+            finished.returncode == 0 and attempt_report.read_text(encoding="utf-8") == EMPTY_REPORT,
+            f"exit={finished.returncode} err={finished.stderr!r} report={attempt_report.read_text(encoding='utf-8')!r}",
+        )
+
+        # A bundle that can be read stays the record, whatever the log says;
+        # one that xcresulttool will not answer for falls back to the log.
+        generous = work / "generous.log"
+        generous.write_text(
+            RAW_LOG
+            + "\n"
+            "Test Case '-[DrelUITests.DrelSmokeTests testAboutShowsVersion]' passed (3.0 seconds).\n"
+            "Test Case '-[DrelUITests.DrelSmokeTests testHomeLoads2]' passed (3.0 seconds).\n",
+            encoding="utf-8",
+        )
+        finished = run(
+            "passed", "--target", TARGET, str(bundle_of(TREE)), "--log", str(generous), xcresulttool=tool
+        )
+        case(
+            "a bundle that can be read is the record, whatever its log says",
+            finished.returncode == 0 and finished.stdout.split() == from_bundle,
+            f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+        finished = run(
+            "passed", "--target", TARGET, str(bundle_of(TREE, broken=True)), "--log", str(raw),
+            xcresulttool=tool,
+        )
+        case(
+            "a bundle xcresulttool cannot read is answered from its log too",
+            finished.returncode == 0 and finished.stdout.split() == from_bundle,
             f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
         )
 
