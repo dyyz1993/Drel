@@ -305,10 +305,17 @@ jobs:
             fi
 
             echo "⚠️ Attempt $ATTEMPT failed"
-            # The next attempt skips what this one passed. A bundle that cannot
-            # be read adds nothing, and that attempt runs the whole leg.
-            python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" >> "$SKIPPED" \
-              || echo "::warning::Attempt $ATTEMPT's result bundle could not be read; the next attempt repeats the whole leg."
+            # The next attempt skips what this one passed. The bundle is the
+            # record; one the watchdog stopped xcodebuild before it was
+            # finished cannot be read, and the run's raw log says what passed
+            # instead — xcodebuild prints a line per finished case. With
+            # neither readable nothing is added, and that attempt runs the
+            # whole leg. The watchdog keeps a stopped run's log, so xcpretty
+            # wrote an empty report for it: the cases the log names go into
+            # that report too, or the job's one report lacks them once the
+            # next attempt skips them.
+            python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" --log "$RAW" --report "$JUNIT" >> "$SKIPPED" \
+              || echo "::warning::Attempt $ATTEMPT's result bundle and log could not be read; the next attempt repeats the whole leg."
             report
             bash tools/ci-simulator.sh shutdown "$UDID"
             sleep 5
@@ -552,10 +559,18 @@ jobs:
             fi
 
             echo "⚠️ Attempt $ATTEMPT failed"
-            # The next attempt skips what this one passed. A bundle that cannot
-            # be read adds nothing, and that attempt runs the whole suite.
-            python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" >> "$SKIPPED" \
-              || echo "::warning::Attempt $ATTEMPT's result bundle could not be read; the next attempt repeats the whole suite."
+            # The next attempt skips what this one passed. The bundle is the
+            # record; one the watchdog stopped xcodebuild before it was
+            # finished cannot be read, and the run's raw log says what passed
+            # instead — xcodebuild prints a line per finished case. With
+            # neither readable nothing is added, and that attempt runs the
+            # whole suite. Until 2026-12-25 only the bundle was asked: on that
+            # day two attempts hung at their ninth and eleventh test, and the
+            # third began the suite again and ran out of the step's time. The
+            # watchdog keeps a stopped run's log, so xcpretty wrote an empty
+            # report for it: the cases the log names go into that report too.
+            python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" --log "$RAW" --report "$JUNIT" >> "$SKIPPED" \
+              || echo "::warning::Attempt $ATTEMPT's result bundle and log could not be read; the next attempt repeats the whole suite."
             report
             # The simulator stays up: the next attempt starts its tests in
             # about three minutes on a device that is already booted. (Until

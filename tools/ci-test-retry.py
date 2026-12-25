@@ -6,12 +6,20 @@ passed. After each failed attempt the job asks this tool for the test cases
 that passed in that attempt's result bundle and skips them from the next
 attempt on. Nothing is skipped without a pass on record, so a test that never
 ran — the runner died before reaching it — is run by the next attempt like a
-failed one. When the bundle cannot be read, the tool fails and prints nothing,
-and the next attempt repeats the leg whole, as every attempt did before
-2026-12-19.
+failed one. A bundle the watchdog stopped xcodebuild before it was finished
+cannot be read, but the raw log of that run says what passed, case by case:
+given ``--log``, the tool answers from there. When neither can be read, the
+tool fails and prints nothing, and the next attempt repeats the leg whole, as
+every attempt did before 2026-12-19.
+
+The reporter behind the watchdog (xcpretty) never sees the log of a stopped
+run, so the report it wrote for that attempt holds nothing. Given that report
+too, the tool writes the cases the log names into it, in xcpretty's shape:
+once the next attempt skips them, the job's one report would otherwise lack
+exactly those tests.
 
 Usage:
-    python3 tools/ci-test-retry.py passed --target DrelUITests ATTEMPT.xcresult
+    python3 tools/ci-test-retry.py passed --target DrelUITests ATTEMPT.xcresult [--log RAW.log] [--report ATTEMPT.xml]
         One ``-skip-testing:`` argument per passed test case, one per line.
 
     python3 tools/ci-test-retry.py merge-junit OUT.xml ATTEMPT_1.xml ATTEMPT_2.xml ...
@@ -28,6 +36,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -36,6 +45,15 @@ from collections.abc import Iterator
 
 XCRESULTTOOL = os.environ.get("XCRESULTTOOL", "xcrun xcresulttool")
 XCRESULTTOOL_SECONDS = int(os.environ.get("XCRESULTTOOL_SECONDS", "120"))
+
+# What xcodebuild prints once a case is over, in its own words:
+#   Test Case '-[DrelUITests.UIFidelityTests testFilterPillsSection]' passed (63.738 seconds).
+# The full stop is optional: nothing else ends a line this way.
+CASE_RESULT = re.compile(
+    r"^Test Case '-\[(?P<suite>[^\s\]]+) (?P<case>[^\]]+)\]' (?P<result>passed|failed) "
+    r"\((?P<seconds>[0-9.]+) seconds\)\.?\s*$",
+    re.MULTILINE,
+)
 
 
 def result_tree(bundle: str) -> dict:
@@ -62,6 +80,46 @@ def result_tree(bundle: str) -> dict:
             finished.stderr.strip() or f"{' '.join(command)} exited {finished.returncode}"
         )
     return json.loads(finished.stdout)
+
+
+def read_log(log: str) -> str:
+    try:
+        with open(log, encoding="utf-8", errors="replace") as source:
+            return source.read()
+    except OSError as error:
+        raise RuntimeError(f"and its log {log} cannot be read either: {error}") from error
+
+
+def log_cases(log: str, target: str) -> list[dict]:
+    """Every case of ``target`` the log shows a result for, in the order of the log.
+
+    A line like ``CASE_RESULT`` is printed once a case is over, so it is as
+    much a record as the bundle is. A case the log shows started and never
+    finished, or whose last line was cut short when the watchdog stopped the
+    command, has no result here and runs again. Neither has a case of another
+    target. What the UI tests print can reach the log file minutes late on the
+    hosted image, so the log can show fewer cases than ran, never one that did
+    not.
+    """
+    cases = []
+    for match in CASE_RESULT.finditer(read_log(log)):
+        if match.group("suite").startswith(f"{target}."):
+            cases.append(match.groupdict())
+    return cases
+
+
+def log_tree(log: str, target: str) -> dict:
+    """What one raw xcodebuild log says passed, in the shape of ``result_tree``."""
+    cases = [
+        {
+            "nodeType": "Test Case",
+            "nodeIdentifier": f"{case['suite'][len(target) + 1:]}/{case['case']}()",
+            "result": "Passed",
+        }
+        for case in log_cases(log, target)
+        if case["result"] == "passed"
+    ]
+    return {"devices": [], "testNodes": [{"nodeType": "Test Plan", "children": cases}]}
 
 
 def test_cases(node: dict) -> Iterator[dict]:
@@ -185,6 +243,55 @@ def merge_junit(paths: list[str]) -> ElementTree.Element:
     return merged
 
 
+def log_report(log: str, target: str) -> ElementTree.Element:
+    """The report of a run xcodebuild did not finish, the way xcpretty writes one.
+
+    xcpretty's shape, as in the UI fidelity report of 2026-12-19: the bundle's
+    name on the root, a suite per class named ``Target.Suite``, and a case with
+    its class and its seconds. A failed case says that it failed; what it
+    asserted is in the raw log, which only the reporter would have quoted.
+    """
+    root = ElementTree.Element("testsuites", {"name": f"{target}.xctest"})
+    suites: dict[str, ElementTree.Element] = {}
+    for case in log_cases(log, target):
+        name = case["suite"]
+        suite = suites.get(name)
+        if suite is None:
+            suite = ElementTree.SubElement(root, "testsuite", {"name": name})
+            suites[name] = suite
+        test = ElementTree.SubElement(
+            suite,
+            "testcase",
+            {"classname": name, "name": case["case"], "time": case["seconds"]},
+        )
+        if case["result"] == "failed":
+            ElementTree.SubElement(
+                test, "failure", {"message": "failed; the assertion is in the attempt's raw log"}
+            )
+    recount(root)
+    return root
+
+
+def fill_report(path: str, log: str, target: str) -> str:
+    """Write a stopped run's cases into its report, unless that already holds some.
+
+    The watchdog keeps the log of a run it stops, so the reporter behind it
+    wrote nothing; a report with tests in it is one the reporter filled, with
+    what only it reads from the log, and is left alone. So is one whose run
+    finished no test.
+    """
+    try:
+        held = len(ElementTree.parse(path).getroot().findall(".//testcase"))
+    except (ElementTree.ParseError, OSError, ValueError):
+        held = 0
+    if held or not log_cases(log, target):
+        return "left as the reporter wrote it"
+    ElementTree.ElementTree(log_report(log, target)).write(
+        path, encoding="utf-8", xml_declaration=True
+    )
+    return f"written to {path}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -194,6 +301,15 @@ def main() -> int:
     passed = commands.add_parser("passed", help="what an attempt passed, as skip arguments")
     passed.add_argument("--target", required=True, help="the UI test target, e.g. DrelUITests")
     passed.add_argument("bundle", help="the attempt's .xcresult")
+    passed.add_argument(
+        "--log",
+        help="the attempt's raw xcodebuild log, read when the bundle cannot be",
+    )
+    passed.add_argument(
+        "--report",
+        help="the attempt's junit report; when the passes come from the log, "
+        "the cases the log names are written to it if it holds none",
+    )
 
     merge = commands.add_parser("merge-junit", help="one report out of the per-attempt ones")
     merge.add_argument("output")
@@ -202,7 +318,22 @@ def main() -> int:
     options = parser.parse_args()
     try:
         if options.command == "passed":
-            for argument in passed_arguments(result_tree(options.bundle), options.target):
+            try:
+                tree = result_tree(options.bundle)
+            except (RuntimeError, OSError, ValueError) as bundle_error:
+                if options.log is None:
+                    raise
+                tree = log_tree(options.log, options.target)
+                print(
+                    f"{bundle_error}; what passed is read from {options.log} instead",
+                    file=sys.stderr,
+                )
+                if options.report:
+                    print(
+                        f"the attempt's report is {fill_report(options.report, options.log, options.target)}",
+                        file=sys.stderr,
+                    )
+            for argument in passed_arguments(tree, options.target):
                 print(argument)
         else:
             ElementTree.ElementTree(merge_junit(options.attempt)).write(
