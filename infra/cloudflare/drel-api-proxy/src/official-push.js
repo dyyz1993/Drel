@@ -14,6 +14,9 @@
  *                                     form or JSON body otherwise
  *   GET/POST /:key/:body              Bark path, body only
  *   GET/POST /:key/:title/:body       Bark path, full form
+ *   GET/POST /push/:key/…             the same Bark paths behind a /push
+ *                                     prefix, for a sender that writes the
+ *                                     key in the path after POST /push
  *   POST /register                    device registry (token + key)
  *   POST /unregister                  remove a registration
  *   GET  /api/v1/messages/:key        inbox back-fill (Tier-2 history)
@@ -316,6 +319,16 @@ export function parseBarkPath(pathname) {
     decodeURIComponent(s.replace(/\.md$/, ""))
   );
   return { key, title: title ?? "", body: body ?? "", markdown: segments.at(-1)?.endsWith(".md") === true };
+}
+
+/// `POST /push` carries the key in its JSON body and `/:key…` carries it in
+/// the path. A sender that mixes the two — `POST /push/:key` with the key in
+/// the path — used to reach the Bark parser, which read `push` as the device
+/// key and answered `no paired recipient` for a key that is paired. Dropping
+/// the prefix leaves the rest reading exactly like `/:key…`. No device key can
+/// be `push`: register requires at least six characters.
+export function normalizeBarkPath(pathname) {
+  return pathname.startsWith("/push/") ? pathname.slice("/push".length) : pathname;
 }
 
 export function queryPushRequest(deviceKey, searchParams) {
@@ -902,7 +915,7 @@ export async function handleOfficialPush(request, env) {
       ? !isReservedPath(path)
       : false;
   if (isBark) {
-    const parsed = parseBarkPath(path);
+    const parsed = parseBarkPath(normalizeBarkPath(path));
     if (parsed) {
       const input = queryPushRequest(parsed.key, url.searchParams);
       // Bark sends content in a form-encoded or JSON body on POST /<key>.

@@ -13,6 +13,7 @@ HTML App/PWA 的渐进式接入（零改造打开 → 推送深链 → 原生能
 
 - JSON：`POST /push`
 - Bark 兼容：`GET|POST /:deviceKey/:title/:body`
+- 两种写法混在一起时的等价写法：`GET|POST /push/:deviceKey/…`（key 在路径上，按 Bark 兼容路径处理，内容来自路径、请求体或查询参数）
 
 最小 JSON：
 

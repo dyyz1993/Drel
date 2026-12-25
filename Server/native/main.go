@@ -35,7 +35,8 @@ const (
 	// 2026-10-24: add the /self-hosted/pair QR pairing page.
 	// 2026-12-14: POST /<key> takes a form or JSON body; add the MCP surface
 	// (/mcp, /mcp/<key>) with the Bark-shaped `notify` tool.
-	serverVersion = "2026.12.14-go"
+	// 2026-12-25: POST /push/<key> reads as the Bark surface (key in the path).
+	serverVersion = "2026.12.25-go"
 )
 
 // qrcode-generator 1.4.4 (MIT) renders the pairing code client-side without
@@ -1223,7 +1224,17 @@ func (s *server) push(w http.ResponseWriter, r *http.Request) {
 // barkPush keeps the short, copyable URL form for scripts. It is deliberately
 // direct mode: content arrives at the server and is not claimed to be E2E.
 func (s *server) barkPush(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/"), "/"), "/")
+	path := r.URL.Path
+	// `POST /push` takes the key in its JSON body and `/<key>…` takes it in
+	// the path. A sender that mixes the two — POST /push/<key> with the key in
+	// the path — arrived here with `push` as the first segment, so a paired
+	// key answered `no paired recipient`. Dropping the prefix leaves the rest
+	// reading exactly like `/<key>…`. No device key can be `push`: keys are
+	// six to 128 characters long.
+	if strings.HasPrefix(path, "/push/") {
+		path = path[len("/push"):]
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(path, "/"), "/"), "/")
 	if len(parts) == 0 || parts[0] == "" || len(parts) > 3 {
 		writeError(w, 404, "not found")
 		return
