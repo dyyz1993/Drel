@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Read verified tool failures
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.verification }}
@@ -83,14 +84,30 @@ jobs:
           if [[ "$id" =~ ^[0-9]+$ ]]; then
             gh api "$api/artifacts/$id/zip" > result.zip
           fi
-          unset GH_TOKEN
-          python3 - "$sha" <<'PY'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Read case identifiers from this SHA's result
+        env:
+          SHA: ${{ steps.verify.outputs.sha }}
+        run: |
+          python3 - <<'PY'
           import json,os,re,sys,zipfile
-          if not os.path.isfile("result.zip"): sys.exit()
+          def notice(prefix,obj):
+              text=json.dumps(obj,separators=(',',':'),ensure_ascii=True)
+              print('::notice::'+prefix+' '+text.replace('%','%25').replace('::',r'\u003a\u003a'))
+          def clean(value):
+              value=re.sub(r'https?://\S+','[URL]',str(value))
+              value=re.sub(r'(?i)(?:password|secret|access[_-]?token|api[_-]?key)[=: ]+\S+','[credential]',value)
+              value=re.sub(r'[A-Za-z0-9+/_=-]{50,}', '[value]',value)
+              return ' '.join(value.split())[:410]
+          if not os.path.isfile("result.zip"):
+              sys.exit("Archive missing")
           with zipfile.ZipFile('result.zip') as z:
+              assert z.getinfo('results.md').file_size < 1024*1024
               summary=z.read("results.md").decode().splitlines()
-              assert summary[0]=="## Simulator verification for "+sys.argv[1]
-              print("::notice::Toolchain",re.sub("[^a-zA-Z0-9 .,-]",""," ".join(summary[1:3])))
+              assert summary[0]=="## Simulator verification for "+os.environ['SHA']
+              data={}
+              cases=[]
               for name in z.namelist():
                   if not re.fullmatch(r'[A-Za-z0-9_-]+Tests[-A-Za-z0-9_]*\.json',name):continue
                   if z.getinfo(name).file_size>2_000_000:continue
@@ -98,11 +115,17 @@ jobs:
                       obj=json.loads(z.read(name))
                   except ValueError:
                       continue
-                  failures=obj.get("testFailures") or []
-                  for item in failures:
-                      key=str(item.get('testIdentifierString') or item.get('testName') or '')
-                      if not re.search(r'[Tt]est',key):continue
-                      safe=re.sub(r'[^A-Za-z0-9 _.,()/\[\]-]','',key)[:140]
-                      reason=re.sub(r'[^A-Za-z0-9 _.,()/\[\]-]',' ',str(item.get('failureText','')))[:230]
-                      print('::notice::Case',safe,reason)
+                  key=name[:-5]
+                  data[key]=[obj.get(k+'Tests') for k in ('passed','failed','skipped')]+[obj.get('result')=='Passed']
+                  for item in obj.get("testFailures") or []:
+                      test=str(item.get('testIdentifierString') or item.get('testName') or '')
+                      ident=re.sub(r'[^a-zA-Z0-9./()_ -]','',test)[:220]
+                      cases.append([key,ident,clean(item.get('failureText',''))])
+              notice("CaseCount",dict(sha=os.environ['SHA'],tests=data,count=len(cases)))
+              blocks=[[]]
+              for case in cases:
+                  if len(json.dumps(blocks[-1]+[case]))>6500:blocks.append([])
+                  blocks[-1].append(case)
+              for block in blocks[:9]:
+                  if block:notice("CaseRows",block)
           PY
