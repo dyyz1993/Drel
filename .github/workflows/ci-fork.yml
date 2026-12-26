@@ -211,9 +211,17 @@ jobs:
           "$dir/xcodegen/bin/xcodegen" version
           echo "$dir/xcodegen/bin" >> "$GITHUB_PATH"
 
-      - name: Build and test on an isolated iPhone simulator
+      - name: Build app and test bundles before booting the simulator
+        id: compile
         working-directory: candidate
-        run: bash ../driver/tools/ci/verify-macos.sh
+        run: bash ../driver/tools/ci/verify-macos.sh --prepare-tests
+
+      - name: Run prebuilt tests on the isolated simulator
+        if: ${{ !cancelled() && steps.compile.outputs.device_id != '' }}
+        working-directory: candidate
+        env:
+          PREPARED_DEVICE: ${{ steps.compile.outputs.device_id }}
+        run: bash ../driver/tools/ci/verify-macos.sh --run-tests
 
       - name: Retain test reports
         if: always()
