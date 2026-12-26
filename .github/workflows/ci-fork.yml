@@ -18,6 +18,8 @@ on:
         options:
           - macos-26
           - macos-15
+          - macos-15-intel
+          - macos-26-intel
         default: macos-26
 
 permissions:
@@ -142,7 +144,11 @@ jobs:
 
   verify-revision:
     if: github.event_name == 'workflow_dispatch' && inputs.revision != ''
-    runs-on: ${{ inputs.image == 'macos-15' && 'macos-15' || 'macos-26' }}
+    # Restrict dispatches to standard hosted images, even when sent via the API.
+    runs-on: >-
+      ${{ inputs.image == 'macos-15-intel' && 'macos-15-intel' ||
+          inputs.image == 'macos-26-intel' && 'macos-26-intel' ||
+          inputs.image == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 240
     env:
       EXPECTED_SHA: ${{ inputs.revision }}
@@ -166,7 +172,7 @@ jobs:
           persist-credentials: false
 
       - name: Select the latest installed Xcode 26 on macOS 15
-        if: inputs.image == 'macos-15'
+        if: inputs.image == 'macos-15' || inputs.image == 'macos-15-intel'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: '26'
