@@ -12,6 +12,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -164,6 +167,100 @@ func pairAndRegister(t *testing.T, s *server) (http.Handler, string) {
 		t.Fatalf("register returned %d: %s", registered.Code, registered.Body.String())
 	}
 	return h, deviceKey
+}
+
+// Renaming a file over a directory fails even when the tests run as root.
+// Keep the last successful snapshot so we can also compare a fresh store.
+func failNextSnapshot(t *testing.T, path *string) {
+	t.Helper()
+	target := filepath.Join(filepath.Dir(*path), "not-a-file")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	*path = target
+	t.Cleanup(func() {
+		entries, err := os.ReadDir(filepath.Dir(target))
+		if err != nil || len(entries) != 2 {
+			t.Errorf("expected only the snapshot and blocking directory, got %v (%v)", entries, err)
+		}
+	})
+}
+
+func TestRegistrationPersistenceFailure(t *testing.T) {
+	for _, operation := range []string{"create", "replace", "unregister"} {
+		t.Run(operation, func(t *testing.T) {
+			s, _ := newEndToEndServer(t)
+			h, key := pairAndRegister(t, s)
+			dir := filepath.Dir(s.store.dataFile)
+			failNextSnapshot(t, &s.store.dataFile)
+			var rec *httptest.ResponseRecorder
+			if operation == "unregister" {
+				rec = jsonRequest(t, h, http.MethodPost, "/unregister", map[string]string{
+					"key": key, "deviceToken": "device-token-for-test",
+				})
+			} else {
+				if operation == "create" {
+					key = "another-device"
+				}
+				token, _, err := s.store.issue("127.0.0.1")
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec = jsonRequest(t, h, http.MethodPost, "/self-hosted/register", map[string]string{
+					"pairingToken": token, "deviceToken": "replacement", "deviceKey": key,
+					"encryptionPublicKey": base64.RawURLEncoding.EncodeToString(make([]byte, 32)),
+				})
+			}
+			if rec.Code != http.StatusInternalServerError {
+				t.Errorf("expected 500, got %d", rec.Code)
+			}
+			reloaded, err := newStore(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(reloaded.registrations) != 1 || !reflect.DeepEqual(s.store.registrations, reloaded.registrations) {
+				t.Error("failed registration change diverged from the committed snapshot")
+			}
+		})
+	}
+}
+
+func TestGatewayPersistenceFailure(t *testing.T) {
+	for _, operation := range []string{"create", "replace", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			s, gw, dir := newGatewayTestServer(t)
+			manifest := map[string]any{"appId": "demo", "name": "Original", "startURL": "https://example.test/"}
+			if _, err := gw.save(manifest); err != nil {
+				t.Fatal(err)
+			}
+			failNextSnapshot(t, &gw.dataFile)
+			method, path := http.MethodPost, "/api/v1/html-apps"
+			if operation == "create" {
+				manifest["appId"] = "another"
+			} else if operation == "delete" {
+				method, path = http.MethodDelete, path+"/demo"
+			}
+			manifest["name"] = "Replacement"
+			body, err := json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(method, path, bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+s.cfg.AdminAPIKey)
+			rec := httptest.NewRecorder()
+			s.handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), dir) {
+				t.Errorf("expected a generic 500, got %d: %s", rec.Code, rec.Body.String())
+			}
+			reloaded, err := newGatewayStore(dir, s.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(reloaded.manifests) != 1 || !reflect.DeepEqual(gw.manifests, reloaded.manifests) {
+				t.Error("failed manifest change diverged from the committed snapshot")
+			}
+		})
+	}
 }
 
 func TestDirectEncryptedAndRevokedLifecycle(t *testing.T) {
