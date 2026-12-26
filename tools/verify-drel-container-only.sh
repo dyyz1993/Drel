@@ -70,7 +70,7 @@ check "Store push catalog retains core V1 examples only" \
 check "Store catalog excludes deferred chat, approval, critical and call examples" \
     "rg -q 'managed HTML-app chat/approval routes' SuperApp/Sources/Views/PWAHome/PushExampleCatalogView.swift && rg -q '#if DREL_CONTAINER_ONLY' SuperApp/Sources/Views/PWAHome/PushExampleCatalogView.swift && ! rg -U -q 'releaseExampleIDs:[[:space:]]*Set<String>[[:space:]]*=[[:space:]]*\\[[^]]*\"(chat|approval|critical|call)\"' SuperApp/Sources/Views/PWAHome/PushExampleCatalogView.swift"
 check "Push-address rotation revokes the exact server registration first" \
-    "rg -q 'mux.HandleFunc\\(\"/unregister\", method\\(http\\.MethodPost, s\\.unregister\\)\\)' Server/native/main.go && rg -U -q 'revokeOfficialPush\\([[:space:][:print:]]*case \\.success:[[:space:][:print:]]*replaceLocalIdentity\\(\\)' SuperApp/Sources/Controllers/Settings/PWAAppCenterViewController.swift"
+    "rg -q 'mux.HandleFunc\\(\"/unregister\", method\\(http\\.MethodPost, s\\.unregister\\)\\)' Server/native/main.go && rg -U -q 'revokeOfficialPush\\([[:space:][:print:]]*case \\.success:[[:space:][:print:]]*replaceLocalIdentity\\(\\)' SuperApp/Sources/Controllers/Settings/PWAAppCenterViewController+PushAddress.swift"
 check "Server and app agree on the native notification copy category" \
     "rg -q 'aps\\[\"category\"\\] = \"DREL_COPY\"' Server/native/main.go && rg -q 'copyNotificationCategoryIdentifier = \"DREL_COPY\"' SuperApp/Sources/AppDelegate.swift"
 check "Simulator fixture detects every forbidden global" \
