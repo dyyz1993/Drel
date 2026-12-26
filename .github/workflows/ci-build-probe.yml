@@ -1,0 +1,119 @@
+name: Build probe (an experiment, not a gate)
+
+# Does the smoke legs' build get through when no simulator is running while it
+# builds? Two jobs start together, on two runners of the same hour: one boots
+# the simulator first — the smoke legs' order until 2026-12-26 — and one does
+# not. Nothing else differs. A step's conclusion and its duration are kept
+# when the job's log is lost, which is how they are meant to be read.
+#
+# This workflow runs only on the branch that carries it and is not to be
+# merged. Opened on 2026-12-26 for PR #144.
+
+on:
+  push:
+    branches: [ci/probe-build-**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.title }}
+    runs-on: xcode-27
+    timeout-minutes: 80
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - title: Probe - build with no simulator up
+            simulator: none
+            prefix: probe-no-simulator
+          - title: Probe - build after the simulator booted
+            simulator: booted
+            prefix: probe-simulator-booted
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Project
+        uses: ./.github/actions/setup-project
+        env:
+          WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      # The smoke job's own preparation, as far as finding the device goes.
+      - name: Find the simulator
+        id: prep
+        run: |
+          set -euo pipefail
+          bash tools/ci-simulator.sh shutdown
+          xcodebuild -version
+          DESTINATION="$(bash tools/ci-simulator.sh within 300 -- xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
+          if [ -z "$DESTINATION" ]; then
+            echo "::error::No available iOS Simulator device"
+            exit 1
+          fi
+          echo "Using $DESTINATION"
+          echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+          echo "udid=${DESTINATION#id=}" >> "$GITHUB_OUTPUT"
+
+      # The only difference between the two jobs.
+      - name: Boot the simulator (this job's arm)
+        if: matrix.simulator == 'booted'
+        timeout-minutes: 10
+        run: bash tools/ci-simulator.sh prepare "${{ steps.prep.outputs.udid }}"
+
+      - name: Build for testing
+        timeout-minutes: 45
+        env:
+          CI: "true"
+        run: |
+          set -o pipefail
+          mkdir -p build/test-results
+          STARTED=$SECONDS
+          if bash tools/ci-xcodebuild-watchdog.sh --log build/test-results/xcodebuild-build.log -- xcodebuild build-for-testing \
+            -workspace Drel.xcworkspace \
+            -derivedDataPath build/DerivedData \
+            -scheme Drel \
+            -destination "${{ steps.prep.outputs.destination }}" \
+            -configuration Debug \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty --color; then
+            echo "✅ Built in $((SECONDS - STARTED)) s"
+          else
+            STATUS=$?
+            echo "::error::The build did not finish (exit $STATUS) after $((SECONDS - STARTED)) s"
+            exit 1
+          fi
+
+      # What the runner looked like after the build: load, swap, disk.
+      - name: Record the runner's state
+        if: always()
+        timeout-minutes: 3
+        run: |
+          mkdir -p build/test-results
+          {
+            date -u
+            uptime
+            sysctl vm.swapusage
+            sysctl hw.memsize
+            memory_pressure 2>/dev/null | tail -4
+            df -h / | tail -1
+          } > build/test-results/runner-state.txt 2>&1 || true
+          cat build/test-results/runner-state.txt || true
+
+      - name: Upload the build log
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.prefix }}
+          path: build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
