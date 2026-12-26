@@ -179,10 +179,7 @@ if [[ $mode != --run-tests ]]; then
         exit "$failures"
     fi
 fi
-python3 - "$udid" <<'PY'
-import subprocess, sys
-subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=300, check=True)
-PY
+python3 "$(dirname "${BASH_SOURCE[0]}")/boot-simulator.py" "$udid"
 # Only start fixture services automatically on a disposable hosted VM.
 if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
     # Revisions before the Go port cleanup still use SWIFT_PORT for status.
