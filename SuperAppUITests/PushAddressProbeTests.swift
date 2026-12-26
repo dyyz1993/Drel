@@ -96,12 +96,11 @@ final class PushAddressProbeTests: XCTestCase {
 
         // 应用磁贴是按钮（identifier = pwaHome.app.<appId>），直接定位
         let tile = app.buttons["pwaHome.app.dev.drel.data-template"]
-        var found = tile.waitForExistence(timeout: 15)
+        let found = tile.waitForExistence(timeout: 15)
         var scrolls = 0
         while found && !tile.isHittable && scrolls < 8 {
             app.swipeUp()
             scrolls += 1
-            usleep(400_000)
         }
         XCTAssertTrue(tile.exists, "首页未找到应用磁贴（pwaHome.app.*）")
 
@@ -149,7 +148,7 @@ final class PushAddressProbeTests: XCTestCase {
         // 验证配置 → 拉取新清单（新 webManifest 摘要）→ 启用
         let validate = app.buttons["gateway.validate"]
         XCTAssertTrue(validate.waitForExistence(timeout: 8), "网关导入页应预填")
-        var verified = app.staticTexts.matching(
+        let verified = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS 'verified'")
         ).firstMatch
         var attempts = 0
@@ -160,7 +159,6 @@ final class PushAddressProbeTests: XCTestCase {
             while validate.exists && !validate.isHittable && hitScrolls < 6 {
                 app.swipeUp()
                 hitScrolls += 1
-                usleep(400_000)
             }
             if validate.isHittable {
                 validate.tap()
@@ -180,7 +178,6 @@ final class PushAddressProbeTests: XCTestCase {
         while !activate.exists && activateScrolls < 10 {
             app.swipeUp()
             activateScrolls += 1
-            usleep(400_000)
         }
         XCTAssertTrue(activate.waitForExistence(timeout: 10), "启用按钮未出现")
         activate.tap()
@@ -200,7 +197,6 @@ final class PushAddressProbeTests: XCTestCase {
         while tile.exists && !tile.isHittable && scrolls < 8 {
             app.swipeUp()
             scrolls += 1
-            usleep(400_000)
         }
         sleep(4) // 图标异步下载
         let shot = XCUIScreen.main.screenshot()
@@ -224,12 +220,11 @@ final class PushAddressProbeTests: XCTestCase {
 
         for appID in ["dev.drel.data-template", "dev.drel.offline-network-demo"] {
             let tile = app.buttons["pwaHome.app.\(appID)"]
-            var found = tile.waitForExistence(timeout: 15)
+            let found = tile.waitForExistence(timeout: 15)
             var scrolls = 0
             while found && !tile.isHittable && scrolls < 8 {
                 app.swipeUp()
                 scrolls += 1
-                usleep(400_000)
             }
             guard found else {
                 print("[OFFLINE-UPDATE] tile missing: \(appID)")
@@ -245,19 +240,13 @@ final class PushAddressProbeTests: XCTestCase {
                 print("[OFFLINE-UPDATE] \(appID) → tap \(action.label)")
                 action.tap()
                 // 等待 HUD（成功=准备完成 / 失败=暂不可用），抓实际文案辅助诊断
-                var hudText = "(no-hud)"
-                for _ in 0..<15 {
-                    usleep(2_000_000)
-                    let huds = app.staticTexts.matching(
-                        NSPredicate(format: "label CONTAINS '离线包'")
-                    ).allElementsBoundByIndex
-                    if let hit = huds.first(where: { $0.label.contains("准备完成") || $0.label.contains("暂不可用") }) {
-                        hudText = hit.label
-                        break
-                    }
-                }
+                let hud = app.staticTexts.matching(
+                    NSPredicate(format: "label CONTAINS '离线包' AND (label CONTAINS '准备完成' OR label CONTAINS '暂不可用')")
+                ).firstMatch
+                let hudText = hud.waitForExistence(timeout: 30) ? hud.label : "(no-hud)"
                 print("[OFFLINE-UPDATE-HUD] \(appID): \(hudText)")
-                sleep(2)
+                let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: hud)
+                _ = XCTWaiter.wait(for: [dismissed], timeout: 5)
             } else {
                 print("[OFFLINE-UPDATE] \(appID) → 无离线包动作")
                 app.swipeDown()
@@ -272,7 +261,6 @@ final class PushAddressProbeTests: XCTestCase {
         while tile.exists && !tile.isHittable && scrolls < 8 {
             app.swipeUp()
             scrolls += 1
-            usleep(400_000)
         }
         sleep(4)
         let shot = XCUIScreen.main.screenshot()
