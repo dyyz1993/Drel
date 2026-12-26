@@ -32,21 +32,52 @@ jobs:
           if ! gh api "$api/jobs/$job/logs" > run.log 2>error.txt; then
             echo "::notice::Job logs unavailable $(grep -Eo 'HTTP [0-9]+' error.txt || true)"
             if gh api "$api/runs/$RUN/logs" > all.zip 2>error2.txt; then
-              unzip -p all.zip '*Build and test on an isolated*.txt' > run.log || unzip -p all.zip > run.log
+              unzip -p all.zip > run.log
             else
               echo "::notice::Run logs unavailable $(grep -Eo 'HTTP [0-9]+' error2.txt || true)"
               : > run.log
             fi
           fi
           python3 - <<'PY'
-          import re
+          import re,zipfile,os
+          if os.path.isfile('all.zip'):
+              with zipfile.ZipFile('all.zip') as z:
+                  for fn in z.namelist():
+                      if fn.endswith("Prepare hosted Xcode toolchain.txt"):
+                          lines=z.read(fn).decode(errors="replace").splitlines()
+                          summary=[]
+                          for row in lines:
+                              line=re.sub(r'\x1b\[[0-9;]+m','',row[28:])
+                              if re.search(r'(?i)token|password|secret|https?://|credential|api.key|auth|env:',line): continue
+                              if re.search(r'(?i)brew|xcodegen|xcode |simctl|iOS|build|ripgrep|rust|make|install|==>|error|unavailable|download|cancellation',line):
+                                  summary.append(re.sub('[^a-zA-Z0-9 ._-]','',line)[:110])
+                          print("::notice::Setup diagnostics",len(lines),summary[-12:])
           text=open('run.log',errors='replace').read()
           print('::notice::Job log length',len(text))
+          runtime_lines=[]
+          simulator=[]
+          dedup=set()
           for line in text.splitlines():
+              line=re.sub(r'\x1b\[[0-9;]+m','',line)
+              if re.search(r'(?i)token|password|secret|https?://|credential|api.key|auth|env:|echo |print\(',line): continue
+              if re.search(r'iOS \d+\.\d+ .*CoreSimulator.SimRuntime',line):
+                  runtime_lines.append(re.sub(r'[^a-zA-Z0-9. _()-]','',line[28:])[:105])
+              if re.search(r'No (installed|compatible)|Could not create|Failed to create|not available|TimeoutExpired|CalledProcessError|timed out after|Unable to boot|bootstatus|Booting|Waiting on|Status=|Simulator failed|Cannot boot|Device cannot|succeeded$|invalid device|error was encountered|runtime profile|No space left|not supported|Invalid platform|[a-zA-Z]Error:|not installed|Finished|exited with non-zero',line,flags=re.I):
+                  safe=re.sub(r'[^a-zA-Z0-9. _(),/\[\]-]',' ',line[28:])[:198]
+                  if safe in dedup:continue
+                  dedup.add(safe)
+                  simulator.append(line[11:19]+' '+safe)
+          if runtime_lines:print('::notice::Runtimes',runtime_lines[-5:])
+          print('::notice::Simulator observations',simulator[-14:])
+          installations=[]
+          for line in text.splitlines():
+              step=re.search(r'==> ((?:Installing|Fetching|Building|Pouring) [a-zA-Z0-9 ._+/@:-]+|cmake --build [a-zA-Z0-9 ./_-]+|swift build [a-zA-Z0-9 ./_-]+|cargo build [a-zA-Z0-9 ./_-]+|make\b[a-zA-Z0-9 ./_-]*)',line)
+              if step and step[1] not in installations:installations.append(step[1][:100])
               hit=re.search(r'(?:([\w/.-]+)(?:: line (\d+))?: )?([a-zA-Z0-9._/+ -]{1,85}): (command not found|No such file or directory|Permission denied)',line)
               if hit: print("::notice::Missing tool",hit.groups())
               if re.search('^.*(Building and starting the Go server|Starting all services|Test HTTP server running|Starting prototype HTML server) ',line):
                   print("::notice::Service setup",re.sub('[^a-zA-Z0-9 .-]','',line[29:])[:80])
+          if installations:print("::notice::Install phases",installations[-9:])
           PY
           id=$(gh api "$api/runs/$RUN/artifacts" | jq -r --arg name "$name" '.artifacts[] | select(.name==$name and .expired==false) | .id')
           if [[ "$id" =~ ^[0-9]+$ ]]; then
@@ -70,7 +101,7 @@ jobs:
                   failures=obj.get("testFailures") or []
                   for item in failures:
                       key=str(item.get('testIdentifierString') or item.get('testName') or '')
-                      if not re.search(r'ImmersiveScript|AnnotatedEditor|Theme|DrelSmoke|DrelTests|IconTest',key):continue
+                      if not re.search(r'[Tt]est',key):continue
                       safe=re.sub(r'[^A-Za-z0-9 _.,()/\[\]-]','',key)[:140]
                       reason=re.sub(r'[^A-Za-z0-9 _.,()/\[\]-]',' ',str(item.get('failureText','')))[:230]
                       print('::notice::Case',safe,reason)
