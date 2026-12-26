@@ -36,7 +36,8 @@ const (
 	// 2026-12-14: POST /<key> takes a form or JSON body; add the MCP surface
 	// (/mcp, /mcp/<key>) with the Bark-shaped `notify` tool.
 	// 2026-12-25: POST /push/<key> reads as the Bark surface (key in the path).
-	serverVersion = "2026.12.25-go"
+	// 2026-12-26: commit manifest and registration snapshots atomically.
+	serverVersion = "2026.12.26-go"
 )
 
 // qrcode-generator 1.4.4 (MIT) renders the pairing code client-side without
@@ -86,6 +87,46 @@ type store struct {
 	pairings      map[string]pairing
 	rates         map[string]rateBucket
 	dataFile      string
+}
+
+// The caller holds the store lock until persistence succeeds or the previous
+// value is restored. A nil replacement deletes the entry.
+func commitEntry[T any](entries map[string]T, key string, replacement *T, persist func() error) error {
+	previous, existed := entries[key]
+	if replacement == nil {
+		delete(entries, key)
+	} else {
+		entries[key] = *replacement
+	}
+	if err := persist(); err != nil {
+		if existed {
+			entries[key] = previous
+		} else {
+			delete(entries, key)
+		}
+		return err
+	}
+	return nil
+}
+
+// Write beside the destination so rename publishes a complete snapshot.
+func writeSnapshot(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	closeErr := tmp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func newStore(dataDir string) (*store, error) {
@@ -196,6 +237,8 @@ func (gs *gatewayStore) signLocked(m map[string]any) (map[string]any, error) {
 	return signed, nil
 }
 
+var errManifestPersistence = errors.New("manifest could not be persisted")
+
 func (gs *gatewayStore) save(m map[string]any) (map[string]any, error) {
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
@@ -218,7 +261,6 @@ func (gs *gatewayStore) save(m map[string]any) (map[string]any, error) {
 		return nil, err
 	}
 
-	previous := gs.manifests[appID]
 	// Persist the unsigned document (consistent with Swift storage)
 	unsigned := make(map[string]any, len(signed))
 	for k, v := range signed {
@@ -226,10 +268,8 @@ func (gs *gatewayStore) save(m map[string]any) (map[string]any, error) {
 			unsigned[k] = v
 		}
 	}
-	gs.manifests[appID] = unsigned
-	if err := gs.persistLocked(); err != nil {
-		gs.manifests[appID] = previous
-		return nil, err
+	if err := commitEntry(gs.manifests, appID, &unsigned, gs.persistLocked); err != nil {
+		return nil, fmt.Errorf("%w: %w", errManifestPersistence, err)
 	}
 	return signed, nil
 }
@@ -248,7 +288,7 @@ func (gs *gatewayStore) persistLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(gs.dataFile, data, 0600)
+	return writeSnapshot(gs.dataFile, data)
 }
 
 func (gs *gatewayStore) list() ([]map[string]any, error) {
@@ -295,16 +335,17 @@ func (gs *gatewayStore) get(appID string) (map[string]any, bool, error) {
 	return item, true, nil
 }
 
-func (gs *gatewayStore) remove(appID string) bool {
+func (gs *gatewayStore) remove(appID string) (bool, error) {
 	gs.mu.Lock()
 	defer gs.mu.Unlock()
 
 	if _, ok := gs.manifests[appID]; !ok {
-		return false
+		return false, nil
 	}
-	delete(gs.manifests, appID)
-	_ = gs.persistLocked()
-	return true
+	if err := commitEntry(gs.manifests, appID, nil, gs.persistLocked); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *store) saveLocked() error {
@@ -312,11 +353,7 @@ func (s *store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.dataFile + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.dataFile)
+	return writeSnapshot(s.dataFile, data)
 }
 
 func (s *store) issue(ip string) (string, time.Time, error) {
@@ -362,8 +399,7 @@ func (s *store) consume(token string) bool {
 func (s *store) register(r registration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.registrations[r.DeviceKey] = r
-	return s.saveLocked()
+	return commitEntry(s.registrations, r.DeviceKey, &r, s.saveLocked)
 }
 func (s *store) recipient(key string) (registration, bool) {
 	s.mu.Lock()
@@ -378,8 +414,10 @@ func (s *store) unregister(deviceToken, key string) (bool, error) {
 	if !ok || r.DeviceToken != deviceToken {
 		return false, nil
 	}
-	delete(s.registrations, key)
-	return true, s.saveLocked()
+	if err := commitEntry(s.registrations, key, nil, s.saveLocked); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 func digestToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -1055,6 +1093,10 @@ func (s *server) htmlApps(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		signed, err := s.gateway.save(payload)
+		if errors.Is(err, errManifestPersistence) {
+			writeError(w, http.StatusInternalServerError, errManifestPersistence.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -1090,7 +1132,12 @@ func (s *server) htmlAppDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "Invalid or missing API key")
 			return
 		}
-		if !s.gateway.remove(appID) {
+		removed, err := s.gateway.remove(appID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "manifest could not be removed")
+			return
+		}
+		if !removed {
 			writeError(w, http.StatusNotFound, "HTML app manifest not found: "+appID)
 			return
 		}
