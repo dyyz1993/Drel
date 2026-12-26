@@ -10,4 +10,6 @@ enum DrelGatewayConfiguration {
         publicKeyID: "gw-2026-09-15",
         publicKey: "M3FVnjzVa8bjFQ-VtDov_mvYrik6c-DGSaRm-wdcLzY"
     )
+
+    static let messageChannelAliases = PushNotificationIdentity.aliases(officialBaseURL: official.baseURL)
 }
