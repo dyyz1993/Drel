@@ -48,7 +48,7 @@ jobs:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Build
     runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -91,6 +91,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
 
+      - name: Run Drel unit tests on a clean simulator
+        timeout-minutes: 40
+        run: bash tools/ci/verify-macos.sh --unit-tests-only
+
       - name: Upload Build Artifacts
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -98,6 +102,7 @@ jobs:
           name: build-results
           path: |
             build/BuildResults.xcresult
+            build/verification/
           retention-days: 7
 
       - name: Upload DerivedData
@@ -161,6 +166,14 @@ jobs:
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Start and verify local simulator services
+        timeout-minutes: 5
+        env:
+          SWIFT_PORT: '8080'  # Compatible with branches before the Go port cleanup.
+        run: |
+          bash scripts/services.sh start
+          bash scripts/services.sh verify
 
       - name: Cleanup & Prepare Simulator
         id: prep
@@ -484,6 +497,14 @@ jobs:
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Start and verify local simulator services
+        timeout-minutes: 5
+        env:
+          SWIFT_PORT: '8080'  # Compatible with branches before the Go port cleanup.
+        run: |
+          bash scripts/services.sh start
+          bash scripts/services.sh verify
 
       - name: Cleanup & Prepare Simulator
         id: prep
