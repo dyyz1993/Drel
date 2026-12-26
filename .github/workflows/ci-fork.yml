@@ -189,9 +189,27 @@ jobs:
           echo "::notice::$(xcodebuild -version | paste -sd ' ' -), iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version), $(uname -m)"
           echo "::notice::$(go version)"
           xcrun simctl list runtimes
-          for tool in xcodegen:xcodegen pod:cocoapods rg:ripgrep; do
-            command -v "${tool%:*}" || brew install "${tool#*:}"
-          done
+          if ! command -v pod; then
+            gem install --user-install --no-document cocoapods --version 1.17.0
+            export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+            echo "${PATH%%:*}" >> "$GITHUB_PATH"
+          fi
+          pod --version
+
+      # Avoid Homebrew compiling XcodeGen and its dependencies on Intel.
+      - name: Install the verified universal XcodeGen release
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
+          cd "$dir"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          test -d "$dir/xcodegen/share/xcodegen/SettingPresets"
+          "$dir/xcodegen/bin/xcodegen" version
+          echo "$dir/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Build and test on an isolated iPhone simulator
         working-directory: candidate
