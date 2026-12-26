@@ -219,10 +219,13 @@ class URLInputView: UIView {
         let finalURL: URL
         if let scheme = url.scheme, !scheme.isEmpty {
             finalURL = url
-        } else if text.contains("https://") {
-            finalURL = URL(string: "https://\(text)")!
         } else {
-            finalURL = URL(string: "http://\(text)")!
+            let prefix = text.contains("https://") ? "https://" : "http://"
+            guard let resolved = URL(string: prefix + text) else {
+                HUDService.shared.showError(withStatus: L10n.tr("web_access.invalid_url"))
+                return
+            }
+            finalURL = resolved
         }
 
         onLoadURL?(finalURL)
