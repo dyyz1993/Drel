@@ -25,13 +25,28 @@
 | [Drel #146](https://github.com/dyyz1993/Drel/pull/146) Go 构建 | 只编译 main.go，两种发布入口都漏掉 mcp.go | 由同一个包构建 amd64、arm64、arm。amd64 两份二进制一致，Go 测试 33/33 |
 | [Framework #39](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/39) SDK 工具 | 两个脚本和模板共 3 处选择已不存在的 SuperApp scheme | 引用清零。命令替身验证 SDK、模板与测试 scheme。真实 Xcode 结果待验证 |
 
-## 接下来的 PR，按风险排序
+## 第二批 PR 与合并顺序
+
+以下记录候选分支验证，便于逐个审阅。子 PR 以直接依赖的分支为目标，以免重复展示上游差异。上游合并后检查子 PR 的目标和提交范围，必要时改回 main 并重新运行 CI。
+
+| 范围 | 评审顺序 | 修复前 → 候选结果 |
+|---|---|---|
+| 强制解包规则 | [Drel #148](https://github.com/dyyz1993/Drel/pull/148) 与 [SDK #40](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/40) 可分别合并 | 两处显式解包的测试样例识别 0 → 2，5 类负例无误报 |
+| UI 测试覆盖 | [#149](https://github.com/dyyz1993/Drel/pull/149) → [#151](https://github.com/dyyz1993/Drel/pull/151) | 扫描 0 → 47 个文件。计入带行尾注释的调用后共 349 → 307 处，逐文件超额 35 → 0，无配额增加 |
+| 推送地址检查 | [#150](https://github.com/dyyz1993/Drel/pull/150) 先于目录拆分 | Store 检查在第 25 项中断 → 39 项全过 |
+| 写入失败与存储模块 | [#152](https://github.com/dyyz1993/Drel/pull/152) 和 #146 → [#155](https://github.com/dyyz1993/Drel/pull/155) | 故障场景 0/6 → 6/6，拆分前后 35 项 Go 测试及竞态检查均通过 |
+| 收件箱分组与目录 | [#153](https://github.com/dyyz1993/Drel/pull/153) → [#156](https://github.com/dyyz1993/Drel/pull/156) | 重排后删除目标从错误的 B 变为原组 A 的快照。5 项模型测试通过。4 个文件的内容在移动前后一致 |
+| 跨通道身份 | [SDK #41](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/41) → [Drel #154](https://github.com/dyyz1993/Drel/pull/154) | 同 ID 撤回由选中三个来源变为只选目标。SDK 消息子集 88 项与宿主身份测试 4 项通过。若 SDK 使用 squash 合入，先更新宿主 pin |
+
+Swift 结果限于 Linux 的可移植 XCTest 子集和静态检查。仍需 macOS 验证完整 Xcode 工程、UI 截图、真机通知中心。下文保留审查基线与后续验收目标，便于核对已提交的修复。
+
+## 审查基线与验收条件，按风险排序
 
 ### 1. 先消除误删除、误覆盖和假成功
 
 | 建议独立的 PR | 证据与影响 | 回归用例与验收 |
 |---|---|---|
-| 收件箱批量删除 | [控制器](../../SuperApp/Sources/Controllers/Tab/InboxViewController.swift) 的 confirmDeleteGroup 捕获 section，[视图模型](../../SuperApp/Sources/ViewModels/InboxViewModel.swift) 的 deleteGroup 在用户确认时才按位置找消息。弹窗期间有重排风险 | 打开 A 组弹窗，插入 B 组消息使顺序翻转。只处理确认前的 A 组稳定 ID，B 组删除数为 0。切换通道时取消过期操作 |
+| 收件箱批量删除 | [控制器](https://github.com/dyyz1993/Drel/blob/bc1bc1cbe977d12752e412ce7a9f2c2566f664d5/SuperApp/Sources/Controllers/Tab/InboxViewController.swift) 的 confirmDeleteGroup 捕获 section，[视图模型](https://github.com/dyyz1993/Drel/blob/bc1bc1cbe977d12752e412ce7a9f2c2566f664d5/SuperApp/Sources/ViewModels/InboxViewModel.swift) 的 deleteGroup 在用户确认时才按位置找消息。弹窗期间有重排风险 | 打开 A 组弹窗，插入 B 组消息使顺序翻转。只处理确认前的 A 组稳定 ID，B 组删除数为 0。切换通道时取消过期操作 |
 | 跨通道消息身份 | SDK `MessageChannel.swift:226` 的 updateIdentity 由 replacementID、requestID 或 id 决定；`MessageEngine.swift:244` 全表匹配，Drel `AppDelegate.swift:925` 撤回通知也按 ID 处理。两个来源复用 ID 时存在串扰风险 | 先让两通道同 ID 的消息分别到达，再更新、撤回、重放。按稳定来源与消息标识匹配，另一条及其已读状态不变。给旧记录定义兼容读取规则，先发布 SDK 再更新宿主 pin |
 | Go 存储失败 | [main.go](../../Server/native/main.go) 的 gatewayStore.remove 删除内存项后忽略 persistLocked 错误，htmlAppDetail 仍可返回 204。注册和注销也先改内存再保存 | 注入保存失败，要求 5xx、读回内容和重启状态一致。先持久化候选快照，成功后发布内存状态。分别测试删除、注册、注销 |
 | 审批理由一致性 | 协议使用 values.reason。Gate `src/index.ts:100` 兼容 reason，`src/multitenant.ts:304` 仅读 comment，后续可能回退到默认文案 | 共用输入适配器。对 reason 单独出现、comment 单独出现、二者并存、空值跑两套路由，断言发给 GitHub 替身的 comment 一致且保持兼容优先级 |
