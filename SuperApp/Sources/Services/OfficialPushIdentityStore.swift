@@ -124,9 +124,11 @@ final class OfficialPushIdentityStore {
     }
 
     private static func secureRandomBytes(count: Int) throws -> Data {
+        guard count > 0 else { throw OfficialPushIdentityStoreError.randomGenerationFailed(errSecParam) }
         var data = Data(repeating: 0, count: count)
-        let status = data.withUnsafeMutableBytes { buffer in
-            SecRandomCopyBytes(kSecRandomDefault, count, buffer.baseAddress!)
+        let status = data.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) -> OSStatus in
+            guard let base = buffer.baseAddress else { return errSecParam }
+            return SecRandomCopyBytes(kSecRandomDefault, count, base)
         }
         guard status == errSecSuccess else {
             throw OfficialPushIdentityStoreError.randomGenerationFailed(status)
