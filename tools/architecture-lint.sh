@@ -58,43 +58,14 @@ done < <(find SuperApp/Sources/ NotificationServiceExtension/ -name "*.swift" \
     ! -name "*Tests.swift" ! -name "*Test*.swift" 2>/dev/null | sort || true)
 echo ""
 
-SLEEP_BASELINE="$(dirname "$0")/architecture-lint-sleep-baseline.txt"
-echo "📋 Rule 3: sleep() in test files"
-sleep_count=0
-while IFS= read -r file; do
-    [[ -z "$file" ]] && continue
-    allowed=$(awk -v f="$file" '$1==f {print $2}' "$SLEEP_BASELINE" 2>/dev/null)
-    allowed=${allowed:-0}
-    current=$( (grep -v '// ' "$file" 2>/dev/null || true) | grep -c 'sleep(' || true )
-    current=${current:-0}
-    if [ "$current" -gt 0 ]; then
-        if [ "$current" -le "$allowed" ]; then
-            echo -e "  ${YELLOW}DEBT${NC}  $file has $current sleep() calls (baseline $allowed, do not grow)"
-        else
-            while IFS= read -r match; do
-                [[ -z "$match" ]] && continue
-                echo -e "  ${RED}ERROR${NC} $file:$match (use XCTExpectation instead)"
-                ((ERRORS++)) || true
-                ((sleep_count++)) || true
-            done < <(grep -n 'sleep(' "$file" 2>/dev/null | grep -v '// ' || true)
-        fi
-    fi
-done < <(find DrelUITests/ -name "*.swift" 2>/dev/null | sort || true)
-[[ "$sleep_count" -eq 0 ]] && echo -e "  ${GREEN}OK${NC}   No NEW sleep() debt (ratchet baseline active)"
-echo ""
-
-echo "📋 Rule 4: XCTSkip without reason"
-skip_issues=0
-while IFS= read -r file; do
-    [[ -z "$file" ]] && continue
-    while IFS= read -r match; do
-        [[ -z "$match" ]] && continue
-        echo -e "  ${YELLOW}WARN${NC}  $file:$match (XCTSkip should have a reason)"
-        ((WARNINGS++)) || true
-        ((skip_issues++)) || true
-    done < <(grep -n 'XCTSkip(' "$file" 2>/dev/null | grep -v 'XCTSkip("' || true)
-done < <(find DrelUITests/ -name "*.swift" 2>/dev/null | sort || true)
-[[ "$skip_issues" -eq 0 ]] && echo -e "  ${GREEN}OK${NC}   All XCTSkip calls have reasons"
+echo "📋 Rules 3–4: UI test waits and skip reasons"
+ui_report=$(python3 tools/check-ui-test-rules.py) || {
+    printf '%s\n' "$ui_report" >&2
+    exit 1
+}
+printf '%s\n' "$ui_report"
+skip_issues=$(grep -c '^WARN ' <<< "$ui_report" || true)
+WARNINGS=$((WARNINGS + skip_issues))
 echo ""
 
 echo "📋 Rule 6: TODO/FIXME count"
