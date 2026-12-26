@@ -197,15 +197,12 @@ jobs:
           data["AppleLocale"] = "zh_CN"
           p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
           PY
-          # XCTAutomationSupport logs every accessibility attribute it fetches,
-          # enough to be quarantined by libtrace before a long UI test session
-          # ends; `prepare` turns that stream off for this simulator and pins
-          # the location the SDK Lab guard reads (both explained in the
-          # script), and the last steps of the job put the setting back.
-          # Every call it makes has a time limit: a runner whose simulator
-          # service stops answering costs the job minutes here, not the hour
-          # and a half an unbounded `bootstatus` cost on 2026-12-20.
-          bash tools/ci-simulator.sh prepare "$UDID"
+          # The simulator is not booted here. The test step builds first, with
+          # no simulator up, and calls `prepare` — boot, the UI test subsystem's
+          # logging off, a fixed location — before each of its attempts. Until
+          # 2026-12-26 `prepare` stood here and the build ran inside the first
+          # `xcodebuild test`, with the simulator already running (explained in
+          # the test step).
       # A retry runs only what has not passed. After a failed attempt the test
       # cases that passed are read from its result bundle and skipped from the
       # next attempt on. A test that never ran — the runner died before it —
@@ -243,6 +240,22 @@ jobs:
       # own teardown inside the job's: on 2026-12-20 two legs finished their
       # last step at 177 minutes and a limit of 200 cut the completion,
       # which left no job log.
+      #
+      # The build comes first, with no simulator running. Until 2026-12-26 the
+      # step before this one booted the simulator and the build ran inside the
+      # first `xcodebuild test`. On the hosted image of 2026-12-16 that build
+      # went silent within five minutes on six runners in a row (run
+      # 51848605275, both legs, three attempts each), the watchdog stopped it,
+      # and from there the whole runner crawled: `simctl shutdown` and
+      # `simctl boot` did not finish in 300 s, and no test ran. The UI
+      # fidelity job, which builds before xcodebuild boots anything, got
+      # through its build on a runner of the same run. A booted simulator
+      # takes the memory the build needs (inferred: nothing of the runner's
+      # inside is visible). So the app and its test runners are built here
+      # first, under the same watchdog; each attempt then boots and prepares
+      # the simulator and runs the tests without building again — a retry no
+      # longer pays for the build. A build that does not finish is no reason
+      # to stop: the attempts build as they did before.
       - name: Run Smoke Tests (retry what has not passed)
         timeout-minutes: 100
         env:
@@ -254,6 +267,24 @@ jobs:
           for SUITE in ${{ matrix.suites }}; do ONLY+=("-only-testing:DrelUITests/$SUITE"); done
           DESTINATION="${{ steps.prep.outputs.destination }}"
           UDID="${DESTINATION#id=}"
+          VERB=(test)
+          BUILD_LOG="build/test-results/xcodebuild-build.log"
+          echo "=== Building the app and its test runners, no simulator up ==="
+          if bash tools/ci-xcodebuild-watchdog.sh --log "$BUILD_LOG" -- xcodebuild build-for-testing \
+            -workspace Drel.xcworkspace \
+            -derivedDataPath build/DerivedData \
+            -scheme Drel \
+            -destination "$DESTINATION" \
+            -configuration Debug \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty --color; then
+            VERB=(test-without-building)
+            echo "✅ Built; the attempts run the tests without building again"
+          else
+            echo "⚠️ The build did not finish (its log: $BUILD_LOG); each attempt builds as it tests"
+          fi
           SKIPPED="build/test-results/smoke-passed.txt"
           : > "$SKIPPED"
           report() {
@@ -270,7 +301,8 @@ jobs:
             echo "=== Smoke test attempt $ATTEMPT/3: ${#SKIP[@]} passed tests skipped ==="
             rm -rf build/test-results/SmokeResults-*.xcresult 2>/dev/null || true
             # A failed attempt shuts the device down below, so every attempt
-            # gets the simulator up again, with its location fix. Each call in
+            # gets the simulator up — the first one included, since nothing
+            # boots it before the build — with its location fix. Each call in
             # `prepare` has a time limit: an attempt whose simulator does not
             # come up is a failed attempt and the next one starts, instead of
             # an unbounded wait in front of the watchdog.
@@ -285,7 +317,7 @@ jobs:
             JUNIT="build/test-results/smoke-junit-attempt-${ATTEMPT}.xml"
             RAW="build/test-results/smoke-raw-attempt-${ATTEMPT}.log"
 
-            if bash tools/ci-xcodebuild-watchdog.sh --log "$RAW" -- xcodebuild test \
+            if bash tools/ci-xcodebuild-watchdog.sh --log "$RAW" -- xcodebuild "${VERB[@]}" \
               -workspace Drel.xcworkspace \
               -derivedDataPath build/DerivedData \
               -scheme Drel \
