@@ -10,6 +10,11 @@ setup and the runner's own teardown may take, stay under the job's limit for
 each leg of its matrix. A runner that stops answering then costs the job
 minutes per step, and the job still publishes its report and its log.
 
+A step before the tests that has a limit of its own — the smoke legs build the
+app in one, since 2026-12-26 — is part of that sum, and a step before the tests
+that is not one of the setup's must have a limit: the setup's minutes are not
+room for a build.
+
 The workflow is read line by line, for what this file needs: a job's
 `timeout-minutes`, the `timeout` of each matrix leg, and each step's `name`
 and `timeout-minutes`. No YAML package — the macOS runner image has none.
@@ -39,6 +44,11 @@ TEST_STEPS = {
 # steps. They have no limits of their own; every simulator call in them
 # does (tools/ci-simulator.sh).
 SETUP_MINUTES = 12
+
+# The steps those minutes are for. Any other step before the tests — a build,
+# an upload — brings a `timeout-minutes` of its own, which is added to the
+# sum; without one the check names it.
+SETUP_STEPS = {None, "Download DerivedData", "Setup Project", "Cleanup & Prepare Simulator"}
 
 # What the runner's own closing takes after the last step of the workflow:
 # the checkout action's post step and the job's completion. On 2026-12-20,
@@ -124,6 +134,11 @@ def job_limits(job: dict) -> list[int]:
     return [single] if single is not None else []
 
 
+def tally(word: str, items: list) -> str:
+    """`3 later steps 19`: how many steps, and what their limits add up to."""
+    return f"{len(items)} {word}{'' if len(items) == 1 else 's'} {sum(minutes(item['limit']) or 0 for item in items)}"
+
+
 def check(path: pathlib.Path) -> list[str]:
     failures: list[str] = []
     jobs = read(path)
@@ -140,6 +155,11 @@ def check(path: pathlib.Path) -> list[str]:
         test_limit = minutes(steps[index]["limit"])
         if test_limit is None:
             failures.append(f'{job_id}: "{test_name}" has no timeout-minutes')
+        earlier = steps[:index]
+        counted = [item for item in earlier if minutes(item["limit"]) is not None]
+        for item in earlier:
+            if item["name"] not in SETUP_STEPS and minutes(item["limit"]) is None:
+                failures.append(f'{job_id}: "{item["name"]}" comes before the tests and has no timeout-minutes')
         later = steps[index + 1 :]
         for item in later:
             if minutes(item["limit"]) is None:
@@ -148,16 +168,18 @@ def check(path: pathlib.Path) -> list[str]:
         limits = job_limits(job)
         if not limits:
             failures.append(f"{job_id}: its time limit is neither a number nor a matrix leg's")
-        total = (test_limit or 0) + after + SETUP_MINUTES + TEARDOWN_MINUTES
+        total = sum(minutes(item["limit"]) or 0 for item in counted) + (test_limit or 0) + after + SETUP_MINUTES + TEARDOWN_MINUTES
         tight = sorted({limit for limit in limits if total > limit})
         if tight:
+            lead = f"the {len(counted)} step{'s' if len(counted) != 1 else ''} before the tests, " if counted else ""
             failures.append(
-                f"{job_id}: the test step, the {len(later)} steps after it, the setup and the runner's "
+                f"{job_id}: {lead}the test step, the {len(later)} steps after it, the setup and the runner's "
                 f"teardown may take {total} minutes in a job limited to {', '.join(str(limit) for limit in tight)}"
             )
         print(
-            f"{job_id}: test {test_limit} + {len(later)} later steps {after} + setup {SETUP_MINUTES}"
-            f" + teardown {TEARDOWN_MINUTES} = {total}, against the job's {', '.join(str(limit) for limit in limits) or 'missing limit'}"
+            f"{job_id}: test {test_limit} + {tally('earlier step', counted)} + {len(later)} later steps {after}"
+            f" + setup {SETUP_MINUTES} + teardown {TEARDOWN_MINUTES} = {total},"
+            f" against the job's {', '.join(str(limit) for limit in limits) or 'missing limit'}"
         )
     return failures
 
