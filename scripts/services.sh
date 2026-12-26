@@ -139,7 +139,7 @@ start_backend() {
         local status_code
         status_code=$(_http_status "http://localhost:$BACKEND_PORT/health")
         if _status_in "$status_code" "200 204"; then
-            ok "Backend already running on :$SWIFT_PORT (PID $pid, /health -> $status_code)"
+            ok "Backend already running on :$BACKEND_PORT (PID $pid, /health -> $status_code)"
             return 0
         fi
         fail "Backend port :$BACKEND_PORT is occupied (PID $pid), but /health -> $status_code"
@@ -155,12 +155,12 @@ start_backend() {
         "$PID_DIR/backend.log" \
         "$PID_DIR/backend.log"
 
-    pid=$(_port_pid "$SWIFT_PORT")
+    pid=$(_port_pid "$BACKEND_PORT")
     local status_code
     if status_code=$(_wait_for_http_status "http://localhost:$BACKEND_PORT/health" "200 204" 10); then
         pid=$(_port_pid "$BACKEND_PORT")
         echo "$pid" > "$PID_DIR/backend.pid"
-        ok "Backend running on :$SWIFT_PORT (PID $pid, /health -> $status_code)"
+        ok "Backend running on :$BACKEND_PORT (PID $pid, /health -> $status_code)"
     else
         fail "Backend failed health check (/health -> $status_code). See $PID_DIR/backend.log"
         tail -5 "$PID_DIR/backend.log"
@@ -274,7 +274,7 @@ stop_all() {
     log "Stopping all services ..."
     stop_service "Prototype" "$PROTO_PORT" "prototype"
     stop_service "Test HTTP" "$HTTP_PORT" "http"
-    stop_service "Backend" "$SWIFT_PORT" "backend"
+    stop_service "Backend" "$BACKEND_PORT" "backend"
     ok "All services stopped"
 }
 
@@ -287,19 +287,19 @@ status() {
 
     # Backend
     local pid
-    pid=$(_port_pid "$SWIFT_PORT")
+    pid=$(_port_pid "$BACKEND_PORT")
     if [ -n "$pid" ]; then
         local status_code
-        status_code=$(_http_status "http://localhost:$SWIFT_PORT/health")
+        status_code=$(_http_status "http://localhost:$BACKEND_PORT/health")
         if _status_in "$status_code" "200 204"; then
-            echo -e "║  ${GREEN}●${NC} Backend (Swift)    http://localhost:$SWIFT_PORT  PID:$pid  /health:$status_code"
+            echo -e "║  ${GREEN}●${NC} Backend (Go)       http://localhost:$BACKEND_PORT  PID:$pid  /health:$status_code"
         else
-            echo -e "║  ${YELLOW}●${NC} Backend (Swift)    http://localhost:$SWIFT_PORT  PID:$pid  /health:$status_code"
+            echo -e "║  ${YELLOW}●${NC} Backend (Go)       http://localhost:$BACKEND_PORT  PID:$pid  /health:$status_code"
             all_ok=false
         fi
-        echo "║    Routes: /health /push /manifest /command"
+        echo "║    Routes: /health /push /api/v1/gateway /api/v1/html-apps"
     else
-        echo -e "║  ${RED}○${NC} Backend (Swift)    STOPPED"
+        echo -e "║  ${RED}○${NC} Backend (Go)       STOPPED"
         all_ok=false
     fi
 
@@ -337,7 +337,7 @@ verify() {
 
     # Backend health check
     local resp
-    resp=$(_http_status "http://localhost:$SWIFT_PORT/health")
+    resp=$(_http_status "http://localhost:$BACKEND_PORT/health")
     if _status_in "$resp" "200 204"; then
         ok "Backend /health -> $resp"
     else
@@ -401,7 +401,7 @@ case "${1:-status}" in
         echo "  restart   Restart all services"
         echo "  status    Show running status (default)"
         echo "  verify    Health-check all services with curl"
-        echo "  backend   Start only Swift backend (:$SWIFT_PORT)"
+        echo "  backend   Start only Go backend (:$BACKEND_PORT)"
         echo "  http      Start only test HTTP server (:$HTTP_PORT)"
         echo "  proto     Start only prototype HTML server (:$PROTO_PORT)"
         echo "  logs [svc] Show recent logs (backend|http|proto|all)"
