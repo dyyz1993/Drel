@@ -8,12 +8,21 @@ import WebBridgeKit
 @testable import Drel
 
 final class DrelAppOpenFallbackTests: XCTestCase {
-    private func makeManifest(appID: String, startURL: String) -> HTMLAppManifest {
+    private final class MemoryStorage: HTMLAppRuntimeStorage {
+        private var values: [String: Data] = [:]
+        func data(forKey key: String) -> Data? { values[key] }
+        func set(_ data: Data?, forKey key: String) { values[key] = data }
+    }
+
+    // The host can already have VOT registered. Each test controls its own registry.
+    private let registry = HTMLAppTrustRegistry(storage: MemoryStorage())
+
+    private func makeManifest(appID: String, startURL: String, allowedOrigins: [String] = []) -> HTMLAppManifest {
         HTMLAppManifest(
             appID: appID,
             name: "Fallback App",
             startURL: startURL,
-            allowedOrigins: [],
+            allowedOrigins: allowedOrigins,
             capabilities: [],
             routes: ["/"],
             cache: HTMLAppCachePolicy(strategy: .networkOnly, version: "fallback-test", persistent: false)
@@ -67,7 +76,8 @@ final class DrelAppOpenFallbackTests: XCTestCase {
             appID: "app.vot.19930810.xyz",
             route: "/",
             untrustedManifests: [],
-            payload: payload
+            payload: payload,
+            registry: registry
         ) else {
             return XCTFail("expected a browser fallback")
         }
@@ -116,7 +126,8 @@ final class DrelAppOpenFallbackTests: XCTestCase {
             appID: "app.example.com",
             route: "/",
             untrustedManifests: [],
-            payload: payload
+            payload: payload,
+            registry: registry
         )
         guard case .openInBrowser(let url, _) = decision else {
             return XCTFail("expected derivation to answer the push")
@@ -135,9 +146,25 @@ final class DrelAppOpenFallbackTests: XCTestCase {
             appID: "app.vot.19930810.xyz",
             route: "/",
             untrustedManifests: [makeManifest(appID: "app.vot.19930810.xyz", startURL: "https://manifest.example.com/")],
-            payload: payload
+            payload: payload,
+            registry: registry
         )
         XCTAssertEqual(decision, .openInBrowser(URL(string: "https://payload.example.com/start")!, appName: "Payload App"))
+    }
+
+    func testRegisteredAppTakesPriorityOverUntrustedManifest() throws {
+        let appID = "app.vot.19930810.xyz"
+        let origin = "https://vot.19930810.xyz"
+        let registered = makeManifest(appID: appID, startURL: origin + "/", allowedOrigins: [origin])
+        try registry.register(registered)
+        let decision = DrelAppOpenFallback.decide(
+            appID: appID,
+            route: "/",
+            untrustedManifests: [makeManifest(appID: appID, startURL: "https://manifest.example.com/start")],
+            payload: nil,
+            registry: registry
+        )
+        XCTAssertEqual(decision, .openTrustedApp(DrelTrustedAppClaim(manifest: registered, route: "/", parameters: [:])))
     }
 
     func testDecidePrefersUntrustedManifestBeforeHostDerivation() {
@@ -145,18 +172,19 @@ final class DrelAppOpenFallbackTests: XCTestCase {
             appID: "app.vot.19930810.xyz",
             route: "/",
             untrustedManifests: [makeManifest(appID: "app.vot.19930810.xyz", startURL: "https://manifest.example.com/start")],
-            payload: nil
+            payload: nil,
+            registry: registry
         )
         XCTAssertEqual(decision, .openInBrowser(URL(string: "https://manifest.example.com/start")!, appName: "Fallback App"))
     }
 
     func testDecideDerivesStartURLWithoutUntrustedManifest() {
-        let decision = DrelAppOpenFallback.decide(appID: "app.vot.19930810.xyz", route: "/", untrustedManifests: [], payload: nil)
+        let decision = DrelAppOpenFallback.decide(appID: "app.vot.19930810.xyz", route: "/", untrustedManifests: [], payload: nil, registry: registry)
         XCTAssertEqual(decision, .openInBrowser(URL(string: "https://vot.19930810.xyz/")!, appName: "app.vot.19930810.xyz"))
     }
 
     func testDecideDoesNotDeriveSelfHostedDevelopmentID() {
-        let decision = DrelAppOpenFallback.decide(appID: "app.dev.drel.example.com", route: "/", untrustedManifests: [], payload: nil)
+        let decision = DrelAppOpenFallback.decide(appID: "app.dev.drel.example.com", route: "/", untrustedManifests: [], payload: nil, registry: registry)
         XCTAssertEqual(decision, .cannotOpen(reason: .untrustedRoute(appID: "app.dev.drel.example.com")))
     }
 }
