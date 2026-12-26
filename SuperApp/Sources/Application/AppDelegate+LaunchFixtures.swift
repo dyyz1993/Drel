@@ -6,6 +6,8 @@ import Network
 #endif
 
 extension AppDelegate {
+    // Favorites and history persist in Realm independently of UserDefaults.
+    // Missing fixture flags must never trigger a reset of either store.
     static func prepareLaunchData(isUITesting: Bool) {
         #if DEBUG
         DrelSelfHostedUITestFixture.startIfRequested()
@@ -22,7 +24,6 @@ extension AppDelegate {
         #if !DREL_CONTAINER_ONLY && !DREL_V2_MANAGED_ACTIONS_ONLY
         if isUITesting {
             TestDataSeeder.populateIfNeeded()
-            Self.cleanupInvalidHistoryURLs()
             // UI 测试要求全新账本：授权持久化（正常功能）会让重装的测试
             // 设备带着旧授权跑——首调静默命中账本而不是弹面板
             // （2026-08-24 定位：测试设备与 `booted` 不是同一台导致卸载无效）。
@@ -43,11 +44,8 @@ extension AppDelegate {
         } else {
             DispatchQueue.global(qos: .userInitiated).async {
                 TestDataSeeder.populateIfNeeded()
-                Self.cleanupInvalidHistoryURLs()
             }
         }
-        #else
-        Self.cleanupInvalidHistoryURLs()
         #endif
     }
 
