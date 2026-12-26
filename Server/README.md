@@ -24,6 +24,21 @@ remain fail-closed and refuse pairing.
 
 ## Deploy
 
+Build and verification scripts live in [`tools/selfhosted/`](../tools/selfhosted/).
+The previous commands and pairing helper still forward to these scripts.
+Run the examples from the repository root.
+
+```bash
+tools/selfhosted/test-build.sh
+tools/selfhosted/build-package.sh --arch arm64 --domain push.example.com --out "build/relay arm64"
+```
+
+By default, the binary goes to `Server/native/dist/` and the package goes to
+`build/selfhosted-package/` in the repository. The new commands resolve relative
+`DREL_NATIVE_OUTPUT_DIR` and `--out` paths from the calling directory.
+`tools/build-drel-selfhosted-package.sh` keeps its original repository-relative
+`--out` behavior. Use an absolute path for identical results from any directory.
+
 ### Native binary behind Cloudflare Tunnel (managed Drel default)
 
 Use this mode when the target server cannot accept inbound 443 or cannot pull
@@ -31,7 +46,7 @@ Docker images. Build a static Linux binary on a development Mac, then install
 it as the `drel` system user on the target host:
 
 ```bash
-bash tools/build-drel-selfhosted-native.sh
+bash tools/selfhosted/build-native.sh
 scp Server/native/dist/drel-selfhosted root@server:/usr/local/bin/
 scp Server/native/drel-selfhosted.service root@server:/etc/systemd/system/
 ```
@@ -78,7 +93,7 @@ fallback.
 Build the static Linux binary first, then start the dedicated Compose file:
 
 ```bash
-bash tools/build-drel-selfhosted-native.sh
+bash tools/selfhosted/build-native.sh
 cd Server
 cp .env.example .env
 # Set the final HTTPS URL and confirm the host CA bundle. The bundled 0644
@@ -102,7 +117,7 @@ the same port as an already-active `drel-selfhosted.service`; stop one only
 after the replacement has passed its health and physical-device acceptance
 checks.
 
-Run `bash tools/verify-drel-selfhosted-native-docker.sh` on a Docker host to
+Run `bash tools/selfhosted/verify-native-docker.sh` on a Docker host to
 prove the registry-free image builds, safely mounts a disposable test key,
 serves `/health` and its descriptor, and completes pairing, registration,
 recipient discovery and one-time-ticket replay rejection. It generates and
@@ -113,7 +128,7 @@ physical-device checklist.
 When the deployment host uses an existing reverse proxy or tunnel, configure
 that public TLS boundary to forward traffic to the relay's loopback listener.
 The relay never receives or manages certificates. Before public deployment,
-run `bash tools/verify-drel-selfhosted-docker.sh` on a machine with Docker. It
+run `bash tools/selfhosted/verify-docker.sh` on a machine with Docker. It
 validates the native image and proves liveness, descriptor discovery, one-time
 pairing, and registration; it intentionally does not send to APNs because that
 requires a real Drel provider credential and a physical TestFlight device.
@@ -134,7 +149,7 @@ Create a deployment-generated configuration code with:
 
 ```bash
 DREL_PAIRING_QR_OUTPUT=pairing.png \
-  bash tools/create-drel-selfhost-pairing.sh https://push.example.com
+  bash tools/selfhosted/create-pairing.sh https://push.example.com
 ```
 
 The command prints the short-lived configuration URL and writes a QR image
