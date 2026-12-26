@@ -20,6 +20,7 @@ jobs:
           RUN: ${{ inputs.verification }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::Verification metadata failure on line $LINENO"' ERR
           [[ "$RUN" =~ ^[0-9]+$ ]]
           api="repos/$GITHUB_REPOSITORY/actions"
           meta=$(gh api "$api/runs/$RUN" --jq 'select(.path == ".github/workflows/ci-fork.yml" and .status == "completed" and .event == "workflow_dispatch") | [.display_title,.run_attempt] | @tsv')
@@ -28,7 +29,15 @@ jobs:
           name="macos-$sha-${BASH_REMATCH[2]}"
           job=$(gh api "$api/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="verify-revision") | .id')
           [[ "$job" =~ ^[0-9]+$ ]]
-          gh api "$api/jobs/$job/logs" > run.log
+          if ! gh api "$api/jobs/$job/logs" > run.log 2>error.txt; then
+            echo "::notice::Job logs unavailable $(grep -Eo 'HTTP [0-9]+' error.txt || true)"
+            if gh api "$api/runs/$RUN/logs" > all.zip 2>error2.txt; then
+              unzip -p all.zip '*Build and test on an isolated*.txt' > run.log || unzip -p all.zip > run.log
+            else
+              echo "::notice::Run logs unavailable $(grep -Eo 'HTTP [0-9]+' error2.txt || true)"
+              : > run.log
+            fi
+          fi
           python3 - <<'PY'
           import re
           text=open('run.log',errors='replace').read()
