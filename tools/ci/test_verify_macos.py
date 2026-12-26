@@ -40,7 +40,7 @@ esac
 '''
 
 class DriverTests(unittest.TestCase):
-    def check_case(self, case):
+    def check_case(self, case, units_only=False):
         with tempfile.TemporaryDirectory() as tmp:
             base = pathlib.Path(tmp)
             work = base / "candidate with spaces"
@@ -58,16 +58,44 @@ class DriverTests(unittest.TestCase):
                 path.chmod(0o755)
             env = dict(HOME=tmp, EXPECTED_SHA=SHA, CALLS=str(calls), CASE=case,
                        PATH=f"{tools}:/usr/bin:/bin:/usr/local/bin")
-            proc = subprocess.run(["bash", str(ROOT / "tools/ci/verify-macos.sh")],
+            command = ["bash", str(ROOT / "tools/ci/verify-macos.sh")]
+            if units_only:
+                command.append("--unit-tests-only")
+                (work / "scripts").mkdir()
+                (work / "scripts/services.sh").write_text(
+                    'echo "services $1" >> "$CALLS"\n'
+                    '[[ "$1" != verify || "$CASE" != unhealthy ]]\n'
+                )
+                env["RUNNER_ENVIRONMENT"] = "github-hosted"
+            proc = subprocess.run(command,
                                   env=env, cwd=work, text=True, capture_output=True)
             self.assertEqual(proc.returncode == 0, case == "ok", (case, proc.stderr, proc.stdout[-500:]))
             log = calls.read_text()
-            self.assertIn("xcodebuild -quiet build", log)
+            if case == "unhealthy":
+                self.assertIn("services verify", log)
+                self.assertNotIn("xcodebuild -quiet test", log)
+                self.assertIn("xcrun simctl delete AB012345-6789-ABCD-EF01-234567890123", log)
+                return
+            if units_only:
+                self.assertNotIn("xcodebuild -quiet build", log)
+                self.assertNotIn("xcodegen generate", log)
+                self.assertNotIn("pod install", log)
+                self.assertNotIn("DrelSmokeTests", log)
+                self.assertIn("-only-testing:DrelTests", log)
+                self.assertLess(log.index("services start"), log.index("services verify"))
+                self.assertLess(log.index("services verify"), log.index("xcodebuild -quiet test"))
+            else:
+                self.assertIn("xcodebuild -quiet build", log)
             if case != "no-simulator":
                 self.assertIn("xcrun simctl delete AB012345-6789-ABCD-EF01-234567890123", log)
             if case not in ("boot-failed", "no-simulator"):
                 self.assertIn("xcodebuild -quiet test", log)
                 self.assertIn("xcrun xcresulttool get test-results summary", log)
+
+    def test_unit_gate(self):
+        for case in ["ok", "zero", "red", "no-report", "test-failed", "unhealthy"]:
+            with self.subTest(case=case):
+                self.check_case(case, units_only=True)
 
     def test_verification(self):
         for case in ["ok", "no-simulator", "boot-failed", "zero", "red", "no-report", "test-failed", "build-failed"]:
