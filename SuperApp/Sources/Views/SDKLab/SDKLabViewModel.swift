@@ -262,13 +262,21 @@ final class SDKLabViewModel: ObservableObject {
     }
 
     func copySkillURL(for interface: SDKLabInterface) {
-        UIPasteboard.general.string = version.skillURL(id: interface.id).absoluteString
+        guard let url = version.skillURL(id: interface.id) else {
+            remoteStatus = L10n.tr("web_access.invalid_url")
+            return
+        }
+        UIPasteboard.general.string = url.absoluteString
     }
 
     // MARK: - Remote skills
 
     func fetchSkills(latest: Bool) {
-        var request = URLRequest(url: version.skillIndexURL(latest: latest))
+        guard let url = version.skillIndexURL(latest: latest) else {
+            remoteStatus = L10n.tr("web_access.invalid_url")
+            return
+        }
+        var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
         remoteStatus = latest ? "拉取最新…" : "拉取 v\(version.sdkVersion)…"

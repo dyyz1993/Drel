@@ -49,10 +49,14 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
     // 公开访问 Relay，供 View Controller 使用
     var testCases: BehaviorRelay<[ManifestTestCase]> { return testCasesRelay }
 
-    private let baseURL = FixturePaths.localBasePath + "/"
-
     // 预定义的测试用例
     private lazy var defaultTestCases: [ManifestTestCase] = {
+        guard let baseURL = URL(string: FixturePaths.localBasePath + "/"),
+              let blankPage = URL(string: "about:blank"),
+              let missingPage = URL(string: "custom://nonexistent-page/index.html") else {
+            WebBridgeLogger.shared.log(.error, "Invalid test manifest URL configuration")
+            return []
+        }
         var cases: [ManifestTestCase] = []
 
         cases.append(ManifestTestCase(
@@ -60,7 +64,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "1. 持久化测试 (有 AppID)",
             description: "使用 com.test.persistent，全量资源预下载后再展示，支持离线。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_with_id/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_with_id/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -68,7 +72,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "2. 持久化测试 (无 AppID)",
             description: "未配置 AppID，全量资源预下载，使用域名作为标识符。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_no_id/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_no_id/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -76,7 +80,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "3. 懒加载测试 (有 AppID)",
             description: "使用 com.test.lazy 标识符，页面加载后异步缓存资源。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)lazy_with_id/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("lazy_with_id/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -84,7 +88,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "4. 懒加载测试 (无 AppID)",
             description: "未配置 AppID，页面加载后异步缓存资源，使用域名作为标识符。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)lazy_no_id/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("lazy_no_id/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -92,7 +96,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "5. 最简 Manifest 测试",
             description: "仅包含必要的 resources 字段，验证框架的鲁棒性。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)minimal/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("minimal/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -100,7 +104,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "6. 版本更新测试 (V2)",
             description: "验证持久化模式下的版本覆盖安装逻辑 (2.0.0)。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)v2_update/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("v2_update/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -108,7 +112,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "7. 自动图标生成测试",
             description: "不配置 icon 字段，验证是否自动生成首字母图标。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)missing_icon/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("missing_icon/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -116,7 +120,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "8. 复杂路径资源测试",
             description: "验证深层嵌套目录（res/sub1/sub2/）下的资源同步。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)complex_resources/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("complex_resources/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -124,7 +128,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "9. 离线加载验证",
             description: "persistent: true，首次在线加载后杀 App + 飞行模式仍能从缓存加载。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_offline/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_offline/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -132,7 +136,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "10. 资源 404 处理",
             description: "manifest 声明了 res/missing.css 但文件不存在，验证框架优雅降级。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_missing_resource/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_missing_resource/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -140,7 +144,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "11. 增量更新 V1",
             description: "V1 缓存 common.js + v1only.js，后续 V2 增量更新测试的基础。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_incremental_v1/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_incremental_v1/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -148,7 +152,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "12. 增量更新 V2",
             description: "V2 保留 common.js，移除 v1only.js，新增 v2new.js，验证增量资源变化。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_incremental_v2/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_incremental_v2/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -156,7 +160,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "13. 大资源集下载",
             description: "10 个资源文件的批量下载完整性验证，测试下载中断恢复。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_large/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_large/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -164,7 +168,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "14. AppID 冲突测试 A",
             description: "appid=com.test.conflict，与冲突测试 B 共享 appid，验证缓存隔离。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_conflict_a/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_conflict_a/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -172,7 +176,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "15. AppID 冲突测试 B",
             description: "appid=com.test.conflict（与 A 相同），验证后加载者覆盖行为。",
             manifestFileName: "manifest.json",
-            manifestURL: URL(string: "\(baseURL)persistent_conflict_b/manifest.json")!
+            manifestURL: baseURL.appendingPathComponent("persistent_conflict_b/manifest.json")
         ))
 
         cases.append(ManifestTestCase(
@@ -180,7 +184,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "16. JSBridge 综合功能测试",
             description: "加载本地 test.html，测试定位、扫码、分享等所有 Bridge 接口。",
             manifestFileName: "test.html",
-            manifestURL: Bundle.main.url(forResource: "test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -188,7 +192,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "17. Bridge 核心接口测试",
             description: "加载 js_bridge_test.html，验证 Bark 风格的 Bridge 调用。",
             manifestFileName: "js_bridge_test.html",
-            manifestURL: Bundle.main.url(forResource: "js_bridge_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "js_bridge_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -196,7 +200,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "18. 触觉反馈测试",
             description: "加载 trigger_haptic.html，测试震动和触感反馈。",
             manifestFileName: "trigger_haptic.html",
-            manifestURL: Bundle.main.url(forResource: "trigger_haptic", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "trigger_haptic", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -204,7 +208,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "19. 网络请求测试",
             description: "加载 execute_network_test.html，测试通过 Bridge 发送网络请求。",
             manifestFileName: "execute_network_test.html",
-            manifestURL: Bundle.main.url(forResource: "execute_network_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "execute_network_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -212,7 +216,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "20. 导航控制测试",
             description: "加载 navigation_test.html，测试页面跳转和返回控制。",
             manifestFileName: "navigation_test.html",
-            manifestURL: Bundle.main.url(forResource: "navigation_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "navigation_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -220,7 +224,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "21. 权限申请测试",
             description: "加载 permissions_ui.html，测试位置、相机等权限申请。",
             manifestFileName: "permissions_ui.html",
-            manifestURL: Bundle.main.url(forResource: "permissions_ui", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "permissions_ui", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -228,7 +232,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "22. 综合测试大厅",
             description: "加载 main_test.html，包含所有功能的导航入口。",
             manifestFileName: "main_test.html",
-            manifestURL: Bundle.main.url(forResource: "main_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "main_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -236,7 +240,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "23. 性能基准测试",
             description: "加载 test_performance.html，测试 Bridge 调用性能和资源加载速度。",
             manifestFileName: "test_performance.html",
-            manifestURL: Bundle.main.url(forResource: "test_performance", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "test_performance", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -244,7 +248,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "24. 图片缓存测试",
             description: "加载 image_cache_test.html，验证图片资源缓存逻辑。",
             manifestFileName: "image_cache_test.html",
-            manifestURL: Bundle.main.url(forResource: "image_cache_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "image_cache_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -252,7 +256,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "25. Tab 缓存测试",
             description: "加载 tab_cache_test.html，验证多 Tab 场景下的资源缓存。",
             manifestFileName: "tab_cache_test.html",
-            manifestURL: Bundle.main.url(forResource: "tab_cache_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "tab_cache_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -260,7 +264,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "26. 图片加载测试",
             description: "加载 test_image_loading.html，测试多种格式图片的加载。",
             manifestFileName: "test_image_loading.html",
-            manifestURL: Bundle.main.url(forResource: "test_image_loading", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "test_image_loading", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -268,7 +272,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "27. Manifest 缓存验证",
             description: "加载 manifest_cache_test.html，验证 Manifest 资源的缓存状态。",
             manifestFileName: "manifest_cache_test.html",
-            manifestURL: Bundle.main.url(forResource: "manifest_cache_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "manifest_cache_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -276,7 +280,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "28. Manifest 功能验证",
             description: "加载 manifest_test.html，验证 Manifest 解析和资源映射。",
             manifestFileName: "manifest_test.html",
-            manifestURL: Bundle.main.url(forResource: "manifest_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "manifest_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -284,7 +288,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "29. 缓存策略演示",
             description: "加载 manifest_cache_demo.html，演示不同的资源缓存策略。",
             manifestFileName: "manifest_cache_demo.html",
-            manifestURL: Bundle.main.url(forResource: "manifest_cache_demo", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "manifest_cache_demo", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -292,7 +296,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "30. 综合演示页面",
             description: "加载 manifest_demo.html，展示框架的综合能力。",
             manifestFileName: "manifest_demo.html",
-            manifestURL: Bundle.main.url(forResource: "manifest_demo", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "manifest_demo", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -300,7 +304,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "31. 错误处理测试",
             description: "加载 error_page.html，验证框架对异常情况的处理。",
             manifestFileName: "error_page.html",
-            manifestURL: Bundle.main.url(forResource: "error_page", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "error_page", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -308,7 +312,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "32. 欢迎引导页",
             description: "加载 welcome.html，测试精美的欢迎引导界面。",
             manifestFileName: "welcome.html",
-            manifestURL: Bundle.main.url(forResource: "welcome", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "welcome", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -316,7 +320,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "33. 详细权限测试",
             description: "加载 permission-test.html，逐项测试 iOS 权限回调。",
             manifestFileName: "permission-test.html",
-            manifestURL: Bundle.main.url(forResource: "permission-test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "permission-test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -324,7 +328,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "34. 静态资源测试",
             description: "加载 static_test.html，验证 CSS/JS 等静态资源的加载。",
             manifestFileName: "static_test.html",
-            manifestURL: Bundle.main.url(forResource: "static_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "static_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -332,7 +336,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "35. 慢加载测试 (1s)",
             description: "加载 slow_resource_1s.html，验证页面加载超时处理。",
             manifestFileName: "slow_resource_1s.html",
-            manifestURL: Bundle.main.url(forResource: "slow_resource_1s", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "slow_resource_1s", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -340,7 +344,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "36. 慢加载测试 (3s)",
             description: "加载 slow_resource_3s.html，验证页面加载超时处理。",
             manifestFileName: "slow_resource_3s.html",
-            manifestURL: Bundle.main.url(forResource: "slow_resource_3s", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "slow_resource_3s", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -348,7 +352,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "37. 慢加载测试 (5s)",
             description: "加载 slow_resource_5s.html，验证页面加载超时处理。",
             manifestFileName: "slow_resource_5s.html",
-            manifestURL: Bundle.main.url(forResource: "slow_resource_5s", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "slow_resource_5s", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -356,7 +360,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "38. 测试索引页 (Hub)",
             description: "加载 test_hub.html，快速访问所有测试用例的入口。",
             manifestFileName: "test_hub.html",
-            manifestURL: Bundle.main.url(forResource: "test_hub", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "test_hub", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -364,7 +368,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "39. User-Agent 检测",
             description: "加载 ua_test.html，验证自定义 UA（版本、屏幕尺寸、倍率）是否生效。",
             manifestFileName: "ua_test.html",
-            manifestURL: Bundle.main.url(forResource: "ua_test", withExtension: "html") ?? URL(string: "about:blank")!
+            manifestURL: Bundle.main.url(forResource: "ua_test", withExtension: "html") ?? blankPage
         ))
 
         cases.append(ManifestTestCase(
@@ -372,7 +376,7 @@ class ManifestTestCasesViewModel: ViewModel, WKScriptMessageHandler {
             name: "40. 资源加载错误演示",
             description: "加载一个不存在的 custom:// 协议地址，演示自定义错误页面的显示。",
             manifestFileName: "error_demo",
-            manifestURL: URL(string: "custom://nonexistent-page/index.html")!  // [HOT] 直接使用完整URL，不用 deletingLastPathComponent
+            manifestURL: missingPage  // [HOT] 直接使用完整URL，不用 deletingLastPathComponent
         ))
 
         return cases
