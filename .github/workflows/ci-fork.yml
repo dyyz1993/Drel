@@ -165,10 +165,16 @@ jobs:
           ref: ${{ inputs.revision }}
           persist-credentials: false
 
+      - name: Select the latest installed Xcode 26 on macOS 15
+        if: inputs.image == 'macos-15'
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '26'
+
       - name: Prepare hosted Xcode toolchain
         run: |
           test "$(git -C candidate rev-parse HEAD)" = "$EXPECTED_SHA"
-          xcodebuild -version
+          echo "::notice::$(xcodebuild -version | paste -sd ' ' -), iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version), $(uname -m)"
           xcrun simctl list runtimes
           for tool in xcodegen:xcodegen pod:cocoapods rg:ripgrep; do
             command -v "${tool%:*}" || brew install "${tool#*:}"
