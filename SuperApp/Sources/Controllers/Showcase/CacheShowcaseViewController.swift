@@ -86,7 +86,8 @@ extension CacheShowcaseViewController: UITableViewDataSource, UITableViewDelegat
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch Section(rawValue: section)! {
+        guard let kind = Section(rawValue: section) else { return 0 }
+        switch kind {
         case .stats: return 6
         case .activity: return max(logEntries.count, 1)
         case .actions: return 3
@@ -94,7 +95,8 @@ extension CacheShowcaseViewController: UITableViewDataSource, UITableViewDelegat
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch Section(rawValue: section)! {
+        guard let kind = Section(rawValue: section) else { return nil }
+        switch kind {
         case .stats: return "Cache Statistics"
         case .activity: return "Recent Activity (\(logEntries.count))"
         case .actions: return "Actions"
@@ -102,7 +104,8 @@ extension CacheShowcaseViewController: UITableViewDataSource, UITableViewDelegat
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch Section(rawValue: indexPath.section)! {
+        guard let kind = Section(rawValue: indexPath.section) else { return UITableViewCell() }
+        switch kind {
         case .stats:
             let cell = tableView.dequeueReusableCell(withIdentifier: "StatCell", for: indexPath) as! StatCell
             let stats: [(String, String)] = [
@@ -142,7 +145,7 @@ extension CacheShowcaseViewController: UITableViewDataSource, UITableViewDelegat
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        switch Section(rawValue: indexPath.section)! {
+        switch Section(rawValue: indexPath.section) {
         case .actions: return 50
         default: return UITableView.automaticDimension
         }
