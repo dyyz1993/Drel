@@ -72,23 +72,23 @@ check "Store catalog excludes deferred chat, approval, critical and call example
 check "Push-address rotation revokes the exact server registration first" \
     "rg -q 'mux.HandleFunc\\(\"/unregister\", method\\(http\\.MethodPost, s\\.unregister\\)\\)' Server/native/main.go && rg -U -q 'revokeOfficialPush\\([[:space:][:print:]]*case \\.success:[[:space:][:print:]]*replaceLocalIdentity\\(\\)' SuperApp/Sources/Controllers/Settings/PWAAppCenterViewController.swift"
 check "Server and app agree on the native notification copy category" \
-    "rg -q 'aps\\[\"category\"\\] = \"DREL_COPY\"' Server/native/main.go && rg -q 'copyNotificationCategoryIdentifier = \"DREL_COPY\"' SuperApp/Sources/AppDelegate.swift"
+    "rg -q 'aps\\[\"category\"\\] = \"DREL_COPY\"' Server/native/main.go && rg -q 'copyNotificationCategoryIdentifier = \"DREL_COPY\"' SuperApp/Sources/Application/AppDelegate+Notifications.swift"
 check "Simulator fixture detects every forbidden global" \
     "rg -q 'messageHandlers\\.barkBridge' test_resources/drel-container-only-check.html"
 check "Store build excludes seeded demo messages" \
-    "rg -q '#if !DREL_CONTAINER_ONLY' SuperApp/Sources/Managers/TestDataSeeder.swift && rg -q '#if !DREL_CONTAINER_ONLY' SuperApp/Sources/Managers/TestDataSeeder+Entities.swift && rg -B 2 -A 2 'TestDataSeeder.populateIfNeeded' SuperApp/Sources/AppDelegate.swift | rg -q '#if !DREL_CONTAINER_ONLY'"
+    "rg -q '#if !DREL_CONTAINER_ONLY' SuperApp/Sources/Managers/TestDataSeeder.swift && rg -q '#if !DREL_CONTAINER_ONLY' SuperApp/Sources/Managers/TestDataSeeder+Entities.swift && rg -B 2 -A 2 'TestDataSeeder.populateIfNeeded' SuperApp/Sources/Application/AppDelegate+LaunchFixtures.swift | rg -q '#if !DREL_CONTAINER_ONLY'"
 check "Store Inbox exposes confirmed clear-all" \
     "rg -q 'inboxActionsButton.menu = UIMenu' SuperApp/Sources/Controllers/Tab/InboxViewController.swift && rg -q 'clearAllMessagesRelay.accept' SuperApp/Sources/Controllers/Tab/InboxViewController.swift && rg -q 'MessageEngine.shared.clearAllMessages' SuperApp/Sources/ViewModels/InboxViewModel.swift && rg -q 'removeAllDeliveredNotifications' SuperApp/Sources/ViewModels/InboxViewModel.swift && rg -F -q 'DefaultBadgeManager().setBadge(0)' SuperApp/Sources/ViewModels/InboxViewModel.swift"
 check "Store build excludes Bridge permission UI" \
     "rg -q '#if !DREL_CONTAINER_ONLY' SuperApp/Sources/Controllers/Settings/PWAPermissionCenterViewController.swift && rg -q '#if !DREL_CONTAINER_ONLY' SuperApp/Sources/Views/Settings/WebOriginGrantsView.swift"
 check "Store deep links allow only bounded HTTPS pages outside the trusted-app route" \
-    "rg -q 'Fail closed: only apps already trusted' SuperApp/Sources/Utilities/DrelExternalAppLinkOpener.swift && rg -q 'case .open.' SuperApp/Sources/AppDelegate.swift && rg -q 'targetURL\\.scheme.*https' SuperApp/Sources/AppDelegate.swift && rg -q 'rawValue\\.utf8\\.count <= 4096' SuperApp/Sources/AppDelegate.swift && ! rg -q 'webbridgekit://open\\?url' \"\$WBK_FW\"/Sources/Runtime/DrelExternalAppLink.swift"
+    "rg -q 'Fail closed: only apps already trusted' SuperApp/Sources/Utilities/DrelExternalAppLinkOpener.swift && rg -q 'case .open.' SuperApp/Sources/Application/AppDelegate+ExternalLinks.swift && rg -q 'targetURL\\.scheme.*https' SuperApp/Sources/Application/DrelExternalPageLink.swift && rg -q 'rawValue\\.utf8\\.count <= 4096' SuperApp/Sources/Application/DrelExternalPageLink.swift && ! rg -q 'webbridgekit://open\\?url' \"\$WBK_FW\"/Sources/Runtime/DrelExternalAppLink.swift"
 check "Component catalog is unavailable in Store builds" \
-    "rg -B 2 -A 1 'show-component-catalog' SuperApp/Sources/AppDelegate.swift | rg -q '#if !DREL_CONTAINER_ONLY'"
+    "rg -B 2 -A 1 'show-component-catalog' SuperApp/Sources/Application/AppDelegate+LaunchFixtures.swift | rg -q '#if !DREL_CONTAINER_ONLY'"
 check "Store build retains required SDK privacy prompts" \
     "rg -q 'Retain Required SDK Privacy Prompts for Store Build' project.yml && rg -q 'NSContactsUsageDescription' SuperApp/Sources/Info.plist"
 check "Self-hosted launch refresh never falls back to the official push service" \
-    "rg -U -q 'if let selfHosted = SelfHostedPushConfiguration\\.load\\(\\)[[:space:][:print:]]*PushNotificationManager\\.shared\\.activateSelfHostedPush' SuperApp/Sources/AppDelegate.swift && rg -q 'return' SuperApp/Sources/AppDelegate.swift"
+    "rg -U -q 'if let selfHosted = SelfHostedPushConfiguration\\.load\\(\\)[[:space:][:print:]]*PushNotificationManager\\.shared\\.activateSelfHostedPush' SuperApp/Sources/Application/AppDelegate+Notifications.swift && rg -q 'return' SuperApp/Sources/Application/AppDelegate+Notifications.swift"
 check "Self-hosted descriptor endpoints remain relative to their selected HTTPS origin" \
     "rg -q 'static func validatedEndpointPath' SuperApp/Sources/Services/SelfHostedPushConfiguration.swift && rg -q 'components.host == nil' SuperApp/Sources/Services/SelfHostedPushConfiguration.swift && rg -q 'static func endpointURL' SuperApp/Sources/Services/SelfHostedPushConfiguration.swift && rg -q 'endpointURL' SuperApp/Sources/Push/PushNotificationManager.swift"
 check "Removing a self-hosted server discards its local decryption identity" \
