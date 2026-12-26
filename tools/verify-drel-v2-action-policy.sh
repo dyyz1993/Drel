@@ -56,7 +56,7 @@ rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_158_MEDIA_PICK' || 
 CAPTURE_HOST="SuperApp/Sources/Views/ScreenshotAnnotation/ScreenshotAnnotationPresenter.swift"
 rg -q -F '#if DREL_159_SCREEN_CAPTURE' SuperApp/Sources/AppDelegate.swift || fail "screenshot capture allowlist gate missing"
 rg -q -F 'nativeActionAllowlist?.insert("captureScreenshot")' SuperApp/Sources/AppDelegate.swift || fail "screenshot capture action missing"
-rg -q -F 'WebCaptureHandler.annotationEditor = ' "$CAPTURE_HOST" || fail "screenshot annotation editor hook missing"
+rg -q -F 'WebCaptureHandler.annotatedEditor = ' "$CAPTURE_HOST" || fail "screenshot annotation editor hook missing"
 # The managed-actions branch ASSIGNS the allowlist list; any insert that runs
 # before that assignment is overwritten at runtime (1.5.9 build 174 shipped
 # exactly that: the string was in the binary and every gate was green, yet the
