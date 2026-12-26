@@ -121,7 +121,7 @@ say "Step 3 - how to start it"
 cat <<EOF
 
   Option A (relay only), Go binary:
-    bash tools/build-drel-selfhosted-native.sh
+    bash tools/selfhosted/build-native.sh
     scp Server/native/dist/drel-selfhosted root@server:/usr/local/bin/
     scp Server/native/drel-selfhosted.service root@server:/etc/systemd/system/
     ssh root@server 'mkdir -p /etc/drel-selfhosted/secrets'

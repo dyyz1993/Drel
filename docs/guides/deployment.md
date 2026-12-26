@@ -176,7 +176,7 @@ Go 1.23 静态编译，单文件，内存占用小于 20 MB，不需要 Docker�
 
 ```bash
 # 1. 在开发机交叉编译 Linux 二进制
-bash tools/build-drel-selfhosted-native.sh
+bash tools/selfhosted/build-native.sh
 
 # 2. 传到服务器
 scp Server/native/dist/drel-selfhosted root@server:/usr/local/bin/
@@ -505,7 +505,7 @@ xcodegen generate && pod install
 # 在 Xcode 里选你的 Team，插上手机运行
 
 # 服务器端
-bash tools/build-drel-selfhosted-package.sh --arch arm64 --domain hub.acme.com
+bash tools/selfhosted/build-package.sh --arch arm64 --domain hub.acme.com
 # 填好 drel.env 里的 TODO（APNS_TOPIC 必须是 com.acme.drel）
 ```
 
