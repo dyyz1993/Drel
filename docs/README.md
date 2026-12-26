@@ -81,7 +81,7 @@ tables below point to the remaining contracts and workflows.
 | [CHANGELOG.md](../CHANGELOG.md) | 每个版本的变更与验证证据 |
 | [docs/release/](release/) | 每个版本的发布材料（对外文案、审核说明、验证记录） |
 | [docs/adr/](adr/) | 架构决策记录 |
-| （设计计划保留在维护者的内部记录中） | — |
+| [跨仓库架构审查与重构顺序](architecture/refactoring-roadmap.md) | 实测对比、目录迁移、验收与回滚 |
 | [docs/verification/](verification/) | 模块可用性验证报告 |
 | [docs/testing/results/](testing/results/) | 回归测试与可视化证据 |
 | [docs/architecture/](architecture/) | 协议与架构说明 |
