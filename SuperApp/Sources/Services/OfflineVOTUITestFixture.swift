@@ -23,7 +23,7 @@ enum OfflineVOTUITestFixture {
     private static let origin = "https://api.example.invalid:8443"
     private static let packageURL = URL(
         string: "\(origin)/drel/v0.4.10.3/package.json"
-    )!
+    )
 
     static func installIfRequested() {
         guard ProcessInfo.processInfo.arguments.contains("--register-vot-offline-fixtures") else { return }
@@ -38,6 +38,7 @@ enum OfflineVOTUITestFixture {
     }
 
     private static func install() throws {
+        let packageURL = try Self.packageURL.unwrap()
         let manifestData = try data(from: packageURL)
         let manifest = try JSONDecoder().decode(PackageManifest.self, from: manifestData)
         let digest = sha256(manifestData)

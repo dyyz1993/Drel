@@ -21,12 +21,12 @@ struct SDKLabVersion: Equatable {
 
     var userAgentSuffix: String { "sdk=\(sdkVersion) app=\(appVersion)(\(build))" }
 
-    func skillURL(id: String) -> URL {
-        URL(string: "\(Self.skillSite)/skills/\(id)?v=\(sdkVersion)")!
+    func skillURL(id: String) -> URL? {
+        URL(string: "\(Self.skillSite)/skills/\(id)?v=\(sdkVersion)")
     }
 
-    func skillIndexURL(latest: Bool) -> URL {
-        URL(string: "\(Self.skillSite)/skills?v=\(latest ? "latest" : sdkVersion)")!
+    func skillIndexURL(latest: Bool) -> URL? {
+        URL(string: "\(Self.skillSite)/skills?v=\(latest ? "latest" : sdkVersion)")
     }
 }
 
