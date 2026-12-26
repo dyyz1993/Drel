@@ -40,6 +40,30 @@
 
 Swift 结果限于 Linux 的可移植 XCTest 子集和静态检查。仍需 macOS 验证完整 Xcode 工程、UI 截图、真机通知中心。下文保留审查基线与后续验收目标，便于核对已提交的修复。
 
+## 第三批 PR 与合并顺序
+
+这一批有 20 个独立 PR。优先评审下面两组生命周期修复。箭头表示依赖顺序，子 PR 只显示相对父分支的新增改动。合并父分支后将子 PR 更新到 main，复验差异并重跑检查。
+
+| 范围 | 评审顺序 | 重构前与候选结果 |
+|---|---|---|
+| 启动数据保护 | [SDK #41](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/41) → [Drel #154](https://github.com/dyyz1993/Drel/pull/154) → [Drel #157](https://github.com/dyyz1993/Drel/pull/157) → [Drel #164](https://github.com/dyyz1993/Drel/pull/164) | 进入拆分时 AppDelegate 有 1,269 行，拆分后 305 行。旧清理标记缺失或为 false 时可能批量删收藏及历史。移除全量重置后，两种 Store 编译条件下的数据保护测试 8/24 → 24/24。没有真实用户丢失记录的证据 |
+| 页面授权生命周期 | [SDK #42](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/42) → [SDK #47](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/47) → [SDK #53](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/53) | Bridge 主文件 1,351 → 495 行，保留 41 个处理器映射。去掉 3 处解包后独立处理迟到回调。跨来源用例中旧页和新页合计执行 2 → 1 次，旧页收到拒绝。隔离测试 7/14 → Debug 和 Release 各 14/14 |
+| 检查与契约 | [Drel #158](https://github.com/dyyz1993/Drel/pull/158)、[SDK #46](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/46) | 截图检查改查宿主实际安装的编辑器，临时移除挂钩时检查失败。网关 URL 测试区分同源查询与跨域请求，13/14 → 15/15，运行时策略不变 |
+| 依赖注入 | [SDK #43](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/43)、[SDK #44](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/44) | 单次重置恢复 2 → 7 个依赖。清单缓存的两条写入路径共用注入实例，直接访问全局存储 6 → 0 处，写入测试 1/4 → 4/4 |
+| 资源 | [SDK #45](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/45) | SwiftPM 实际列出的资源从 0 变为脚本、隐私清单和图标目录共 3 项。脚本缺失时不注册通道，Bundle 测试 5/5 |
+| 工具入口 | [Drel #146](https://github.com/dyyz1993/Drel/pull/146) → [Drel #159](https://github.com/dyyz1993/Drel/pull/159) | 6 个自托管脚本移入 tools/selfhosted，旧路径保留转发。旧测试 5/5，新旧命令各 7/7，构建产物按字节一致 |
+
+### 显式强制解包
+
+使用第二批的 SwiftLint 配置逐个导出分支计数。下表按互不重复的代码范围列出清理数量。合并候选树中 Drel 的应用和通知扩展从 91 降至 0，SDK 和模板从 40 降至 0。统计不涵盖强制类型转换、隐式解包声明或测试代码。
+
+| 范围 | 分支与本次清理数量 |
+|---|---|
+| Drel | [Drel #160](https://github.com/dyyz1993/Drel/pull/160) 示例分区 52，[Drel #161](https://github.com/dyyz1993/Drel/pull/161) OAuth 6，[Drel #162](https://github.com/dyyz1993/Drel/pull/162) 调试夹具与 Lab 23，[Drel #163](https://github.com/dyyz1993/Drel/pull/163) 界面、启动与推送 10 |
+| SDK | [SDK #47](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/47) Bridge 3，[SDK #48](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/48) 缓存淘汰 4，[SDK #49](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/49) 资源响应 9，[SDK #50](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/50) 模板 7，[SDK #51](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/51) 界面 7，[SDK #52](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/52) 匹配、目录与配置 10 |
+
+负容量缓存原来可触发崩溃，修复后四种淘汰策略在 0 和 -1 容量下均通过。缓存、匹配、网关和 Blob 响应隔离测试共 79/79。所有 Swift 结果来自 Linux。iOS 框架和系统服务在隔离测试中使用替身，完整应用、真机权限弹窗、真实数据库升级以及三种分发方式的资源加载仍需在 macOS 验证。SDK 的 PR 合并后，宿主再单独更新依赖版本。
+
 ## 审查基线与验收条件，按风险排序
 
 ### 1. 先消除误删除、误覆盖和假成功
