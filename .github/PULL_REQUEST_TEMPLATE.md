@@ -5,6 +5,20 @@ Brief description of changes.
 <!-- Link the issue or the changelog entry:
      CHANGELOG.md — every shipped change needs an entry with Scope / Verified / Evidence. -->
 
+## Before and after
+
+<!-- Use the same input on both revisions. For UI changes attach matching screenshots below.
+For directory moves compare target membership, resources and tests discovered.
+For services compare status, payload and side effects. Label unrun checks explicitly. -->
+
+Base SHA and test environment:
+
+| Scenario / input | Before | After | Reproduction or evidence |
+|---|---|---|---|
+| | | | |
+
+Compatibility and rollback:
+
 ## Verification Commands
 
 <!-- The CI "Repository Conventions" job runs these. They must pass locally too. -->
