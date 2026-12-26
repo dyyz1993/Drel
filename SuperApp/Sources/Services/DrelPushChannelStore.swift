@@ -93,6 +93,11 @@ final class DrelPushChannelStore {
         activeChannel(officialPushURL: officialPushURL).kind == .selfHosted
     }
 
+    /// Use the same scope when displaying and mutating the inbox.
+    var inboxChannelID: String {
+        UserDefaults.standard.string(forKey: selectedChannelKey) ?? Self.officialChannelID
+    }
+
     /// Messages the currently selected channel should show. The official
     /// view keeps untagged legacy records (they predate the self-hosted
     /// source contract); a self-hosted view shows only that relay's
@@ -111,9 +116,8 @@ final class DrelPushChannelStore {
             }
             return true
         }
-        guard let selected = UserDefaults.standard.string(forKey: selectedChannelKey),
-              selected != Self.officialChannelID
-        else {
+        let selected = inboxChannelID
+        if selected == Self.officialChannelID {
             return messages.filter { isOfficialChannel($0.payload.channel) }
         }
         return messages.filter { $0.payload.channel == selected }
