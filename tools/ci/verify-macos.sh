@@ -2,19 +2,25 @@
 # Run from the checkout under test. The driver can live in a separate checkout.
 set -euo pipefail
 export COCOAPODS_DISABLE_STATS=true
-# The build job has already generated this workspace and compiled Debug.
-if (( $# > 1 )) || [[ -n "${1:-}" && ${1:-} != --unit-tests-only ]]; then
-    echo "usage: $0 [--unit-tests-only]" >&2
-    exit 2
-fi
-units_only=false
-if [[ ${1:-} == --unit-tests-only ]]; then units_only=true; fi
+# The PR build job already generated the workspace in unit-only mode.
+# Only the two separate steps on a disposable GitHub VM hand off a device.
+mode=${1:-}
+case "$mode" in
+    ""|--unit-tests-only) ;;
+    --prepare-tests|--run-tests)
+        [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || exit 2 ;;
+    *) echo "Unknown verification mode" >&2; exit 2 ;;
+esac
+(( $# <= 1 )) || exit 2
 sha=$(git rev-parse HEAD)
 [[ "$sha" == "${EXPECTED_SHA:-$sha}" ]] || { echo 'Unexpected source revision' >&2; exit 1; }
 out="$PWD/build/verification"
 mkdir -p "$out"
 report="$out/results.md"
-if [[ -e "$report" ]]; then
+if [[ $mode == --run-tests ]]; then
+    [[ -f "$report" && $(head -n 1 "$report") == "## Simulator verification for $sha" ]] ||
+        { echo "Missing build report for this revision" >&2; exit 1; }
+elif [[ -e "$report" ]]; then
     echo 'Use a fresh checkout to avoid mixing results from different runs.' >&2
     exit 1
 fi
@@ -24,28 +30,30 @@ report_line() {
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"; fi
 }
 
-report_line "## Simulator verification for $sha"
-report_line "$(xcodebuild -version | paste -sd ' ' -)"
-report_line "iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version)"
-pin=$(cat framework-revision.txt)
-[[ "$pin" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid framework revision' >&2; exit 1; }
 export WBK_FRAMEWORK_PATH=../WebBridgeKit-Framework
-if [[ ! -e "$WBK_FRAMEWORK_PATH" ]]; then
-    git init -q "$WBK_FRAMEWORK_PATH"
-    git -C "$WBK_FRAMEWORK_PATH" fetch -q --depth 1 https://github.com/dyyz1993/WebBridgeKit-Framework.git "$pin"
-    git -C "$WBK_FRAMEWORK_PATH" checkout -q --detach FETCH_HEAD
-fi
-if [[ $(git -C "$WBK_FRAMEWORK_PATH" rev-parse HEAD) != "$pin" ]] ||
-   [[ -n $(git -C "$WBK_FRAMEWORK_PATH" status --porcelain) ]]; then
-    echo 'The adjacent SDK must be clean and match framework-revision.txt. Use a fresh checkout.' >&2
-    exit 1
-fi
-report_line "WebBridgeKit $pin"
-if ! $units_only; then
-    xcodegen generate
-    pod install
-fi
-bash tools/verify-project-generated.sh
+prepare_workspace() {
+    report_line "## Simulator verification for $sha"
+    report_line "$(xcodebuild -version | paste -sd ' ' -)"
+    report_line "iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version)"
+    pin=$(cat framework-revision.txt)
+    [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || { echo 'Invalid framework revision' >&2; exit 1; }
+    if [[ ! -e "$WBK_FRAMEWORK_PATH" ]]; then
+        git init -q "$WBK_FRAMEWORK_PATH"
+        git -C "$WBK_FRAMEWORK_PATH" fetch -q --depth 1 https://github.com/dyyz1993/WebBridgeKit-Framework.git "$pin"
+        git -C "$WBK_FRAMEWORK_PATH" checkout -q --detach FETCH_HEAD
+    fi
+    if [[ $(git -C "$WBK_FRAMEWORK_PATH" rev-parse HEAD) != "$pin" ]] ||
+       [[ -n $(git -C "$WBK_FRAMEWORK_PATH" status --porcelain) ]]; then
+        echo 'The adjacent SDK must be clean and match framework-revision.txt. Use a fresh checkout.' >&2
+        exit 1
+    fi
+    report_line "WebBridgeKit $pin"
+    if [[ $mode != --unit-tests-only ]]; then
+        xcodegen generate
+        pod install
+    fi
+    bash tools/verify-project-generated.sh
+}
 workspace=Drel.xcworkspace
 
 # The same destination and DerivedData are reused within one revision only.
@@ -65,7 +73,7 @@ run_xcode() {
             sed 's/%/%25/g; s/^/::error::/' || true
         tail -n 20 "$log"
     fi
-    if [[ $1 == test ]]; then
+    if [[ $1 == test-without-building ]]; then
         if ! xcrun xcresulttool get test-results summary --path "$bundle" > "$out/$name.json" ||
            ! python3 - "$out/$name.json" "$name" "$report" <<'PY'
 import json, os, sys
@@ -95,19 +103,10 @@ PY
     fi
 }
 
-if ! $units_only; then
-    for cfg in Debug Release Drel15Release; do
-        run_xcode "Drel-$cfg" build -scheme Drel -configuration "$cfg" \
-            -destination 'generic/platform=iOS Simulator'
-    done
-fi
-if [[ -f tools/test-launch-data-preservation.sh ]]; then
-    bash tools/test-launch-data-preservation.sh
-fi
-
 # Create a disposable device compatible with an installed runtime. Never erase
 # or change a developer's existing simulator, including on a local Mac.
-udid=$(python3 - <<'PY'
+create_device() {
+    python3 - <<'PY'
 import json, os, subprocess, sys
 
 def simctl(*args):
@@ -129,14 +128,13 @@ _, runtime, model = max(options)
 print(f"Testing on {runtime} {model}", file=sys.stderr)
 print(simctl("create", f"PR-check-{os.getpid()}", model, runtime))
 PY
-)
-[[ "$udid" =~ ^[A-Fa-f0-9-]{36}$ ]] || { echo 'Could not create simulator' >&2; exit 1; }
+}
 cleanup() {
     xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
     xcrun simctl delete "$udid" || true
 }
-trap cleanup EXIT
-python3 - "$udid" <<'PY'
+seed_language() {
+    python3 - "$udid" <<'PY'
 import plistlib, sys
 from pathlib import Path
 prefs = Path.home() / "Library/Developer/CoreSimulator/Devices" / sys.argv[1] / "data/Library/Preferences/.GlobalPreferences.plist"
@@ -145,21 +143,56 @@ values = plistlib.loads(prefs.read_bytes()) if prefs.exists() else {}
 values.update(AppleLanguages=["zh-Hans"], AppleLocale="zh_CN")
 prefs.write_bytes(plistlib.dumps(values, fmt=plistlib.FMT_BINARY))
 PY
+}
+
+if [[ $mode == --run-tests ]]; then
+    udid=${PREPARED_DEVICE:-}
+else
+    prepare_workspace
+    if [[ $mode != --unit-tests-only ]]; then
+        for cfg in Debug Release Drel15Release; do
+            run_xcode "Drel-$cfg" build -scheme Drel -configuration "$cfg" \
+                -destination 'generic/platform=iOS Simulator'
+        done
+    fi
+    if [[ -f tools/test-launch-data-preservation.sh ]]; then
+        bash tools/test-launch-data-preservation.sh
+    fi
+    udid=$(create_device)
+fi
+uuid_pattern='^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$'
+[[ "$udid" =~ $uuid_pattern ]] ||
+    { echo 'Invalid temporary simulator ID' >&2; exit 1; }
+trap cleanup EXIT
+destination="platform=iOS Simulator,id=$udid"
+if [[ $mode != --run-tests ]]; then
+    # The Drel scheme contains both bundles. Compile once with the device
+    # off, then run the two filters against that same build and destination.
+    seed_language
+    prior=$failures
+    run_xcode DrelTestBundles build-for-testing -scheme Drel -configuration Debug \
+        -destination "$destination" -jobs 2
+    if [[ $failures != "$prior" ]]; then exit 1; fi
+    if [[ $mode == --prepare-tests ]]; then
+        echo "device_id=$udid" >> "$GITHUB_OUTPUT"
+        trap - EXIT
+        exit "$failures"
+    fi
+fi
 python3 - "$udid" <<'PY'
 import subprocess, sys
 subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], timeout=300, check=True)
 PY
-destination="platform=iOS Simulator,id=$udid"
 # Only start fixture services automatically on a disposable hosted VM.
 if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
     # Revisions before the Go port cleanup still use SWIFT_PORT for status.
     SWIFT_PORT=8080 bash scripts/services.sh start
     SWIFT_PORT=8080 bash scripts/services.sh verify
 fi
-run_xcode DrelTests test -scheme Drel -configuration Debug \
+run_xcode DrelTests test-without-building -scheme Drel -configuration Debug \
     -destination "$destination" -parallel-testing-enabled NO -only-testing:DrelTests
-if ! $units_only; then
-    run_xcode DrelSmokeTests test -scheme DrelUITests -configuration Debug \
+if [[ $mode != --unit-tests-only ]]; then
+    run_xcode DrelSmokeTests test-without-building -scheme Drel -configuration Debug \
         -destination "$destination" -parallel-testing-enabled NO -only-testing:DrelUITests/DrelSmokeTests
 fi
 if [[ $failures != 0 ]]; then
