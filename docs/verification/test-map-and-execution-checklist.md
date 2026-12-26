@@ -69,8 +69,8 @@ This document is the task-assignment checklist for agents or humans. Each row sh
 | --- | --- | --- | --- | --- | --- |
 | D-001 | Settings -> 协议跳转工具 | `DeepLinkHomeView.swift`, `DeepLinkHomeViewModel.swift` | `ModuleAvailabilityTests.testSettingsDebugCenterAndDeepLinksAreReachable` | Deep Link tool opens | Covered |
 | D-002 | Links -> 校验 open URL | `DeepLinkHomeViewModel.validateOpenScheme()` | `ModuleAvailabilityTests.testSettingsDebugCenterAndDeepLinksAreReachable` | Result panel contains `协议链接合法` and `cache-showcase.html` | Covered |
-| D-003 | External `webbridgekit://tab?index=2` | `SuperApp/Sources/AppDelegate.swift` | `xcrun simctl openurl ...` in availability report | App switches to Bridge tab | Covered on simulator with first-open confirmation caveat |
-| D-004 | External `webbridgekit://open?...` | `AppDelegate.swift`, `WebAccessViewController.swift` | `xcrun simctl openurl ...` in availability report | Opens WebBrowser with target page | Covered on simulator |
+| D-003 | External `webbridgekit://tab?index=2` | `SuperApp/Sources/Application/AppDelegate+ExternalLinks.swift` | `xcrun simctl openurl ...` in availability report | App switches to Bridge tab | Covered on simulator with first-open confirmation caveat |
+| D-004 | External `webbridgekit://open?...` | `Application/AppDelegate+ExternalLinks.swift`, `WebAccessViewController.swift` | `xcrun simctl openurl ...` in availability report | Opens WebBrowser with target page | Covered on simulator |
 | D-005 | Historical command token generation | Historical Swift routes and tests (removed 2026-11-28); Worker/Node compatibility remains separate | `bash tools/verify-legacy-backend.sh` | URL-safe token payload decodes without `+`, `/`, or `=` padding | Historical route evidence; do not run `swift test` |
 | D-006 | Command parser security | `Tests/CommandParserTests/CommandDecoderTests.swift`, `HMACSignatureVerifierTests.swift` | `xcodebuild test -scheme CommandParserTests` if available, or full test matrix | Invalid signature / malformed payload rejected | Covered by parser tests when scheme is run |
 
