@@ -89,7 +89,6 @@ final class PWAPermissionTests: XCTestCase {
         XCTAssertTrue(element("homeShortcut.guide").waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["放到 iPhone 主屏幕"].exists)
         XCTAssertTrue(app.buttons["打开 Safari 入口页"].exists)
-        Thread.sleep(forTimeInterval: 0.5)
         let guideScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         guideScreenshot.name = "iphone-home-screen-shortcut-guide-link"
         guideScreenshot.lifetime = .keepAlways
@@ -101,7 +100,6 @@ final class PWAPermissionTests: XCTestCase {
                 .firstMatch.exists,
             "The guide should say that Drel cannot silently install a Home Screen icon"
         )
-        Thread.sleep(forTimeInterval: 0.5)
         let workflowScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         workflowScreenshot.name = "iphone-home-screen-shortcut-guide-workflow"
         workflowScreenshot.lifetime = .keepAlways
@@ -155,7 +153,6 @@ final class PWAPermissionTests: XCTestCase {
         XCTAssertTrue(element("homeShortcut.guide").waitForExistence(timeout: 4))
         let openEntry = app.buttons["打开 Safari 入口页"]
         XCTAssertTrue(openEntry.waitForExistence(timeout: 12), "主屏幕入口流程应提供 HTTPS 入口页")
-        Thread.sleep(forTimeInterval: 0.5)
         let guideScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         guideScreenshot.name = "iphone-home-screen-desktop-entry"
         guideScreenshot.lifetime = .keepAlways
@@ -165,7 +162,6 @@ final class PWAPermissionTests: XCTestCase {
         openEntry.tap()
         let finish = app.buttons["我已添加，完成"]
         XCTAssertTrue(finish.waitForExistence(timeout: 6), "打开入口后按钮应变为「我已添加，完成」")
-        Thread.sleep(forTimeInterval: 0.5)
         let finishScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         finishScreenshot.name = "iphone-home-screen-guide-merged-button-done-state"
         finishScreenshot.lifetime = .keepAlways
@@ -173,7 +169,11 @@ final class PWAPermissionTests: XCTestCase {
 
         // Safari 往返后 sheet 重新渲染需要时间；点击失败时重试一次。
         app.activate()
-        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: finish
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
         finish.tap()
         if element("homeShortcut.guide").exists {
             finish.tap()
@@ -483,7 +483,6 @@ final class PWAPermissionTests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        sleep(1)
         snap("immersive-collapsed-no-top-right")
 
         // The edge capsule is a UIControl without per-cell accessibility
@@ -491,14 +490,16 @@ final class PWAPermissionTests: XCTestCase {
         let expanded = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.19))
         expanded.tap()
         let more = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.19))
-        sleep(1)
+        let controlsVisible = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "打开更多功能"), object: capsule
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [controlsVisible], timeout: 5), .completed)
         snap("immersive-capsule-expanded-more")
         more.tap()
 
         let permissionItem = app.buttons["权限与能力"]
         XCTAssertTrue(permissionItem.waitForExistence(timeout: 5))
         XCTAssertEqual(capsule.label, "显示浏览器控制条")
-        sleep(1)
         snap("immersive-more-function-list")
         app.buttons["关闭功能菜单"].tap()
         XCTAssertFalse(permissionItem.waitForExistence(timeout: 1))
@@ -515,7 +516,6 @@ final class PWAPermissionTests: XCTestCase {
         permissionItem.tap()
 
         XCTAssertTrue(element("pwa-permission.headerCard").waitForExistence(timeout: 5))
-        sleep(1)
         snap("immersive-permission-center")
         // 未授权能力不再渲染行，中心此时应为空授权态
         XCTAssertFalse(element("pwa-permission.capability.bluetooth").exists)
@@ -559,6 +559,12 @@ final class PWAPermissionTests: XCTestCase {
             XCTAssertTrue(item.waitForExistence(timeout: 5))
             item.tap()
         }
+        func waitForMenuDismissal() {
+            let dismissed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"), object: app.buttons["隐藏导航栏"]
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        }
         openMenu()
         app.buttons["复制链接"].tap()
         let toast = app.staticTexts["链接已复制"]
@@ -583,7 +589,7 @@ final class PWAPermissionTests: XCTestCase {
         } else {
             app.buttons["取消"].tap()
         }
-        sleep(2)
+        waitForMenuDismissal()
         let shownScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shownScreenshot.name = "browser-status-shown"
         shownScreenshot.lifetime = .keepAlways
@@ -591,7 +597,7 @@ final class PWAPermissionTests: XCTestCase {
         browserMenu.tap()
         XCTAssertTrue(app.buttons["隐藏状态栏"].waitForExistence(timeout: 5))
         app.buttons["隐藏状态栏"].tap()
-        sleep(2)
+        waitForMenuDismissal()
         let hiddenScreenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         hiddenScreenshot.name = "browser-status-hidden"
         hiddenScreenshot.lifetime = .keepAlways

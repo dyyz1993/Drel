@@ -46,7 +46,7 @@ final class FavoriteFlowTests: XCTestCase {
         let moreButton = app.buttons["browser.moreButton"]
         XCTAssertTrue(moreButton.waitForExistence(timeout: 20), "浏览器壳没有出现（无 ⋯ 菜单按钮）")
         XCTAssertEqual(app.buttons.matching(identifier: "browser.moreButton").count, 1, "右上角 ⋯ 入口必须出现且仅出现一次")
-        sleep(3) // 等 didFinish + tab 隐藏动画结束
+        waitForDismissal(app.tabBars.firstMatch)
         XCTAssertFalse(app.tabBars.firstMatch.exists, "打开网页后底部 tab 没有隐藏")
         captureScreenshot(named: "04-web-shell")
 
@@ -58,7 +58,7 @@ final class FavoriteFlowTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(panelTile.waitForExistence(timeout: 4), "⋯ 面板没有弹出")
         moreButton.tap()
-        sleep(1) // 等收起动画结束
+        waitForDismissal(panelTile)
         XCTAssertFalse(
             app.buttons["收藏页面"].firstMatch.exists || app.buttons["取消收藏"].firstMatch.exists,
             "重复点 ⋯ 出现了叠加面板"
@@ -68,7 +68,8 @@ final class FavoriteFlowTests: XCTestCase {
         if favOn.waitForExistence(timeout: 5) {
             captureScreenshot(named: "07-menu-favorited")
             favOn.tap()
-            sleep(2) // 等「已取消收藏」HUD 消失，避免吞掉 ⋯ 按钮的 tap
+            waitForDismissal(favOn)
+            waitForDismissal(app.staticTexts["已取消收藏"])
             moreButton.tap()
             let favOffRetry = app.buttons["收藏页面"].firstMatch
             if !favOffRetry.waitForExistence(timeout: 4) {
@@ -77,15 +78,16 @@ final class FavoriteFlowTests: XCTestCase {
             XCTAssertTrue(favOffRetry.waitForExistence(timeout: 4), "菜单没再次弹出")
             captureScreenshot(named: "07-menu-not-favorited")
             favOffRetry.tap()
+            waitForDismissal(favOffRetry)
         } else {
             captureScreenshot(named: "07-menu-not-favorited")
             let favOff = app.buttons["收藏页面"].firstMatch
             XCTAssertTrue(favOff.exists, "底部菜单里没有收藏页面")
             favOff.tap()
-            sleep(1)
+            waitForDismissal(favOff)
             captureScreenshot(named: "09-after-fav-tap")
         }
-        sleep(2) // 等「已收藏」HUD 消失，避免吞掉下一次点击
+        waitForDismissal(app.staticTexts["已收藏"])
 
         // 5. 返回退出网页（tab 回显）→ 切设置 → 收藏夹验证（行可能折叠在屏幕外，滚动查找）
         let backButton = app.navigationBars.buttons.element(boundBy: 0)
@@ -126,6 +128,13 @@ final class FavoriteFlowTests: XCTestCase {
         // 面板无取消按钮，点遮罩关闭
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         XCTAssertFalse(app.buttons["取消收藏"].waitForExistence(timeout: 3), "点遮罩后面板没有关闭")
+    }
+
+    private func waitForDismissal(_ element: XCUIElement) {
+        let dismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     }
 
     private func captureScreenshot(named name: String) {
