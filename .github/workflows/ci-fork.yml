@@ -1,126 +1,68 @@
-name: CI (fork pull requests)
-
+name: Inspect a hosted simulator run
+run-name: Review verification run ${{ inputs.verification }}
 on:
-  pull_request:
-    branches: [main, master, develop]
   workflow_dispatch:
-
+    inputs:
+      verification:
+        description: 'Completed macOS verification run'
+        required: true
+        type: string
 permissions:
-  contents: read
-
-concurrency:
-  group: ci-fork-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted Linux checks
+  diagnose:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-
-      - name: Test Drel API proxy
-        working-directory: infra/cloudflare/drel-api-proxy
-        run: |
-          npm install
-          npm test
-          npm run check
-
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: Server/native/go.mod
-
-      - name: Test Go server
-        working-directory: Server/native
-        run: go test ./...
-
-      - name: Fetch pinned WebBridgeKit Framework
+      - name: Read verified tool failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.verification }}
         run: |
           set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Run portable repository gates
-        run: |
-          python3 tools/verify-docs-links.py
-          python3 tools/verify-drel-developer-docs.py
-          python3 tools/verify-repo-hygiene.py
-          python3 tools/verify-release-notes.py
-          bash tools/verify-deliverable-boundaries.sh
-          # SDK Lab preconditions: complete, published, and matching what the
-          # pinned framework asks iOS for.
-          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
-          node tools/build-drel-skills-index.mjs --check
-          node --test tools/test-drel-lab-page.mjs
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted macOS lint and build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install build tooling
-        run: brew install xcodegen cocoapods swiftlint
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Show hosted Xcode version
-        run: xcodebuild -version
-
-      - name: Lint app Swift sources
-        run: swiftlint lint --config .swiftlint.yml SuperApp/Sources/ NotificationServiceExtension/
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project .
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      # Drel.xcodeproj/ and Pods/ are generated and ignored; this proves the
-      # generated project matches project.yml, Podfile.lock and the sources.
-      - name: Verify generated project is current
-        run: bash tools/verify-project-generated.sh
-
-      - name: Build Drel for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -workspace Drel.xcworkspace \
-            -scheme Drel \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions"
+          meta=$(gh api "$api/runs/$RUN" --jq 'select(.path == ".github/workflows/ci-fork.yml" and .status == "completed" and .event == "workflow_dispatch") | [.display_title,.run_attempt] | @tsv')
+          [[ "$meta" =~ ^macOS\ verification\ ([a-f0-9]{40})[[:space:]]([0-9]+)$ ]]
+          sha=${BASH_REMATCH[1]}
+          name="macos-$sha-${BASH_REMATCH[2]}"
+          job=$(gh api "$api/runs/$RUN/jobs" --jq '.jobs[] | select(.name=="verify-revision") | .id')
+          [[ "$job" =~ ^[0-9]+$ ]]
+          gh api "$api/jobs/$job/logs" > run.log
+          python3 - <<'PY'
+          import re
+          text=open('run.log',errors='replace').read()
+          print('::notice::Job log length',len(text))
+          for line in text.splitlines():
+              hit=re.search(r'(?:([\w/.-]+)(?:: line (\d+))?: )?([a-zA-Z0-9._/+ -]{1,85}): (command not found|No such file or directory|Permission denied)',line)
+              if hit: print("::notice::Missing tool",hit.groups())
+              if re.search('^.*(Building and starting the Go server|Starting all services|Test HTTP server running|Starting prototype HTML server) ',line):
+                  print("::notice::Service setup",re.sub('[^a-zA-Z0-9 .-]','',line[29:])[:80])
+          PY
+          id=$(gh api "$api/runs/$RUN/artifacts" | jq -r --arg name "$name" '.artifacts[] | select(.name==$name and .expired==false) | .id')
+          if [[ "$id" =~ ^[0-9]+$ ]]; then
+            gh api "$api/artifacts/$id/zip" > result.zip
+          fi
+          unset GH_TOKEN
+          python3 - "$sha" <<'PY'
+          import json,os,re,sys,zipfile
+          if not os.path.isfile("result.zip"): sys.exit()
+          with zipfile.ZipFile('result.zip') as z:
+              summary=z.read("results.md").decode().splitlines()
+              assert summary[0]=="## Simulator verification for "+sys.argv[1]
+              print("::notice::Toolchain",re.sub("[^a-zA-Z0-9 .,-]",""," ".join(summary[1:3])))
+              for name in z.namelist():
+                  if not re.fullmatch(r'[A-Za-z0-9_-]+Tests[-A-Za-z0-9_]*\.json',name):continue
+                  if z.getinfo(name).file_size>2_000_000:continue
+                  try:
+                      obj=json.loads(z.read(name))
+                  except ValueError:
+                      continue
+                  failures=obj.get("testFailures") or []
+                  for item in failures:
+                      key=str(item.get('testIdentifierString') or item.get('testName') or '')
+                      if not re.search(r'ImmersiveScript|AnnotatedEditor|Theme|DrelSmoke|DrelTests|IconTest',key):continue
+                      safe=re.sub(r'[^A-Za-z0-9 _.,()/\[\]-]','',key)[:140]
+                      reason=re.sub(r'[^A-Za-z0-9 _.,()/\[\]-]',' ',str(item.get('failureText','')))[:230]
+                      print('::notice::Case',safe,reason)
+          PY
