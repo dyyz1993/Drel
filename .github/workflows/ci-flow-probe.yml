@@ -1,0 +1,180 @@
+name: Flow probe (an experiment, not a gate)
+
+# Which is it that keeps the smoke legs' tests from starting on the hosted
+# image of 2026-12-16: the legs' flow (build, boot the simulator by hand with
+# `prepare`, `test-without-building`) or their suites? Three jobs, started
+# together, each answering one line of this:
+#
+#   legs' flow   + UIFidelityTests        the flow, on a suite that passes
+#   legs' flow   + DrelSmokeTests         the flow, on one of its own suites
+#   UI fidelity's flow + SDKLabExperienceTests   `xcodebuild test` booting the
+#                                                simulator, on a leg's suite
+#
+# The UI fidelity job passes on that image; the two smoke legs have not since
+# it. While the tests run, the runner's memory, swap, load and six largest
+# processes are sampled every twenty seconds: on 2026-12-26 a leg's runner
+# took seven minutes to upload 210 KB right after its test step was cut, and
+# then ran its last steps in seconds.
+#
+# This workflow runs only on the branch that carries it and is not to be
+# merged. Opened on 2026-12-26 for PR #144.
+
+on:
+  push:
+    branches: [ci/probe-flow-**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flow:
+    name: ${{ matrix.title }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - title: Probe - legs flow, UI fidelity suite
+            flow: legs
+            suites: UIFidelityTests
+            prefix: probe-legs-flow-fidelity-suite
+          - title: Probe - legs flow, smoke suite
+            flow: legs
+            suites: DrelSmokeTests
+            prefix: probe-legs-flow-smoke-suite
+          - title: Probe - UI fidelity flow, lab suite
+            flow: fidelity
+            suites: SDKLabExperienceTests
+            prefix: probe-fidelity-flow-lab-suite
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Project
+        uses: ./.github/actions/setup-project
+        env:
+          WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Find the simulator
+        id: prep
+        run: |
+          set -euo pipefail
+          bash tools/ci-simulator.sh shutdown
+          xcodebuild -version
+          DESTINATION="$(bash tools/ci-simulator.sh within 300 -- xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
+          if [ -z "$DESTINATION" ]; then
+            echo "::error::No available iOS Simulator device"
+            exit 1
+          fi
+          echo "Using $DESTINATION"
+          echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+          echo "udid=${DESTINATION#id=}" >> "$GITHUB_OUTPUT"
+
+      # The smoke legs' build step, as it is on the pull request.
+      - name: Build for testing (legs flow)
+        if: matrix.flow == 'legs'
+        timeout-minutes: 45
+        env:
+          CI: "true"
+        run: |
+          set -o pipefail
+          mkdir -p build/test-results
+          STARTED=$SECONDS
+          if bash tools/ci-xcodebuild-watchdog.sh --log build/test-results/xcodebuild-build.log -- xcodebuild build-for-testing \
+            -workspace Drel.xcworkspace \
+            -derivedDataPath build/DerivedData \
+            -scheme Drel \
+            -destination "${{ steps.prep.outputs.destination }}" \
+            -configuration Debug \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty --color; then
+            echo "✅ Built in $((SECONDS - STARTED)) s"
+          else
+            STATUS=$?
+            echo "::error::The build did not finish (exit $STATUS) after $((SECONDS - STARTED)) s"
+            exit 1
+          fi
+
+      # The smoke legs' `prepare`: boot, the UI test subsystem's logging off,
+      # a fixed location.
+      - name: Prepare the simulator (legs flow)
+        if: matrix.flow == 'legs'
+        timeout-minutes: 10
+        run: |
+          STARTED=$SECONDS
+          bash tools/ci-simulator.sh prepare "${{ steps.prep.outputs.udid }}"
+          echo "prepared in $((SECONDS - STARTED)) s"
+
+      # What the runner looks like while the tests run, every twenty seconds.
+      # The sampler is stopped by its process number, which is kept here.
+      - name: Sample the runner while the tests run
+        run: |
+          mkdir -p build/test-results
+          nohup bash -c 'while true; do { date -u +%H:%M:%SZ; uptime; sysctl vm.swapusage; memory_pressure 2>/dev/null | tail -3; ps -Ao rss,pcpu,comm | sort -rn | head -6; } >> build/test-results/samples.log 2>&1; sleep 20; done' >/dev/null 2>&1 &
+          echo $! > build/test-results/sampler.pid
+          echo "sampler pid $!"
+
+      - name: Run the tests
+        timeout-minutes: 55
+        env:
+          CI: "true"
+          VERB: ${{ matrix.flow == 'legs' && 'test-without-building' || 'test' }}
+        run: |
+          set -o pipefail
+          mkdir -p build/test-results
+          ONLY=()
+          for SUITE in ${{ matrix.suites }}; do ONLY+=("-only-testing:DrelUITests/$SUITE"); done
+          echo "=== $(date -u +%H:%M:%SZ) xcodebuild $VERB ${{ matrix.suites }}"
+          STARTED=$SECONDS
+          if bash tools/ci-xcodebuild-watchdog.sh --log build/test-results/raw.log -- xcodebuild "$VERB" \
+            -workspace Drel.xcworkspace \
+            -derivedDataPath build/DerivedData \
+            -scheme Drel \
+            -destination "${{ steps.prep.outputs.destination }}" \
+            -configuration Debug \
+            -resultBundlePath build/test-results/ProbeResults-attempt-1.xcresult \
+            "${ONLY[@]}" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty --color --report junit --output build/test-results/junit.xml; then
+            echo "✅ Tests passed in $((SECONDS - STARTED)) s"
+          else
+            STATUS=$?
+            echo "::error::The tests did not pass (exit $STATUS) after $((SECONDS - STARTED)) s"
+            exit 1
+          fi
+
+      - name: Stop the sampler and record the runner's state
+        if: always()
+        timeout-minutes: 3
+        run: |
+          if [ -f build/test-results/sampler.pid ]; then
+            kill "$(cat build/test-results/sampler.pid)" 2>/dev/null || true
+          fi
+          sleep 1
+          { date -u; uptime; sysctl vm.swapusage; sysctl hw.memsize; memory_pressure 2>/dev/null | tail -4; df -h / | tail -1; } > build/test-results/runner-state.txt 2>&1 || true
+          wc -l build/test-results/samples.log || true
+
+      - name: Upload what was recorded
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.prefix }}
+          path: |
+            build/test-results/samples.log
+            build/test-results/runner-state.txt
+            build/test-results/raw.log
+            build/test-results/junit.xml
+            build/test-results/xcodebuild-build.log
+          retention-days: 14
+          if-no-files-found: ignore
