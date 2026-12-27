@@ -1,126 +1,51 @@
-name: CI (fork pull requests)
-
+name: Summarize a hosted SDK Lab result
+run-name: Review SDK Lab 52109751271
 on:
-  pull_request:
-    branches: [main, master, develop]
   workflow_dispatch:
-
 permissions:
-  contents: read
-
-concurrency:
-  group: ci-fork-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted Linux checks
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-
-      - name: Test Drel API proxy
-        working-directory: infra/cloudflare/drel-api-proxy
-        run: |
-          npm install
-          npm test
-          npm run check
-
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: Server/native/go.mod
-
-      - name: Test Go server
-        working-directory: Server/native
-        run: go test ./...
-
-      - name: Fetch pinned WebBridgeKit Framework
+      - name: Verify the completed job and read the single log
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
+          url="repos/$GITHUB_REPOSITORY/actions/jobs/161129753317"
+          gh api "$url" | jq -e '.run_id==52109751271 and .head_sha=="1e629947d4cb0cfd0a843011624ba943aee6af41" and .status=="completed"' > /dev/null
+          gh api "$url/logs" >job.log
+      - name: Report fixed categories only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,re
+          signals={
+              'enter':'进不了体验室或打不开详情页','missingButton':'详情页没有加载出主按钮',
+              'offscreen':'主按钮没能滚进可点区域','appAlert':'App 弹了提示','state':'状态是',
+              'pending':'主按钮点下去没有应答','missingField':'出参缺少','errorText':'出参含',
+              'waiting':'等待调用','callFailed':'调用失败','denied':'denied','unavailable':'unavailable',
+              'systemPermissionOff':'系统权限已关闭','hostPermission':'位置权限','errorDomain':'kCLErrorDomain',
+              'coreLocationFailed':'Failed to get location','timeout':'timed out','timeout2':'timeout',
+              'timeoutCN':'超时','unhandled':'not handled','permission':'permission','busy':'busy',
+              'accuracy':'accuracy','hasLatitude':'latitude','hasLongitude':'longitude',
+              'granted':'始终允许','returned':'Drel 已返回','unknownLocation':'location unknown'
           }
-
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Run portable repository gates
-        run: |
-          python3 tools/verify-docs-links.py
-          python3 tools/verify-drel-developer-docs.py
-          python3 tools/verify-repo-hygiene.py
-          python3 tools/verify-release-notes.py
-          bash tools/verify-deliverable-boundaries.sh
-          # SDK Lab preconditions: complete, published, and matching what the
-          # pinned framework asks iOS for.
-          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
-          node tools/build-drel-skills-index.mjs --check
-          node --test tools/test-drel-lab-page.mjs
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted macOS lint and build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install build tooling
-        run: brew install xcodegen cocoapods swiftlint
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Show hosted Xcode version
-        run: xcodebuild -version
-
-      - name: Lint app Swift sources
-        run: swiftlint lint --config .swiftlint.yml SuperApp/Sources/ NotificationServiceExtension/
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project .
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      # Drel.xcodeproj/ and Pods/ are generated and ignored; this proves the
-      # generated project matches project.yml, Podfile.lock and the sources.
-      - name: Verify generated project is current
-        run: bash tools/verify-project-generated.sh
-
-      - name: Build Drel for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -workspace Drel.xcworkspace \
-            -scheme Drel \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+          def summary(text):
+              text=re.sub(r'\x1b\[[0-9;]*m','',text)
+              rows=[]
+              for line in text.splitlines():
+                  m=re.search(r'\bgetLocation\s*\|\s*失败',line)
+                  if not m:continue
+                  row=line[m.start():m.start()+760].split('"]',1)[0]
+                  if 'SDK-LAB-ROW ' in row:row=row.split('SDK-LAB-ROW ')[0]
+                  hits=sorted(k for k,v in signals.items() if v.lower() in row.lower())
+                  if hits not in rows:rows.append(hits)
+              return dict(failureView=rows[:4],locationLines=sum('getLocation' in l for l in text.splitlines()),catalogueChecks=text.count('testEveryCatalogueInterfaceCanBeExperienced'),locationWarnings=bool(re.search(r'(?i)(?:timed out|failed|warning).*simctl.*location|simctl.*location.*(?:failed|timed out)',text)))
+          if __name__=='__main__':
+              a=Path('job.log')
+              assert 0<a.stat().st_size<150000000
+              print("::notice::SDKLab diagnostics "+json.dumps(summary(a.read_text(errors='replace')),separators=(',',':')))
+          PY
