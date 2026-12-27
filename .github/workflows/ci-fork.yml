@@ -12,11 +12,37 @@ jobs:
       - name: Verify the completed job and read the single log
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: "52109751271"
+          JOB_NUMBER: "161129753317"
+          HEAD_SHA: "1e629947d4cb0cfd0a843011624ba943aee6af41"
         run: |
-          set -euo pipefail
-          url="repos/$GITHUB_REPOSITORY/actions/jobs/161129753317"
-          gh api "$url" | jq -e '.run_id==52109751271 and .head_sha=="1e629947d4cb0cfd0a843011624ba943aee6af41" and .status=="completed"' > /dev/null
-          gh api "$url/logs" >job.log
+          python3 - <<'PY'
+          import os,subprocess as sub,re,json,tempfile,zipfile
+          from pathlib import Path
+          repo=os.environ["GITHUB_REPOSITORY"]
+          assert repo=="dyyz1993/Drel"
+          owner="https://api.github.com/repos/"+repo+"/actions/"
+          def retrieve(path,target):
+              r=sub.run(["curl","--silent","--location","--proto","=https","--max-time","120","--max-filesize","150000000","-H","Accept: application/vnd.github+json","-H","Authorization: Bearer "+os.environ["GH_TOKEN"],"--output",target,"--write-out","%{http_code}",owner+path],capture_output=True,text=True)
+              code=r.stdout if re.fullmatch('[0-9]{3}',r.stdout) else '000'
+              print('::notice::Downloaded '+path+' with status '+code+' and curl exit '+str(r.returncode))
+              return r.returncode==0 and code=='200'
+          run=int(os.environ["RUN_NUMBER"])
+          job=int(os.environ["JOB_NUMBER"])
+          if not retrieve(f"jobs/{job}",'job.json'):
+              raise SystemExit("No job metadata")
+          m=json.loads(Path('job.json').read_bytes())
+          assert m['head_sha']==os.environ["HEAD_SHA"] and m['run_id']==run and m['status']=='completed'
+          if retrieve(f"runs/{run}/logs","logs.zip") and zipfile.is_zipfile("logs.zip"):
+              with zipfile.ZipFile("logs.zip") as z:
+                  files=[f for f in z.infolist() if '/' not in f.filename and f.filename.endswith('.txt') and 0<f.file_size<150000000]
+                  print('::notice::Root-level job logs '+str(len(files)))
+                  if len(files)==1:
+                      Path('job.log').write_bytes(z.read(files[0]))
+          if not Path('job.log').exists():
+              if not retrieve(f"jobs/{job}/logs","job.log"):
+                  raise SystemExit("No job log")
+          PY
       - name: Report fixed categories only
         run: |
           python3 - <<'PY'
