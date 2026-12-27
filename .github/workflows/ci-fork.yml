@@ -69,7 +69,8 @@ jobs:
                   if 'SDK-LAB-ROW ' in row:row=row.split('SDK-LAB-ROW ')[0]
                   hits=sorted(k for k,v in signals.items() if v.lower() in row.lower())
                   if hits not in rows:rows.append(hits)
-              return dict(failureView=rows[:4],locationLines=sum('getLocation' in l for l in text.splitlines()),catalogueChecks=text.count('testEveryCatalogueInterfaceCanBeExperienced'),locationWarnings=bool(re.search(r'(?i)(?:timed out|failed|warning).*simctl.*location|simctl.*location.*(?:failed|timed out)',text)))
+              codes=sorted(set(re.findall(r'kCLErrorDomain[^0-9\n]{0,38}(\d{1,2})(?!\d)',text,re.I)))
+              return dict(coreLocationCodes=codes,locationSetCount=text.count('simctl location '),failureView=rows[:4],locationLines=sum('getLocation' in l for l in text.splitlines()),catalogueChecks=text.count('testEveryCatalogueInterfaceCanBeExperienced'),locationWarnings=bool(re.search(r'(?i)(?:timed out|failed|warning).*simctl.*location|simctl.*location.*(?:failed|timed out)',text)))
           if __name__=='__main__':
               a=Path('job.log')
               assert 0<a.stat().st_size<150000000
