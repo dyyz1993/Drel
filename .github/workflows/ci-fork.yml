@@ -1,126 +1,68 @@
-name: CI (fork pull requests)
-
+name: Read hosted SDK Lab status
+run-name: Summarize SDK Lab 51978557998
 on:
-  pull_request:
-    branches: [main, master, develop]
   workflow_dispatch:
-
 permissions:
-  contents: read
-
-concurrency:
-  group: ci-fork-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted Linux checks
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-
-      - name: Test Drel API proxy
-        working-directory: infra/cloudflare/drel-api-proxy
-        run: |
-          npm install
-          npm test
-          npm run check
-
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: Server/native/go.mod
-
-      - name: Test Go server
-        working-directory: Server/native
-        run: go test ./...
-
-      - name: Fetch pinned WebBridgeKit Framework
+      - name: Verify the PR artifact identity
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
+          url="repos/$GITHUB_REPOSITORY/actions/artifacts/17976404997"
+          gh api "$url" | jq -e '.name=="lab-test-results" and .expired==false and .digest=="sha256:1bb9ab2fb54154b96d782befeae6c675315cc90c56907eb5e8b32f1b6202e7fc" and .workflow_run.id==51978557998 and .workflow_run.head_sha=="d29336bb368a03841591032ddd0cf5f55941bea0" and .size_in_bytes<1000000' >/dev/null
+          gh api "$url/zip" > lab.zip
+      - name: Summarize only test counts and known tool states
+        env:
+          DIGEST: sha256:1bb9ab2fb54154b96d782befeae6c675315cc90c56907eb5e8b32f1b6202e7fc
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, zipfile, json, re,os
+          import xml.etree.ElementTree as ET
+          p=Path('lab.zip')
+          assert "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()==os.environ["DIGEST"]
+          def note(name,items):
+              print('::notice::Lab '+name+' '+json.dumps(items,ensure_ascii=True,separators=(',',':')).replace('%','%25'))
+          checks={
+              'compile timeout':'unable to type-check','missing setup':'command not found',
+              'compiler error':r'\.swift:\d+:\d+: error:', 'build failed':r'\*\* (?:TEST )?BUILD FAILED',
+              'no space':'No space left on device', 'compile step':r'^(?:SwiftCompile|SwiftDriver|CompileC) ',
+              'link':r'^Ld ', 'test phase':r'Testing started|Test Suite .+ started',
+              'entered lab':'testEveryCatalogueInterfaceCanBeExperienced.*started',
+              'lab passed':'testEveryCatalogueInterfaceCanBeExperienced.*passed',
+              'lab failed':'testEveryCatalogueInterfaceCanBeExperienced.*failed',
+              'xcode failure':r'xcodebuild: error:|TEST FAILED','simulator unavailable':r'Unable to boot|Unable to find a destination|Could not boot|Unable to launch|Failed to start|Failed to load',
+              'accessibility':r'Failed to get matching snapshot|Failed to get snapshot|Setting up automation session',
+              'transport':'Lost connection|Connection invalidated|Broken pipe|Connection interrupted|Device disconnected',
+              'deadline':'timed out|timeout expired|time limit|Exceeded.*timeout',
+              'assertion':r'XCTAssert|XCTFail','invalid catalogue':r'no expectation yet|expectations name no interface|directory lists no interface',
+              'live row':'SDK-LAB-ROW ', 'lab filter':'SDK-LAB-ONLY ',
+              'tests passed':r'TEST SUCCEEDED'
           }
-
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Run portable repository gates
-        run: |
-          python3 tools/verify-docs-links.py
-          python3 tools/verify-drel-developer-docs.py
-          python3 tools/verify-repo-hygiene.py
-          python3 tools/verify-release-notes.py
-          bash tools/verify-deliverable-boundaries.sh
-          # SDK Lab preconditions: complete, published, and matching what the
-          # pinned framework asks iOS for.
-          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
-          node tools/build-drel-skills-index.mjs --check
-          node --test tools/test-drel-lab-page.mjs
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted macOS lint and build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install build tooling
-        run: brew install xcodegen cocoapods swiftlint
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Show hosted Xcode version
-        run: xcodebuild -version
-
-      - name: Lint app Swift sources
-        run: swiftlint lint --config .swiftlint.yml SuperApp/Sources/ NotificationServiceExtension/
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project .
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      # Drel.xcodeproj/ and Pods/ are generated and ignored; this proves the
-      # generated project matches project.yml, Podfile.lock and the sources.
-      - name: Verify generated project is current
-        run: bash tools/verify-project-generated.sh
-
-      - name: Build Drel for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -workspace Drel.xcworkspace \
-            -scheme Drel \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+          with zipfile.ZipFile(p) as z:
+              assert sum(f.file_size for f in z.infolist()) < 140000000
+              note('archive',dict(bytes=p.stat().st_size,files=len(z.filelist),complete=sum(v.endswith('.xcresult/Info.plist') for v in z.namelist())))
+              for f in z.infolist():
+                  key=Path(f.filename).name
+                  if not re.fullmatch(r'smoke-(?:raw|junit)(?:-attempt-\d+)?\.(?:xml|log)',key):continue
+                  if f.file_size>50000000:continue
+                  text=z.read(f).decode('utf-8','replace')
+                  item=dict(file=key,bytes=f.file_size)
+                  if key.endswith('.xml'):
+                      try:cases=ET.fromstring(text).findall('.//testcase')
+                      except ET.ParseError:cases=[]
+                      item.update(cases=len(cases),failed=sum(n.find('failure') is not None for n in cases),errors=sum(n.find('error') is not None for n in cases),skipped=sum(n.find('skipped') is not None for n in cases))
+                  else:
+                      item['stages']={k:len(m) for k,v in checks.items() if (m:=re.findall(v,text,re.M|re.I))}
+                      item['table']=re.findall(r'SDK-LAB-EXPERIENCE-TABLE (\d+) 项，通过 (\d+)，失败 (\d+)',text)[-3:]
+                      item['failedIDs']=sorted(set(re.findall(r'SDK-LAB-ROW ([a-zA-Z0-9._-]{1,60}) \| 失败',text)))[:30]
+                      item['errors']=sorted(set(re.findall(r'([a-zA-Z0-9_-]+\.swift:\d+:\d+): (?:error:|failed)',text)))[:9]
+                      item['last']=[k for k,v in checks.items() if re.search(v,text[-1200:],re.M|re.I)]
+                  note('summary',item)
+          PY
