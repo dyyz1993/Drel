@@ -26,7 +26,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-fork-${{ inputs.revision }}-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
+  # A revision can be verified on multiple hosted images at the same time.
+  group: ci-fork-${{ inputs.revision && format('{0}-{1}', inputs.revision, inputs.image || 'macos-26') || '' }}-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
