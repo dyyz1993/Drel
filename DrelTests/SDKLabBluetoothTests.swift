@@ -107,24 +107,6 @@ final class SDKLabBluetoothGateTests: XCTestCase {
         var callbackID: String?
     }
 
-    private final class LabDocument: NSObject, WKNavigationDelegate {
-        let finished = XCTestExpectation(description: "lab document loaded")
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            finished.fulfill()
-        }
-
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            XCTFail("lab document failed to load: \(error.localizedDescription)")
-            finished.fulfill()
-        }
-
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            XCTFail("lab document failed to load: \(error.localizedDescription)")
-            finished.fulfill()
-        }
-    }
-
     /// Receives what the page's `receiveEvent` is handed.
     private final class EventSink: NSObject, WKScriptMessageHandler {
         let arrived = XCTestExpectation(description: "a Bluetooth event reaches the page")
@@ -151,23 +133,6 @@ final class SDKLabBluetoothGateTests: XCTestCase {
     </script>
     """
 
-    /// A bridge whose document is the lab page, as `SDKLabBridgeHost` wires it.
-    private func labBridge(document html: String = "<!doctype html><title>lab</title>",
-                           sink: EventSink? = nil) -> (WebJavaScriptBridge, WKWebView, LabDocument) {
-        let bridge = WebJavaScriptBridge()
-        bridge.isHostOwnedDocument = SDKLabBridgeHost.LabSite.isLabURL
-        let configuration = WKWebViewConfiguration()
-        if let sink { configuration.userContentController.add(sink, name: "labEvents") }
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        bridge.setWebView(webView)
-        let document = LabDocument()
-        webView.navigationDelegate = document
-        // Inline HTML with the lab's address: no network, and the document
-        // carries the URL the host vouches for.
-        webView.loadHTMLString(html, baseURL: SDKLabBridgeHost.LabSite.pageURL)
-        return (bridge, webView, document)
-    }
-
     private func call(_ bridge: WebJavaScriptBridge, action: String) -> Reply {
         let reply = Reply()
         let answered = expectation(description: "\(action) answered")
@@ -188,9 +153,11 @@ final class SDKLabBluetoothGateTests: XCTestCase {
     /// The Simulator has no Bluetooth hardware, so the answer is a refusal to
     /// scan rather than a scan — but it comes from the handler, which proves
     /// the allowlist and the Bluetooth authorization let the call through.
-    func testGetStateReachesTheHandlerFromTheLabPage() throws {
-        let (bridge, webView, document) = labBridge()
-        wait(for: [document.finished], timeout: 15)
+    func testGetStateReachesTheHandlerFromTheLabPage() async throws {
+        let page = try await SDKLabTestPage.load()
+        defer { page.close() }
+        let bridge = page.bridge
+        let webView = page.webView
         XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(webView.url), "document is \(webView.url?.absoluteString ?? "nil")")
         let reply = dictionary(call(bridge, action: "getState").result)
         print("SDKLabBluetoothGateTests getState → \(reply)")
@@ -207,13 +174,17 @@ final class SDKLabBluetoothGateTests: XCTestCase {
     /// Creating the manager is what makes CoreBluetooth report the adapter
     /// state, and the handler turns that into `onBluetoothStateChange`. The
     /// Simulator has no Bluetooth hardware, so the state is never powered on.
-    func testTheAdapterStateEventFollowsTheFirstCall() throws {
+    func testTheAdapterStateEventFollowsTheFirstCall() async throws {
         let sink = EventSink()
-        let (bridge, _, document) = labBridge(document: Self.forwardingDocument, sink: sink)
-        wait(for: [document.finished], timeout: 15)
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(sink, name: "labEvents")
+        let page = try await SDKLabTestPage.load(html: Self.forwardingDocument, configuration: configuration)
+        defer { page.close() }
+        let bridge = page.bridge
         let reply = dictionary(call(bridge, action: "getState").result)
         XCTAssertEqual(reply["success"] as? Bool, true)
-        wait(for: [sink.arrived], timeout: 10)
+        let eventWait = await XCTWaiter.fulfillment(of: [sink.arrived], timeout: 10)
+        XCTAssertEqual(eventWait, .completed)
         let event = try XCTUnwrap(sink.events.first)
         print("SDKLabBluetoothGateTests first event → \(event)")
         XCTAssertEqual(event["event"] as? String, "onBluetoothStateChange")
@@ -222,9 +193,10 @@ final class SDKLabBluetoothGateTests: XCTestCase {
         XCTAssertNotEqual(state, 5, "the Simulator has no Bluetooth hardware")
     }
 
-    func testStopScanIsAlwaysAnswered() throws {
-        let (bridge, _, document) = labBridge()
-        wait(for: [document.finished], timeout: 15)
+    func testStopScanIsAlwaysAnswered() async throws {
+        let page = try await SDKLabTestPage.load()
+        defer { page.close() }
+        let bridge = page.bridge
         let reply = dictionary(call(bridge, action: "stopScan").result)
         XCTAssertEqual(reply["success"] as? Bool, true)
         XCTAssertEqual((reply["data"] as? [String: Any])?["status"] as? String, "stopped")
