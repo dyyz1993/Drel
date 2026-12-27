@@ -80,8 +80,16 @@ jobs:
                   row=re.split(r',\s*.?[a-zA-Z]+ \| ',row)[0]
                   hits=sorted(k for k,v in signals.items() if v.lower() in row.lower())
                   if hits not in full:full.append(hits)
+              fullReasons={
+                'noExit':'全屏后没有「退出全屏」',
+                'notHidden':'调用成功但页面没有进入全屏（导航栏仍在）',
+                'notRestored':'退出全屏后导航栏没有恢复',
+                'notResponding':'主按钮点下去没有应答',
+                'status':'状态是',
+              }
+              fullReasons=[k for k,v in fullReasons.items() if 'fullscreen | 失败：'+v in text]
               codes=sorted(set(re.findall(r'kCLErrorDomain[^0-9\n]{0,38}(\d{1,2})(?!\d)',text,re.I)))
-              return dict(fullscreen=full[:4],coreLocationCodes=codes,locationSetCount=text.count('simctl location '),failureView=rows[:4],locationLines=sum('getLocation' in l for l in text.splitlines()),catalogueChecks=text.count('testEveryCatalogueInterfaceCanBeExperienced'),locationWarnings=bool(re.search(r'(?i)(?:timed out|failed|warning).*simctl.*location|simctl.*location.*(?:failed|timed out)',text)))
+              return dict(fullscreenReason=fullReasons,fullscreen=full[:4],coreLocationCodes=codes,locationSetCount=text.count('simctl location '),failureView=rows[:4],locationLines=sum('getLocation' in l for l in text.splitlines()),catalogueChecks=text.count('testEveryCatalogueInterfaceCanBeExperienced'),locationWarnings=bool(re.search(r'(?i)(?:timed out|failed|warning).*simctl.*location|simctl.*location.*(?:failed|timed out)',text)))
           if __name__=='__main__':
               a=Path('job.log')
               assert 0<a.stat().st_size<150000000
