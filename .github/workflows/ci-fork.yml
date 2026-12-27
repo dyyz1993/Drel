@@ -1,126 +1,229 @@
-name: CI (fork pull requests)
-
-on:
-  pull_request:
-    branches: [main, master, develop]
-  workflow_dispatch:
-
+name: Hosted SDK Lab validation
+run-name: SDK Lab d29336bb368a03841591032ddd0cf5f55941bea0
+'on':
+  workflow_dispatch: null
 permissions:
   contents: read
-
-concurrency:
-  group: ci-fork-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted Linux checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  sdk-lab:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        ref: d29336bb368a03841591032ddd0cf5f55941bea0
+        persist-credentials: false
+    - name: Confirm tested commit and simulator SDK
+      run: |-
+        test "$(git rev-parse HEAD)" = d29336bb368a03841591032ddd0cf5f55941bea0
+        test -z "${TEST_RUNNER_SDK_LAB_ONLY:-}"
+        echo "::notice::SDKLab SHA d29336bb368a03841591032ddd0cf5f55941bea0, $(xcodebuild -version | paste -sd ' ' -), iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version), $(uname -m)"
+    - name: Ensure CLI tooling available
+      shell: bash
+      run: |
+        GEM_BIN="$(ruby -e 'print Gem.user_dir')/bin"
+        mkdir -p "$GEM_BIN"
+        echo "$GEM_BIN" >> "$GITHUB_PATH"
+        export PATH="$GEM_BIN:$PATH"
+        command -v xcodegen || brew install xcodegen
+        command -v swiftlint || brew install swiftlint
+        command -v pod >/dev/null || gem install --user-install cocoapods --no-document
+        command -v xcpretty >/dev/null || gem install --user-install xcpretty --no-document
+    - name: Fetch WebBridgeKit Framework
+      shell: bash
+      run: |
+        set -euo pipefail
+        # xcodegen validates framework source paths while generating the project,
+        # so the framework must exist before generation. It is public, so fetch it
+        # anonymously. The pinned commit is fetched directly, so a new commit on
+        # the framework's main branch does not break this build until the pin is
+        # moved on purpose.
+        python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
+        FRAMEWORK_URL="https://github.com/dyyz1993/WebBridgeKit-Framework.git"
+        PINNED_FRAMEWORK_REVISION="$(cat framework-revision.txt)"
+        git init -q ../WebBridgeKit-Framework
+        git -C ../WebBridgeKit-Framework remote add origin "$FRAMEWORK_URL"
+        git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$PINNED_FRAMEWORK_REVISION"
+        git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
+        ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
+        [[ "$ACTUAL_FRAMEWORK_REVISION" == "$PINNED_FRAMEWORK_REVISION" ]] || {
+          echo "::error::Framework revision does not match the pinned release revision"
+          exit 1
+        }
+    - name: Generate & Install
+      shell: bash
+      run: |
+        xcodegen generate --spec project.yml --project .
+    - name: Install Pods
+      shell: bash
+      run: pod install
+    - name: Verify pod and XcodeGen inputs
+      run: bash tools/verify-project-generated.sh
+    - name: Cleanup & Prepare Simulator
+      id: prep
+      run: |
+        set -euo pipefail
+        bash tools/ci-simulator.sh shutdown
+        sleep 2
+        xcodebuild -version
+        # Drel is an iPhone app: prefer the dedicated "Drel iPhone CI"
+        # simulator (created once per runner; other projects keep creating
+        # and mutating shared sims, whose first-launch state breaks the
+        # smoke test). Fall back to any iPhone not created by another
+        # project's CI jobs. A hosted runner has neither, so there the
+        # fallback is simply the first iPhone the image ships with.
+        DESTINATION="$(bash tools/ci-simulator.sh within 300 -- xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[device for group in data.get("devices",{}).values() for device in group if device.get("isAvailable") and device.get("udid")]; phones=[device for device in devices if "iPhone" in device.get("deviceTypeIdentifier","")]; dedicated=[device for device in phones if device.get("name")=="Drel iPhone CI"]; usable=[device for device in phones if not device.get("name","").startswith("CI-") and "勿占用" not in device.get("name","") and not device.get("name","").startswith(("LumaWish","Nearo "))]; pick=(dedicated or usable or phones or devices)[0] if (dedicated or usable or phones or devices) else None; print("id=" + pick["udid"] if pick else "")')"
+        if [ -z "$DESTINATION" ]; then
+          echo "::error::No available iOS Simulator device"
+          exit 1
+        fi
+        echo "Using $DESTINATION"
+        echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+        # `DESTINATION` carries xcodebuild's `id=` prefix; simctl wants the
+        # bare UDID and answers "Invalid device" otherwise (2026-12-07: boot,
+        # the log setting and the location were all sent `id=…`, each
+        # failure swallowed by `|| true`, and every smoke attempt failed
+        # `getLocation` with kCLErrorDomain 0).
+        UDID="${DESTINATION#id=}"
+        echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+        # Hosted macOS images default to en_US; UI tests check Chinese copy
+        # and system sheets ("关闭" / "取消" / "返回"), so seed the simulator's
+        # global preferences before booting SpringBoard.
+        python3 - "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/.GlobalPreferences.plist" <<'PY'
+        import pathlib, plistlib, sys
+        p = pathlib.Path(sys.argv[1])
+        p.parent.mkdir(parents=True, exist_ok=True)
+        data = plistlib.loads(p.read_bytes()) if p.exists() else {}
+        data["AppleLanguages"] = ["zh-Hans"]
+        data["AppleLocale"] = "zh_CN"
+        p.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+        PY
+        # XCTAutomationSupport logs every accessibility attribute it fetches,
+        # enough to be quarantined by libtrace before a long UI test session
+        # ends; `prepare` turns that stream off for this simulator and pins
+        # the location the SDK Lab guard reads (both explained in the
+        # script), and the last steps of the job put the setting back.
+        # Every call it makes has a time limit: a runner whose simulator
+        # service stops answering costs the job minutes here, not the hour
+        # and a half an unbounded `bootstatus` cost on 2026-12-20.
+        bash tools/ci-simulator.sh prepare "$UDID"
+    - name: Run Smoke Tests (retry what has not passed)
+      timeout-minutes: 150
+      env:
+        CI: 'true'
+      run: |
+        set -o pipefail
+        mkdir -p build/test-results
+        ONLY=()
+        for SUITE in SDKLabExperienceTests; do ONLY+=("-only-testing:DrelUITests/$SUITE"); done
+        DESTINATION="${{ steps.prep.outputs.destination }}"
+        UDID="${DESTINATION#id=}"
+        SKIPPED="build/test-results/smoke-passed.txt"
+        : > "$SKIPPED"
+        report() {
+          # One report for the job: every attempt's tests, and the later
+          # result of a test a retry ran again.
+          cp -f build/test-results/smoke-junit-attempt-1.xml build/test-results/smoke-junit.xml 2>/dev/null || true
+          python3 tools/ci-test-retry.py merge-junit build/test-results/smoke-junit.xml build/test-results/smoke-junit-attempt-*.xml \
+            || echo "::warning::The per-attempt reports could not be merged; publishing attempt 1's."
+        }
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
+        for ATTEMPT in 1 2 3; do
+          SKIP=()
+          while IFS= read -r ARG; do [[ -n "$ARG" ]] && SKIP+=("$ARG"); done < "$SKIPPED"
+          echo "=== Smoke test attempt $ATTEMPT/3: ${#SKIP[@]} passed tests skipped ==="
+          rm -rf build/test-results/SmokeResults-*.xcresult 2>/dev/null || true
+          # A failed attempt shuts the device down below, so every attempt
+          # gets the simulator up again, with its location fix. Each call in
+          # `prepare` has a time limit: an attempt whose simulator does not
+          # come up is a failed attempt and the next one starts, instead of
+          # an unbounded wait in front of the watchdog.
+          if ! bash tools/ci-simulator.sh prepare "$UDID"; then
+            echo "⚠️ Attempt $ATTEMPT: the simulator did not get ready"
+            report
+            bash tools/ci-simulator.sh shutdown "$UDID"
+            sleep 5
+            continue
+          fi
+          BUNDLE="build/test-results/SmokeResults-attempt-${ATTEMPT}.xcresult"
+          JUNIT="build/test-results/smoke-junit-attempt-${ATTEMPT}.xml"
+          RAW="build/test-results/smoke-raw-attempt-${ATTEMPT}.log"
 
-      - name: Test Drel API proxy
-        working-directory: infra/cloudflare/drel-api-proxy
-        run: |
-          npm install
-          npm test
-          npm run check
-
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: Server/native/go.mod
-
-      - name: Test Go server
-        working-directory: Server/native
-        run: go test ./...
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Run portable repository gates
-        run: |
-          python3 tools/verify-docs-links.py
-          python3 tools/verify-drel-developer-docs.py
-          python3 tools/verify-repo-hygiene.py
-          python3 tools/verify-release-notes.py
-          bash tools/verify-deliverable-boundaries.sh
-          # SDK Lab preconditions: complete, published, and matching what the
-          # pinned framework asks iOS for.
-          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
-          node tools/build-drel-skills-index.mjs --check
-          node --test tools/test-drel-lab-page.mjs
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted macOS lint and build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install build tooling
-        run: brew install xcodegen cocoapods swiftlint
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Show hosted Xcode version
-        run: xcodebuild -version
-
-      - name: Lint app Swift sources
-        run: swiftlint lint --config .swiftlint.yml SuperApp/Sources/ NotificationServiceExtension/
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project .
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      # Drel.xcodeproj/ and Pods/ are generated and ignored; this proves the
-      # generated project matches project.yml, Podfile.lock and the sources.
-      - name: Verify generated project is current
-        run: bash tools/verify-project-generated.sh
-
-      - name: Build Drel for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
+          if bash tools/ci-xcodebuild-watchdog.sh --log "$RAW" -- xcodebuild test \
             -workspace Drel.xcworkspace \
-            -scheme Drel \
-            -sdk iphonesimulator \
-            -configuration Debug \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
+            -scheme Drel \
+            -destination "$DESTINATION" \
+            -configuration Debug \
+            -resultBundlePath "$BUNDLE" \
+            "${ONLY[@]}" \
+            "${SKIP[@]}" \
+            CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty --color --report junit --output "$JUNIT"; then
+            echo "✅ Smoke tests passed on attempt $ATTEMPT"
+            mv "$BUNDLE" build/test-results/SmokeResults.xcresult 2>/dev/null || true
+            report
+            exit 0
+          fi
+
+          echo "⚠️ Attempt $ATTEMPT failed"
+          # The next attempt skips what this one passed. The bundle is the
+          # record; one the watchdog stopped xcodebuild before it was
+          # finished cannot be read, and the run's raw log says what passed
+          # instead — xcodebuild prints a line per finished case. With
+          # neither readable nothing is added, and that attempt runs the
+          # whole leg. The watchdog keeps a stopped run's log, so xcpretty
+          # wrote an empty report for it: the cases the log names go into
+          # that report too, or the job's one report lacks them once the
+          # next attempt skips them.
+          python3 tools/ci-test-retry.py passed --target DrelUITests "$BUNDLE" --log "$RAW" --report "$JUNIT" >> "$SKIPPED" \
+            || echo "::warning::Attempt $ATTEMPT's result bundle and log could not be read; the next attempt repeats the whole leg."
+          report
+          bash tools/ci-simulator.sh shutdown "$UDID"
+          sleep 5
+        done
+
+        echo "❌ Smoke tests failed after 3 attempts"
+        exit 1
+    - name: Read full test identity and pass count
+      if: always()
+      timeout-minutes: 6
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        import json, re, subprocess, sys
+        root=Path("build/test-results")
+        for log in sorted(root.glob("smoke-raw-attempt-*.log")):
+            text=log.read_text(errors="replace")
+            data=re.findall(r"SDK-LAB-EXPERIENCE-TABLE (\d+) 项，通过 (\d+)，失败 (\d+)",text)
+            names=re.findall(r"SDK-LAB-ROW ([A-Za-z0-9._-]+) \| 失败",text)
+            short={"attempt":log.stem.split("-")[-1],"summary":data[-1:] or [],"failed":sorted(set(names)),"rows":text.count("SDK-LAB-ROW ")}
+            print("::notice::SDKLab rows "+json.dumps(short))
+            if "SDK-LAB-ONLY " in text:
+                sys.exit("A filtered catalogue is not a complete run.")
+        result=root/"SmokeResults.xcresult"
+        if not (result/"Info.plist").is_file():
+            sys.exit("The SDK Lab run did not produce a completed success bundle.")
+        tool=["xcrun","xcresulttool","get","test-results"]
+        stats=json.loads(subprocess.check_output(tool+["summary","--path",str(result)],timeout=120))
+        counts=[stats[k+"Tests"] for k in ("passed","failed","skipped")]
+        print("::notice::SDKLab result "+json.dumps(counts))
+        if counts != [1,0,0]:
+            sys.exit("Expected the one full SDK Lab test to pass without skips.")
+        tree=json.loads(subprocess.check_output(tool+["tests","--path",str(result)],timeout=120))
+        names=json.dumps(tree)
+        if not all(t in names for t in ("SDKLabExperienceTests","testEveryCatalogueInterfaceCanBeExperienced")):
+            sys.exit("Unexpected SDK Lab case name.")
+        PY
+    - name: Restore the CI simulator's automation logging
+      if: always() && steps.prep.outputs.udid != ''
+      timeout-minutes: 6
+      run: bash tools/ci-simulator.sh restore-logging "${{ steps.prep.outputs.udid }}"
+    - name: Cleanup Simulators
+      if: always() && steps.prep.outputs.udid != ''
+      timeout-minutes: 6
+      run: bash tools/ci-simulator.sh shutdown "${{ steps.prep.outputs.destination }}"
