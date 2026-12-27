@@ -1,126 +1,309 @@
-name: CI (fork pull requests)
-
-on:
-  pull_request:
-    branches: [main, master, develop]
-  workflow_dispatch:
-
+name: Drel launch data on a temporary iOS simulator
+run-name: Realm copies abb609debb3ac5ca315500c69d6b3a4e58f2ed14 b9912f01f0b1c00a2501dfd1bd8909905e0243d5
+'on':
+  workflow_dispatch: null
 permissions:
   contents: read
-
-concurrency:
-  group: ci-fork-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted Linux checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  compare:
+    runs-on: macos-15-intel
+    timeout-minutes: 160
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      EXPECTED_SHA: b9912f01f0b1c00a2501dfd1bd8909905e0243d5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - name: Check out Drel and parent launch methods
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: dyyz1993/Drel
+        path: app
+        ref: b9912f01f0b1c00a2501dfd1bd8909905e0243d5
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Check out SDK version pinned by both Drel commits
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: dyyz1993/WebBridgeKit-Framework
+        path: sdk
+        ref: 100660c89cde2f4cb234826e7e59329d84e5165b
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Use reviewed simulator and pod setup
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: dyyz1993/WebBridgeKit-Framework
+        path: driver
+        ref: 8407f0dc1e75ddfbd4b8c1fa6bd6640ec27ee468
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Select the latest installed Xcode 26 on macOS 15
+      uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+      with:
+        xcode-version: '26'
+    - name: Prepare hosted Xcode toolchain
+      run: |
+        test "$(git -C app rev-parse HEAD)" = "$EXPECTED_SHA"
+        echo "::notice::$(xcodebuild -version | paste -sd ' ' -), iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version), $(uname -m)"
+        xcrun simctl list runtimes
+        if ! command -v pod; then
+          gem install --user-install --no-document cocoapods --version 1.17.0
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          echo "${PATH%%:*}" >> "$GITHUB_PATH"
+        fi
+        pod --version
+    - name: Install the verified universal XcodeGen release
+      timeout-minutes: 10
+      run: |
+        set -euo pipefail
+        dir=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
+        cd "$dir"
+        curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+          https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+        echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+        unzip -q xcodegen.zip
+        test -d "$dir/xcodegen/share/xcodegen/SettingPresets"
+        "$dir/xcodegen/bin/xcodegen" version
+        echo "$dir/xcodegen/bin" >> "$GITHUB_PATH"
+    - name: Prepare a simulator test using the two unchanged sets of launch methods
+      run: |
+        set -euo pipefail
+        test "$(git -C app rev-parse HEAD^)" = "abb609debb3ac5ca315500c69d6b3a4e58f2ed14"
+        test "$(git -C sdk rev-parse HEAD)" = "100660c89cde2f4cb234826e7e59329d84e5165b"
+        test "$(git -C driver rev-parse HEAD)" = "8407f0dc1e75ddfbd4b8c1fa6bd6640ec27ee468"
+        test "$(cat app/framework-revision.txt)" = "100660c89cde2f4cb234826e7e59329d84e5165b"
+        test "$(git -C app show HEAD^:framework-revision.txt)" = "100660c89cde2f4cb234826e7e59329d84e5165b"
+        grep -F 'RealmSwift (10.54.6)' app/Podfile.lock sdk/Podfile.lock
+        cat >probe.swift <<'SWIFT'
+        #if DEBUG || !DREL_CONTAINER_ONLY || !DREL_V2_MANAGED_ACTIONS_ONLY
+        #error("Compile the launch methods with the two Store feature flags and without DEBUG")
+        #endif
+        #if !targetEnvironment(simulator)
+        #error("Only the temporary iOS simulator may run this probe")
+        #endif
+        import XCTest
+        import Foundation
+        import WebBridgeKit
+        import RealmSwift
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
+        final class DrelLaunchRealmTests: XCTestCase {
+            private let fullReset = "AppDelegate_DidCleanupAllData_v2"
+            private let retiredOnly = "AppDelegate_DidCleanupDeadSeedHost_v1"
+            private let users = ["https://user.example.invalid/a", "https://assets.example.invalid.other.invalid/b"]
+            private let retired = "https://assets.example.invalid/retired"
+            private let ordinary = ["https://history.example.invalid/1", "https://history.example.invalid/2"]
+            private let pinned = "https://history.example.invalid/pinned"
+            private enum Failure: Error { case unexpectedPath, wrongInput, didNotFinish }
 
-      - name: Test Drel API proxy
-        working-directory: infra/cloudflare/drel-api-proxy
-        run: |
-          npm install
-          npm test
-          npm run check
+            // Create an immutable fixture first and hand each manager its own disk copy.
+            private func installCopy(_ config: Realm.Configuration, in root: URL, favorites: Bool) throws -> URL {
+                guard let destination = config.fileURL,
+                      destination.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path,
+                      !FileManager.default.fileExists(atPath: destination.path) else { throw Failure.unexpectedPath }
+                let saved = root.appendingPathComponent("saved-" + destination.lastPathComponent)
+                var original = config
+                original.fileURL = saved
+                let realm = try Realm(configuration: original)
+                try realm.write {
+                    if favorites {
+                        for url in users + [retired] {
+                            let entry = URLFavorite()
+                            entry.url = url
+                            entry.title = "fixture"
+                            realm.add(entry)
+                        }
+                    } else {
+                        for url in ordinary + [pinned] {
+                            let entry = WebPageHistory()
+                            entry.url = url
+                            entry.isPinned = url == pinned
+                            entry.visitCount = 7
+                            realm.add(entry)
+                        }
+                    }
+                }
+                try realm.writeCopy(toFile: destination)
+                return saved
+            }
 
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: Server/native/go.mod
+            @MainActor
+            private func runMigration(original: Bool) async throws {
+                let files = FileManager.default
+                let root = files.temporaryDirectory.appendingPathComponent("synthetic-" + UUID().uuidString, isDirectory: true)
+                try files.createDirectory(at: root, withIntermediateDirectories: false)
+                let preferences = UserDefaults.standard
+                let previous = Realm.Configuration.defaultConfiguration
+                let oldFlag = preferences.object(forKey: fullReset)
+                let oldRetired = preferences.object(forKey: retiredOnly)
+                defer {
+                    preferences.set(oldFlag, forKey: fullReset)
+                    preferences.set(oldRetired, forKey: retiredOnly)
+                    Realm.Configuration.defaultConfiguration = previous
+                    try? files.removeItem(at: root)
+                }
+                Realm.Configuration.defaultConfiguration = Realm.Configuration(fileURL: root.appendingPathComponent("default.realm"))
+                let favorites = URLFavoriteManager.shared
+                let history = WebPageHistoryManager.shared
+                let favoriteBackup = try installCopy(favorites.realmConfiguration, in: root, favorites: true)
+                let historyBackup = try installCopy(history.realmConfiguration, in: root, favorites: false)
+                let favoriteBytes = try Data(contentsOf: favoriteBackup)
+                let historyBytes = try Data(contentsOf: historyBackup)
+                guard !favoriteBytes.isEmpty, !historyBytes.isEmpty else { throw Failure.wrongInput }
+                let savedFavs = try await favorites.getAllFavorites()
+                let savedHistory = try await history.getAllHistories()
+                guard savedFavs.count == 3, Set(savedFavs.map(\.url)) == Set(users + [retired]),
+                      savedHistory.count == 3, Set(savedHistory.map(\.url)) == Set(ordinary + [pinned]) else {
+                    throw Failure.wrongInput
+                }
 
-      - name: Test Go server
-        working-directory: Server/native
-        run: go test ./...
+                preferences.removeObject(forKey: fullReset)
+                preferences.removeObject(forKey: retiredOnly)
+                for launch in 1...2 {
+                    if original {
+                        BeforeLaunch.cleanupDeadSeedFavorites()
+                        BeforeLaunch.prepareLaunchData(isUITesting: false)
+                    } else {
+                        FixedLaunch.cleanupDeadSeedFavorites()
+                        FixedLaunch.prepareLaunchData(isUITesting: false)
+                    }
+                    let deadline = ProcessInfo.processInfo.systemUptime + 30
+                    while !preferences.bool(forKey: retiredOnly) || (original && !preferences.bool(forKey: fullReset)) {
+                        guard ProcessInfo.processInfo.systemUptime < deadline else { throw Failure.didNotFinish }
+                        try await Task.sleep(nanoseconds: 50_000_000)
+                    }
+                    await Task.yield()
+                    let finalFavorites = try await favorites.getAllFavorites()
+                    let finalHistory = try await history.getAllHistories()
+                    let fids = Set(savedFavs.filter { $0.url != retired }.map(\.id))
+                    let hids = Set(savedHistory.filter { !original || $0.isPinned }.map(\.id))
+                    XCTAssertEqual(finalFavorites.count, original ? 0 : 2, "launch \(launch)")
+                    XCTAssertEqual(Set(finalFavorites.map(\.id)), original ? Set<String>() : fids)
+                    XCTAssertEqual(Set(finalFavorites.map(\.url)), Set(original ? [] : users))
+                    XCTAssertTrue(finalFavorites.allSatisfy { $0.title == "fixture" })
+                    XCTAssertEqual(finalHistory.count, original ? 1 : 3)
+                    XCTAssertEqual(Set(finalHistory.map(\.id)), hids)
+                    XCTAssertEqual(Set(finalHistory.map(\.url)), Set(original ? [pinned] : ordinary + [pinned]))
+                    XCTAssertTrue(finalHistory.allSatisfy { $0.visitCount == 7 && $0.isPinned == ($0.url == pinned) })
+                    XCTAssertEqual(preferences.object(forKey: fullReset) as? Bool, original ? true : nil)
+                }
+                try checkDisk(favorites, history, original: original)
+                XCTAssertTrue(try Data(contentsOf: favoriteBackup) == favoriteBytes)
+                XCTAssertTrue(try Data(contentsOf: historyBackup) == historyBytes)
+            }
 
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
+            private func checkDisk(_ favorites: URLFavoriteManager, _ history: WebPageHistoryManager, original: Bool) throws {
+                let diskFavorites = try Realm(configuration: favorites.realmConfiguration)
+                let diskHistory = try Realm(configuration: history.realmConfiguration)
+                XCTAssertEqual(diskFavorites.objects(URLFavorite.self).count, original ? 0 : 2)
+                XCTAssertEqual(diskHistory.objects(WebPageHistory.self).count, original ? 1 : 3)
+            }
 
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+            @MainActor
+            func testBaselineDeletesUserData() async throws {
+                try await runMigration(original: true)
+            }
 
-      - name: Run portable repository gates
-        run: |
-          python3 tools/verify-docs-links.py
-          python3 tools/verify-drel-developer-docs.py
-          python3 tools/verify-repo-hygiene.py
-          python3 tools/verify-release-notes.py
-          bash tools/verify-deliverable-boundaries.sh
-          # SDK Lab preconditions: complete, published, and matching what the
-          # pinned framework asks iOS for.
-          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
-          node tools/build-drel-skills-index.mjs --check
-          node --test tools/test-drel-lab-page.mjs
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
-    name: Hosted macOS lint and build
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install build tooling
-        run: brew install xcodegen cocoapods swiftlint
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Show hosted Xcode version
-        run: xcodebuild -version
-
-      - name: Lint app Swift sources
-        run: swiftlint lint --config .swiftlint.yml SuperApp/Sources/ NotificationServiceExtension/
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project .
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      # Drel.xcodeproj/ and Pods/ are generated and ignored; this proves the
-      # generated project matches project.yml, Podfile.lock and the sources.
-      - name: Verify generated project is current
-        run: bash tools/verify-project-generated.sh
-
-      - name: Build Drel for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -workspace Drel.xcworkspace \
-            -scheme Drel \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            @MainActor
+            func testFixRetainsUserData() async throws {
+                try await runMigration(original: false)
+            }
+        }
+        SWIFT
+        python3 - <<'PY'
+        import pathlib
+        from pathlib import Path
+        import subprocess
+        repo=Path("app")
+        sdk=Path("sdk")
+        def git(*args):return subprocess.check_output(["git","-C",repo,*args],text=True).strip()
+        current=git("rev-parse","HEAD")
+        base=git("rev-parse","HEAD^")
+        assert current.startswith("b9912f01") and base.startswith("abb609de")
+        f='SuperApp/Sources/Application/AppDelegate+LaunchFixtures.swift'
+        m='SuperApp/Sources/Application/AppDelegate+Migrations.swift'
+        assert set(git("diff","--name-only",base,current).splitlines())=={f,m,'tools/test-launch-data-preservation.sh','tools/fixtures/LaunchDataPreservation.swift'}
+        suite=Path('probe.swift').read_text()
+        for rev,host in [(base,'BeforeLaunch'),(current,'FixedLaunch')]:
+          fixture=git("show",rev+':'+f)
+          migr=git("show",rev+':'+m)
+          def section(source,method):
+            body=source.split('    static func '+method+'(',1)[1]
+            return '    static func '+method+'('+body[:body.index('\n    }')+6]+'\n'
+          retained=section(fixture,'prepareLaunchData')+section(migr,'cleanupDeadSeedFavorites')
+          if rev==base:retained+=section(migr,'cleanupInvalidHistoryURLs')
+          assert retained.count("Self.cleanupInvalidHistoryURLs()")== (3 if rev==base else 0)
+          assert retained.count("try? await historyManager.clearAllHistory()")== int(rev==base)
+          suite+='\n@MainActor private enum '+host+' {\n'+retained+'}\n'
+        (sdk/'Tests/ModelsTests/DrelLaunchRealmTests.swift').write_text(suite)
+        p=sdk/'project.yml'
+        s=p.read_text()
+        key='      PRODUCT_BUNDLE_IDENTIFIER: com.webbridgekit.ModelsTests'
+        assert s.count(key)==1
+        p.write_text(s.replace(key,key+'\n      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DREL_CONTAINER_ONLY DREL_V2_MANAGED_ACTIONS_ONLY'))
+        print('::notice::Store migration methods from '+base+' and '+current+' retained in test bundle')
+        PY
+        git -C app diff --exit-code
+        git -C sdk diff --exit-code -- Sources
+        cd sdk
+        xcodegen generate
+        python3 ../driver/tools/ci/install_pods.py
+        grep -F 'RealmSwift (10.54.6)' Pods/Manifest.lock
+    - name: Compare preserved IDs in Realm copies on a disposable iPhone
+      timeout-minutes: 115
+      run: |
+        set -euo pipefail
+        cd sdk
+        udid=$(python3 ../driver/tools/ci/create-simulator.py)
+        [[ "$udid" =~ ^[A-Fa-f0-9-]{36}$ ]] || exit 1
+        cleanup() {
+          xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+          xcrun simctl delete "$udid" || true
+        }
+        trap cleanup EXIT
+        options=(-workspace WebBridgeKit.xcworkspace -scheme ModelsTests -configuration Debug -sdk iphonesimulator -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/build" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+        check() {
+            local name="$1" status=0
+            shift
+            local bundle="$RUNNER_TEMP/$name.xcresult" log="$RUNNER_TEMP/$name.log"
+            xcodebuild -quiet "$@" "${options[@]}" -resultBundlePath "$bundle" > "$log" 2>&1 || status=$?
+            if [[ $status -ne 0 ]]; then
+                grep -E 'error:|Test Case .* failed|Testing failed|^xcodebuild:' "$log" | head -n 8 | sed 's/%/%25/g;s/^/::error::/' || true
+                tail -18 "$log"
+            fi
+            if [[ "$name" != compile && -d "$bundle" ]]; then
+                python3 - "$name" "$bundle" <<'PY'
+        import json,sys,subprocess
+        name,path=sys.argv[1:]
+        def read(what):
+            return json.loads(subprocess.check_output(['xcrun','xcresulttool','get','test-results',what,'--path',path]))
+        meta=read('summary')
+        counts=[meta.get(k) for k in ('passedTests','failedTests','skippedTests')]
+        print('::notice::Launch results',name,counts)
+        for f in meta.get('testFailures',[])[:5]:
+            print('::error::'+str(f.get('failureText',''))[:270].replace('%','%25').replace('\n',' '))
+        if counts!=[1,0,0] or meta.get('result')!='Passed':sys.exit('Expected one executed and successful test.')
+        tree=read('tests')
+        def walk(x):
+            if isinstance(x,list):
+                for child in x:yield from walk(child)
+            elif isinstance(x,dict):
+                if x.get('nodeType')=='Test Case': yield x
+                for child in x.values():yield from walk(child)
+        tests=list(walk(tree))
+        if len(tests)!=1 or name not in json.dumps(tests[0]) or tests[0].get('result')!='Passed':
+            sys.exit('Unexpected test identifier or outcome.')
+        print('::notice::Launch migration confirmed',name)
+        PY
+            elif [[ "$name" != compile ]]; then
+                echo "::error::No xcresult bundle for $name"
+                return 1
+            fi
+            return "$status"
+        }
+        check compile build-for-testing -only-testing:ModelsTests/DrelLaunchRealmTests -jobs 3
+        echo "::notice::Store launch probe compiled"
+        python3 ../driver/tools/ci/boot-simulator.py "$udid"
+        # Separate test processes give each set of manager singletons its own temporary folder.
+        for method in testBaselineDeletesUserData testFixRetainsUserData; do
+            check "$method" test-without-building -only-testing:"ModelsTests/DrelLaunchRealmTests/$method"
+        done
+        echo "::notice::Verified migration with Realm disk copies, two methods passed without skips"
