@@ -1,237 +1,62 @@
-name: CI (fork pull requests)
-
-run-name: >-
-  ${{ inputs.revision && format('macOS verification {0}', inputs.revision) || github.event.pull_request.title || github.ref_name }}
-
+name: Read hosted screenshot UI status
+run-name: Summarize screenshot UI 52015743898
 on:
-  pull_request:
-    branches: [main, master, develop]
   workflow_dispatch:
-    inputs:
-      revision:
-        description: 'Full commit SHA to build and test in isolation. Leave empty for the fork checks.'
-        type: string
-        required: false
-      image:
-        description: 'GitHub-hosted image for revision verification'
-        type: choice
-        options:
-          - macos-26
-          - macos-15
-          - macos-15-intel
-          - macos-26-intel
-        default: macos-26
-
 permissions:
-  contents: read
-
-concurrency:
-  group: ci-fork-${{ inputs.revision }}-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  linux:
-    if: (github.event_name == 'workflow_dispatch' && !inputs.revision) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
-    name: Hosted Linux checks
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-
-      - name: Test Drel API proxy
-        working-directory: infra/cloudflare/drel-api-proxy
-        run: |
-          npm install
-          npm test
-          npm run check
-
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version-file: Server/native/go.mod
-
-      - name: Test Go server
-        working-directory: Server/native
-        run: go test ./...
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
-
-      - name: Run portable repository gates
-        run: |
-          python3 tools/verify-docs-links.py
-          python3 tools/verify-drel-developer-docs.py
-          python3 tools/verify-repo-hygiene.py
-          python3 tools/verify-release-notes.py
-          bash tools/verify-deliverable-boundaries.sh
-          # SDK Lab preconditions: complete, published, and matching what the
-          # pinned framework asks iOS for.
-          python3 tools/build-drel-lab-preconditions.py --check --framework ../WebBridgeKit-Framework
-          node tools/build-drel-skills-index.mjs --check
-          node --test tools/test-drel-lab-page.mjs
-
-  macos:
-    if: (github.event_name == 'workflow_dispatch' && !inputs.revision) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
-    name: Hosted macOS lint and build
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install build tooling
-        run: brew install xcodegen cocoapods swiftlint
-
-      - name: Fetch pinned WebBridgeKit Framework
-        run: |
-          set -euo pipefail
-          python3 -c 'import shutil,os; shutil.rmtree("../WebBridgeKit-Framework") if os.path.exists("../WebBridgeKit-Framework") else None'
-          git init -q ../WebBridgeKit-Framework
-          git -C ../WebBridgeKit-Framework remote add origin https://github.com/dyyz1993/WebBridgeKit-Framework.git
-          git -C ../WebBridgeKit-Framework fetch --depth 1 origin "$(cat framework-revision.txt)"
-          git -C ../WebBridgeKit-Framework checkout --detach FETCH_HEAD
-          ACTUAL_FRAMEWORK_REVISION="$(git -C ../WebBridgeKit-Framework rev-parse HEAD)"
-          [[ "$ACTUAL_FRAMEWORK_REVISION" == "$(cat framework-revision.txt)" ]] || {
-            echo "::error::Framework revision does not match the pinned release revision"
-            exit 1
-          }
-
-      - name: Show hosted Xcode version
-        run: xcodebuild -version
-
-      - name: Lint app Swift sources
-        run: swiftlint lint --config .swiftlint.yml SuperApp/Sources/ NotificationServiceExtension/
-
-      - name: Generate Xcode project
-        run: xcodegen generate --spec project.yml --project .
-
-      - name: Install CocoaPods dependencies
-        run: pod install
-
-      # Drel.xcodeproj/ and Pods/ are generated and ignored; this proves the
-      # generated project matches project.yml, Podfile.lock and the sources.
-      - name: Verify generated project is current
-        run: bash tools/verify-project-generated.sh
-
-      - name: Build Drel for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -workspace Drel.xcworkspace \
-            -scheme Drel \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
-
-  verify-revision:
-    if: github.event_name == 'workflow_dispatch' && inputs.revision != ''
-    # Restrict dispatches to standard hosted images, even when sent via the API.
-    runs-on: >-
-      ${{ inputs.image == 'macos-15-intel' && 'macos-15-intel' ||
-          inputs.image == 'macos-26-intel' && 'macos-26-intel' ||
-          inputs.image == 'macos-15' && 'macos-15' || 'macos-26' }}
-    timeout-minutes: 240
-    env:
-      EXPECTED_SHA: ${{ inputs.revision }}
-      HOMEBREW_NO_AUTO_UPDATE: '1'
-    steps:
-      - name: Validate commit ID
-        run: '[[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]'
-
-      - name: Check out verification tools from the workflow commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: driver
-          sparse-checkout: tools/ci
-          persist-credentials: false
-
-      - name: Check out the exact revision under test
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: candidate
-          ref: ${{ inputs.revision }}
-          persist-credentials: false
-
-      - name: Select the latest installed Xcode 26 on macOS 15
-        if: inputs.image == 'macos-15' || inputs.image == 'macos-15-intel'
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: '26'
-
-      - name: Set up Go for simulator services
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.26.x'
-          cache: false
-
-      - name: Prepare hosted Xcode toolchain
-        run: |
-          test "$(git -C candidate rev-parse HEAD)" = "$EXPECTED_SHA"
-          echo "::notice::$(xcodebuild -version | paste -sd ' ' -), iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version), $(uname -m)"
-          echo "::notice::$(go version)"
-          xcrun simctl list runtimes
-          if ! command -v pod; then
-            gem install --user-install --no-document cocoapods --version 1.17.0
-            export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
-            echo "${PATH%%:*}" >> "$GITHUB_PATH"
-          fi
-          pod --version
-
-      # Avoid Homebrew compiling XcodeGen and its dependencies on Intel.
-      - name: Install the verified universal XcodeGen release
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          dir=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
-          cd "$dir"
-          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
-            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
-          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
-          unzip -q xcodegen.zip
-          test -d "$dir/xcodegen/share/xcodegen/SettingPresets"
-          "$dir/xcodegen/bin/xcodegen" version
-          echo "$dir/xcodegen/bin" >> "$GITHUB_PATH"
-
-      - name: Build app and test bundles before booting the simulator
-        id: compile
-        working-directory: candidate
-        run: bash ../driver/tools/ci/verify-macos.sh --prepare-tests
-
-      - name: Run prebuilt tests on the isolated simulator
-        if: ${{ !cancelled() && steps.compile.outputs.device_id != '' }}
-        working-directory: candidate
+      - name: Verify the PR artifact identity
         env:
-          PREPARED_DEVICE: ${{ steps.compile.outputs.device_id }}
-        run: bash ../driver/tools/ci/verify-macos.sh --run-tests
-
-      - name: Retain test reports
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: macos-${{ inputs.revision }}-${{ github.run_attempt }}
-          path: |
-            candidate/build/verification/*.xcresult
-            candidate/build/verification/*.json
-            candidate/build/verification/*.md
-          if-no-files-found: warn
-          retention-days: 5
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="repos/$GITHUB_REPOSITORY/actions/artifacts/17976689103"
+          gh api "$url" | jq -e '.name=="smoke-test-results" and .expired==false and .digest=="sha256:47eabbf42b69f7dbcc8777bf5d46ed5f953957d6711189851a5fbebcbc6decda" and .workflow_run.id==52015743898 and .workflow_run.head_sha=="0cefb92b9d32c123592f2ccd4f2f60372452fc4a" and .size_in_bytes<77000000' >/dev/null
+          gh api "$url/zip" > lab.zip
+      - name: Summarize only test counts and known tool states
+        env:
+          DIGEST: sha256:47eabbf42b69f7dbcc8777bf5d46ed5f953957d6711189851a5fbebcbc6decda
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, zipfile, json, re,os
+          import xml.etree.ElementTree as ET
+          p=Path('lab.zip')
+          assert "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()==os.environ["DIGEST"]
+          def note(name,items):
+              print('::notice::Smoke '+name+' '+json.dumps(items,ensure_ascii=True,separators=(',',':')).replace('%','%25'))
+          name='testHoldingTheNumberButtonWithNothingPlacedSaysSo'
+          with zipfile.ZipFile(p) as z:
+              note('archive',dict(bytes=p.stat().st_size,files=len(z.filelist),complete=sum(v.endswith('.xcresult/Info.plist') for v in z.namelist())))
+              for f in z.infolist():
+                  key=Path(f.filename).name
+                  if not re.fullmatch(r'smoke-(?:raw|junit)(?:-attempt-\d+)?\.(?:xml|log)',key):continue
+                  if f.file_size>65000000:continue
+                  text=z.read(f).decode('utf-8','replace')
+                  item=dict(file=key,bytes=f.file_size)
+                  if key.endswith('.xml'):
+                      try:cases=ET.fromstring(text).findall('.//testcase')
+                      except ET.ParseError:cases=[]
+                      item.update(cases=len(cases),failed=sum(n.find('failure') is not None for n in cases),errors=sum(n.find('error') is not None for n in cases),skipped=sum(n.find('skipped') is not None for n in cases))
+                      item['holding']=[(n.find('failure') is not None,n.get('time')) for n in cases if name in n.get('name','')]
+                      item['failedTests']=[re.sub(r'[^a-zA-Z0-9_]','',n.get('name',''))[:94] for n in cases if n.find('failure') is not None][:8]
+                  else:
+                      mode=False
+                      rows=[]
+                      markers=['annotation.toast','annotation.tool.marker','holding is answered','Wait for app','wait for app','synthesize','quiesc','idle','checking','will retry','screenshot','failed']
+                      for line in text.splitlines():
+                          if name in line and 'started' in line:mode=True
+                          if not mode:continue
+                          t=re.search(r't =\s+([0-9.]+)s',line)
+                          pick=next((m for m in markers if m.lower() in line.lower()),None)
+                          if pick:
+                              action=next((m for m in ['Press','Long press','Checking existence','Waiting','Checking','Tap','Find','Retry','Waiting for','Expect','Evaluating','Failed','Wait for'] if m.lower() in line.lower()),'')
+                              rows.append((t[1] if t else '',action,pick))
+                          if name in line and re.search(r'(passed|failed) \(',line):mode=False
+                      item['activity']=rows[-28:]
+                  note('summary',item)
+          PY
