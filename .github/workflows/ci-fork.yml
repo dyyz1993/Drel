@@ -73,6 +73,25 @@ jobs:
         test "$(cat app/framework-revision.txt)" = "100660c89cde2f4cb234826e7e59329d84e5165b"
         test "$(git -C app show HEAD^:framework-revision.txt)" = "100660c89cde2f4cb234826e7e59329d84e5165b"
         grep -F 'RealmSwift (10.54.6)' app/Podfile.lock sdk/Podfile.lock
+        # Set the temporary default in the SDK as well as the statically linked test bundle.
+        test ! -e sdk/Sources/Managers/DrelRealmProbe.swift
+        cat >sdk/Sources/Managers/DrelRealmProbe.swift <<'SWIFT'
+        #if targetEnvironment(simulator)
+        import Foundation
+        import RealmSwift
+
+        public enum DrelRealmProbe {
+            @MainActor
+            public static func install(in directory: URL) -> () -> Void {
+                let previous = Realm.Configuration.defaultConfiguration
+                Realm.Configuration.defaultConfiguration = Realm.Configuration(
+                    fileURL: directory.appendingPathComponent("default.realm")
+                )
+                return { Realm.Configuration.defaultConfiguration = previous }
+            }
+        }
+        #endif
+        SWIFT
         cat >probe.swift <<'SWIFT'
         #if DEBUG || !DREL_CONTAINER_ONLY || !DREL_V2_MANAGED_ACTIONS_ONLY
         #error("Compile the launch methods with the two Store feature flags and without DEBUG")
@@ -99,10 +118,12 @@ jobs:
                 guard let destination = config.fileURL else { throw Failure.missingFileURL }
                 // Compare the actual directory, including /var and /private/var aliases.
                 let directory = destination.deletingLastPathComponent()
-                let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey]
-                guard let expected = try root.resourceValues(forKeys: keys).fileResourceIdentifier,
-                      let actual = try directory.resourceValues(forKeys: keys).fileResourceIdentifier,
-                      expected.isEqual(actual) else { throw Failure.wrongDirectory }
+                let actual = directory.resolvingSymlinksInPath().standardizedFileURL.path
+                let expected = root.resolvingSymlinksInPath().standardizedFileURL.path
+                guard actual == expected else { throw Failure.wrongDirectory }
+                guard destination.lastPathComponent == (favorites ? "urlFavorite.realm" : "pageHistory.realm") else {
+                    throw Failure.wrongInput
+                }
                 guard !FileManager.default.fileExists(atPath: destination.path) else { throw Failure.existingFile }
                 let saved = root.appendingPathComponent("saved-" + destination.lastPathComponent)
                 var original = config
@@ -137,11 +158,13 @@ jobs:
                 try files.createDirectory(at: root, withIntermediateDirectories: false)
                 let preferences = UserDefaults.standard
                 let previous = Realm.Configuration.defaultConfiguration
+                let resetSDK = DrelRealmProbe.install(in: root)
                 let oldFlag = preferences.object(forKey: fullReset)
                 let oldRetired = preferences.object(forKey: retiredOnly)
                 defer {
                     preferences.set(oldFlag, forKey: fullReset)
                     preferences.set(oldRetired, forKey: retiredOnly)
+                    resetSDK()
                     Realm.Configuration.defaultConfiguration = previous
                     try? files.removeItem(at: root)
                 }
