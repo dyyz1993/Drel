@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Deploy a private push API on Cloudflare Workers and pair your iPhone by QR code, or run Drel on your own server.">
+  <meta name="description" content="Deploy a private push and app gateway on Cloudflare Workers. Pair once by QR and publish offline web apps through MCP.">
   <title>Self-host Drel — Choose Your Option</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/site.css">
@@ -12,7 +12,7 @@
   <meta property="og:site_name" content="Drel">
   <meta property="og:url" content="https://drel.app/self-hosted/">
   <meta property="og:title" content="Self-host Drel — Choose Your Option">
-  <meta property="og:description" content="Deploy a private push API on Cloudflare Workers and pair your iPhone by QR code, or run Drel on your own server.">
+  <meta property="og:description" content="Deploy a private push and app gateway on Cloudflare Workers. Pair once by QR and publish offline web apps through MCP.">
 </head>
 <body>
   <header class="docs-shell nav">
@@ -82,8 +82,8 @@
           <span class="eyebrow">Cloudflare Workers · Free</span>
           <button id="cf-language" type="button" hidden>中文</button>
         </div>
-        <h1 id="cf-title" data-zh="部署你的私有推送 API">Your own push API.</h1>
-        <p data-zh="用自己的 Cloudflare 账户部署，iPhone 扫码导入。私有服务处理拉取和最长 60 秒的等待，Drel 官方转发加密通知到 Apple。">Deploy in your Cloudflare account and pair your iPhone. Your Worker handles receipt checks and waits up to 60 seconds. Drel forwards encrypted notifications to Apple.</p>
+        <h1 id="cf-title" data-zh="扫码连接推送与应用">One scan for push and apps.</h1>
+        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待，Drel 官方转发加密通知到 Apple。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Drel forwards encrypted notifications to Apple.</p>
         <ol class="cf-steps">
           <li>
             <h2 data-zh="在 Cloudflare 授权部署">Deploy on Cloudflare</h2>
@@ -108,10 +108,11 @@
           </li>
           <li>
             <h2 data-zh="用 Drel 扫码导入">Scan with Drel</h2>
-            <p data-zh="打开 Drel → 设置 → 推送通道 → 添加或管理自定义通道 → 扫描配置码。请在 10 分钟内扫码，核对域名并确认配对，然后选中新通道。">Go to Settings → Push channels → Manage custom channels → Scan configuration code in Drel. Scan within 10 minutes, check the domain, confirm pairing and select the new channel.</p>
+            <p data-zh="打开 Drel → 设置 → 推送通道 → 添加或管理自定义通道 → 扫描配置码。10 分钟内扫码，核对域名、公钥标识并确认启用推送与应用网关。若只显示推送，请先更新 App。">Go to Settings → Push channels → Manage custom channels → Scan configuration code in Drel. Scan within 10 minutes. Verify the domain and signing key ID, then confirm both services. If you see only push, update Drel first.</p>
           </li>
         </ol>
-        <p class="cf-help"><a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
+        <p data-zh="配对成功后，将 Worker 页面显示的 MCP 配置导入可信客户端，让助手调用 publish_offline_app。轻点通知，确认安装后即可离线打开。每个网页包最多 1 MiB。">Copy the MCP settings from your paired Worker into a trusted client. Ask it to call publish_offline_app, then tap the notification to approve installation. Each web bundle can be up to 1 MiB.</p>
+        <p class="cf-help"><a href="https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" data-zh="查看发布示例">Publishing example</a> · <a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
       </section>
       <script src="/assets/private-setup.js" defer></script>
 

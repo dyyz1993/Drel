@@ -184,7 +184,8 @@ class PushNotificationManager: NSObject {
                     envelopeSchema: descriptor.envelopeSchema,
                     pullPath: descriptor.pullPath,
                     waitPath: descriptor.waitPath,
-                    requiresPairingToken: descriptor.requiresPairingToken
+                    requiresPairingToken: descriptor.requiresPairingToken,
+                    appGatewayID: parsed.gatewayID
                   )
                   self.obtainPairingToken(
                     existing: parsed.pairingToken,
@@ -471,7 +472,8 @@ class PushNotificationManager: NSObject {
       "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         as? String ?? "",
     ])
-    URLSession.shared.dataTask(with: request) { data, response, error in
+    let session = pending.configuration.appGatewayID == nil ? URLSession.shared : PrivateAppPairing.session
+    session.dataTask(with: request) { data, response, error in
       guard error == nil, let http = response as? HTTPURLResponse,
         (200...299).contains(http.statusCode)
       else {
@@ -690,7 +692,8 @@ class PushNotificationManager: NSObject {
       "deviceToken": deviceToken,
       "key": configuration.deviceKey,
     ])
-    URLSession.shared.dataTask(with: request) { _, response, error in
+    let session = configuration.appGatewayID == nil ? URLSession.shared : PrivateAppPairing.session
+    session.dataTask(with: request) { _, response, error in
       let result: Result<Void, Error>
       if let error {
         result = .failure(error)

@@ -1,4 +1,5 @@
 import XCTest
+import WebBridgeKit
 @testable import Drel
 
 final class PrivatePushImportTests: XCTestCase {
@@ -41,5 +42,29 @@ final class PrivatePushImportTests: XCTestCase {
         }
         let api = try descriptor(["waitPath": "//other.example.com/wait"])
         XCTAssertThrowsError(try api.validate(for: imported))
+    }
+
+    func testSingleScanPinsThePrivateCatalogToTheSameServerAndPublicKey() throws {
+        let key = String(repeating: "A", count: 43)
+        let reader = String(repeating: "B", count: 43)
+        let gatewayID = "private-" + String(key.prefix(16))
+        let parsed = try SelfHostedPushConfiguration.parseImport(
+            "drel://self-hosted-push?server=https%3A%2F%2Fprivate.example.com&token=\(reader)&gatewayKey=\(key)"
+        )
+        let api = try descriptor(["requiresPairingToken": true, "gatewayPath": "/api/v1/gateway"])
+        func gateway(_ url: String, _ path: String, _ anchor: String) -> HTMLAppGatewayConfiguration {
+            HTMLAppGatewayConfiguration(
+                id: gatewayID, name: "Private", baseURL: url, healthPath: "/health",
+                manifestPath: path, publicKeyID: gatewayID, publicKey: anchor
+            )
+        }
+        let path = "/api/v1/html-apps?reader=\(reader)"
+        try api.validateGateway(gateway(origin, path, key), for: parsed)
+        XCTAssertThrowsError(try api.validateGateway(gateway("https://other.example.com", path, key), for: parsed))
+        XCTAssertThrowsError(try api.validateGateway(gateway(origin, path, reader), for: parsed))
+        XCTAssertThrowsError(try api.validateGateway(gateway(origin, path + "&extra=1", key), for: parsed))
+        XCTAssertThrowsError(try api.validateGateway(gateway(origin, "//other.example.com", key), for: parsed))
+        XCTAssertThrowsError(try descriptor([:]).validate(for: parsed))
+        XCTAssertThrowsError(try api.validate(for: SelfHostedPushConfiguration.parseImport(origin)))
     }
 }

@@ -16,7 +16,7 @@ output{display:block;margin-top:6px;color:#505a73}summary{cursor:pointer;color:#
 details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:#3953ba;border:none}
 #paired{padding:16px;background:white;border:1px solid #dfe4ef;border-radius:16px}
 </style>
-<main><b>Drel / 私有推送</b><output id="host"></output>
+<main><b>Drel / 私有推送与离线应用</b><output id="host"></output>
 <h1 id="title">配对 iPhone</h1>
 <form>
 <p>核对上方域名，输入部署时设置的配对密钥。配对后，设备令牌和公钥将注册到 Drel 官方加密转发服务。</p>
@@ -33,7 +33,12 @@ details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:
 <p role="status" id="info"></p>
 <section hidden id="paired">
 <strong>私有 API 已就绪</strong>
-<p>在 Drel 的推送通道中选中新地址。手机上可复制开发者发送配置，事件令牌请在此单独保存。</p>
+<p>新版 Drel 会同时导入推送和应用网关。若未看到网关确认，请更新 App 后重新配对。请在关页前保存以下配置。</p>
+<details><summary>连接 AI 助手 · MCP 发布配置</summary>
+<p>将下面的 Streamable HTTP 配置添加到可信的 MCP 客户端，调用 publish_offline_app 即可发布。手机轻点通知并确认安装后可离线使用。</p>
+<small>发布令牌可以更新本机的私有应用并发送安装通知。不要发到聊天或截图中。重新配对会使本机旧令牌失效。</small>
+<textarea readonly rows="8" aria-label="MCP 发布配置" id="publisher"></textarea>
+<button id="copy-mcp">复制 MCP 配置</button></details>
 <label>私有接口地址<textarea readonly rows="6" id="endpoints"></textarea></label>
 <details><summary>查看事件令牌</summary>
 <small>仅授权拉取和等待投递状态。关闭本页后无法再次查看，请勿分享截图。</small>
@@ -58,13 +63,25 @@ function expire(){
   find("#title").textContent="配对码已失效";
   info.textContent="请返回首页生成新配对码。";
 }
-function connected(token){
+find("#copy-mcp").onclick=async ()=>{
+  const field=find("#publisher");
+  try{
+    await navigator.clipboard.writeText(field.value);
+    info.textContent="已复制，请只粘贴到可信客户端的配置中。";
+  }catch{
+    field.select();info.textContent="已选中，请手动复制。";
+  }
+};
+function connected(ticket){
   clearCode();
   find("#title").textContent="iPhone 已配对";
   info.textContent="已通过官方加密转发服务注册。";
   find("#endpoints").value=["/push","/api/v1/events/pull","/api/v1/events/wait"]
     .map(path=>location.origin+path).join("\\n");
-  find("#token").value=token;
+  find("#token").value=ticket.waitToken;
+  find("#publisher").value=JSON.stringify({mcpServers:{"drel-private":{
+    type:"http",url:location.origin+"/mcp",headers:{Authorization:"Bearer "+ticket.publishToken}
+  }}},null,2);
   paired.hidden=false;
 }
 async function watch(ticket, delay=2000){
@@ -78,7 +95,7 @@ async function watch(ticket, delay=2000){
     });
     if(r.status===410) return expire();
     if(!r.ok) throw Error();
-    if((await r.json()).status==="paired") return connected(ticket.waitToken);
+    if((await r.json()).status==="paired") return connected(ticket);
   }catch{
     info.textContent="正在重试连接，请保持此页面打开。";
   }

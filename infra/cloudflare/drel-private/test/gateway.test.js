@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync } from "node:crypto";
+import { createHash, verify, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync } from "node:crypto";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { readFileSync } from "node:fs";
 
@@ -26,7 +26,7 @@ function decrypt(encoded) {
 
 function setup(t, outboundService, pairingSecret = secret) {
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [cfg.main, "src/envelope.js", "src/pair.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
+    modules: [cfg.main, "src/envelope.js", "src/pair.js", "src/apps.js", "src/mcp.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
     compatibilityFlags: cfg.compatibility_flags, bindings: { PAIRING_SECRET: pairingSecret },
     durableObjects: { GATEWAY: { className: "PrivateGateway", useSQLite: true } },
     outboundService
@@ -150,4 +150,131 @@ test("replacement invalidates a ticket and a relay redirect fails closed", async
   assert.equal((await register(current.pairingToken)).status, 401);
   assert.equal((await call("/push", { deviceKey, body: "test" })).status, 404);
   assert.deepEqual(calls, ["https://api.drel.app/managed-push/pairings"]);
+});
+
+test("one pairing publishes, verifies, installs, updates and revokes a private offline bundle", async t => {
+  const notifications = [];
+  let failDelivery = false;
+  const call = setup(t, async request => {
+    assert.equal(new URL(request.url).origin, "https://api.drel.app");
+    const text = await request.text();
+    assert.doesNotMatch(text, /index.html|demo.js|private\.|publishToken|catalog|离线/);
+    const body = text && JSON.parse(text);
+    if (request.url.endsWith("/pairings")) return Response.json({ pairingToken: crypto.randomUUID() });
+    if (request.url.endsWith("/register")) return Response.json({
+      schema: "drel.managed-encrypted-push-registration.v1", deviceKey: body.deviceKey
+    });
+    if (request.url.endsWith("/unregister")) return Response.json({ removed: true });
+    assert.deepEqual(Object.keys(body), ["drelEnvelope"]);
+    notifications.push(decrypt(body.drelEnvelope));
+    return Response.json({ code: 200 }, { status: failDelivery ? 503 : 200 });
+  });
+  const get = (path, token) => call(path, undefined, token, "GET");
+  const mcp = (token, method, params) => call("/mcp", { jsonrpc: "2.0", id: 1, method, params }, token);
+  const gateway = "/api/v1/gateway";
+  const descriptor = await (await get(gateway)).json();
+  const catalog = async path => (await (await get(path)).json()).manifests;
+  const pair = async key => {
+    const ticket = await (await call("/self-hosted/pairings", null, secret)).json();
+    const qr = new URL(ticket.configurationURL);
+    assert.equal(qr.searchParams.get("gatewayKey"), descriptor.publicKey);
+    assert.ok(!qr.href.includes(ticket.publishToken));
+    const scoped = await (await get(gateway, ticket.pairingToken)).json();
+    assert.equal(scoped.publicKey, descriptor.publicKey);
+    assert.ok(!qr.href.includes(scoped.manifestPath.split("=")[1]));
+    assert.deepEqual(await catalog(scoped.manifestPath), []);
+    assert.equal((await mcp(ticket.publishToken, "tools/list")).status, 401);
+    assert.equal((await call("/self-hosted/register", {
+      deviceToken, deviceKey: key, encryptionPublicKey, pairingToken: ticket.pairingToken
+    })).status, 200);
+    assert.equal((await get(gateway, ticket.pairingToken)).status, 401);
+    return { ...ticket, path: scoped.manifestPath };
+  };
+  const first = await pair(deviceKey);
+  for (const wrong of [first.waitToken, first.pairingToken, secret, deviceKey, undefined]) {
+    assert.equal((await mcp(wrong, "tools/list")).status, 401);
+  }
+  const rpc = async (method, params) => {
+    const r = await mcp(first.publishToken, method, params);
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.id, 1);
+    return body.result;
+  };
+  assert.equal((await rpc("initialize", { protocolVersion: "2025-06-18" })).protocolVersion, "2025-06-18");
+  assert.deepEqual((await rpc("tools/list")).tools.map(x => x.name), ["list_apps", "publish_offline_app"]);
+  const publish = args => rpc("tools/call", { name: "publish_offline_app", arguments: args });
+  const files = [
+    { path: "index.html", content: '<!doctype html><title>离线</title><script src="js/demo.js"></script>' },
+    { path: "js/demo.js", content: 'document.body.textContent="离线就绪";' },
+    { path: "icon.png", content: "AP8=", encoding: "base64" }
+  ];
+  const input = { slug: "demo", name: "私人 Demo", version: 1, files };
+  for (const bad of [
+    { files: [] }, { slug: "dev.drel.app" }, { version: 0 }, { capabilities: ["camera"] },
+    { files: [{ path: "index.html", content: "x".repeat(1048577) }] },
+    ...["../a.js", "INDEX.html", "index.html/b.js", "a%2fb.css", "app.exe", "/app.css"]
+      .map(path => ({ files: [...files, { path, content: "x" }] }))
+  ]) assert.equal((await publish({ ...input, ...bad })).isError, true);
+  assert.equal(notifications.length, 0);
+  const result = (await publish(input)).structuredContent;
+  assert.equal(result.notification, "accepted");
+  assert.equal(notifications[0].appId, result.appId);
+  assert.deepEqual(await catalog(descriptor.manifestPath), []);
+  const [signed] = await catalog(first.path);
+  assert.equal(notifications[0].route, new URL(signed.startURL).pathname);
+  assert.deepEqual(signed.routes, [notifications[0].route]);
+  const { signature, ...unsigned } = signed;
+  const sorted = value => Array.isArray(value) ? value.map(sorted) :
+    value !== null && typeof value === "object"
+      ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : value;
+  const publicKey = createPublicKey({ format: "jwk", key: { kty: "OKP", crv: "Ed25519", x: descriptor.publicKey } });
+  const valid = payload => verify(null, Buffer.from(JSON.stringify(sorted(payload))), publicKey, Buffer.from(signature.value, "base64url"));
+  assert.ok(valid(unsigned));
+  assert.ok(!valid({ ...unsigned, name: "tampered" }));
+  assert.equal(signature.keyId, descriptor.publicKeyID);
+  assert.equal(signed.startURL.startsWith(origin + "/bundles/"), true);
+  assert.deepEqual(signed.capabilities_v2, []);
+  const download = async (url, expected) => {
+    assert.equal(new URL(url).origin, origin);
+    const r = await get(new URL(url).pathname);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-security-policy"), /^sandbox /);
+    const bytes = Buffer.from(await r.arrayBuffer());
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), expected);
+    return bytes;
+  };
+  const pkg = JSON.parse(await download(signed.cache.resourceManifestURL, signed.cache.resourceManifestSHA256));
+  assert.equal(pkg.appId, result.appId);
+  assert.equal(pkg.entrypoint, "index.html");
+  assert.equal(pkg.files.length, files.length);
+  for (const file of pkg.files) {
+    const original = files.find(f => f.path === file.path);
+    const bytes = await download(file.url, file.sha256);
+    assert.equal(bytes.length, file.size);
+    assert.deepEqual(bytes, Buffer.from(original.content, original.encoding));
+  }
+  const other = await pair(crypto.randomUUID());
+  assert.deepEqual(await catalog(other.path), []);
+  assert.deepEqual((await (await mcp(other.publishToken, "tools/call", { name: "list_apps" })).json()).result.structuredContent.apps, []);
+  assert.ok((await publish({ ...input, name: "Changed" })).isError);
+  assert.deepEqual(await catalog(first.path), [signed]);
+  failDelivery = true;
+  const update = { ...input, version: 2 };
+  assert.equal((await publish(update)).structuredContent.notification, "failed");
+  const [latest] = await catalog(first.path);
+  assert.equal(latest.cache.version, "2");
+  assert.equal((await get(new URL(signed.startURL).pathname)).status, 404);
+  failDelivery = false;
+  assert.equal((await publish(update)).structuredContent.notification, "accepted");
+  assert.deepEqual(await catalog(first.path), [latest]);
+  assert.ok((await publish(input)).isError);
+  const renewed = await pair(deviceKey);
+  assert.deepEqual(await catalog(renewed.path), [latest]);
+  assert.equal((await get(first.path)).status, 401);
+  assert.equal((await mcp(first.publishToken, "tools/list")).status, 401);
+  assert.equal((await call("/unregister", { key: deviceKey, deviceToken })).status, 200);
+  assert.equal((await mcp(renewed.publishToken, "tools/list")).status, 401);
+  assert.equal((await get(renewed.path)).status, 401);
+  assert.equal((await get(new URL(latest.startURL).pathname)).status, 404);
 });

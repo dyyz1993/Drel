@@ -81,11 +81,11 @@ bash tools/prepare-drel-deployment.sh both --domain push.example.com
 它会：生成 Ed25519 签名密钥（**这是私钥**）→ 生成带 TODO 标记的环境变量文件 →
 打印该形态的部署命令和验证命令。填完 TODO 再部署。
 
-### Cloudflare 私有推送网关
+### Cloudflare 私有推送和应用网关
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private)
 
-使用 [独立模板](../../infra/cloudflare/drel-private/README.md) 在自己的 Workers Free 账户创建推送网关。首次配对会自动向官方注册加密转发通道，无需分发 APNs 私钥。私有 Worker 处理推送和最长 60 秒的投递状态等待，官方只负责设备注册及密文转发。该模板不托管 HTML 应用清单，需要应用网关时可搭配方案 C2。
+使用 [独立模板](../../infra/cloudflare/drel-private/README.md) 在自己的 Workers Free 账户创建推送网关。首次配对会自动向官方注册加密转发通道，无需分发 APNs 私钥。私有 Worker 处理推送和最长 60 秒的投递状态等待，官方只负责设备注册及密文转发。模板自动创建 Ed25519 签名身份和设备专属目录。用新版 Drel 扫一次码，确认切换推送通道和应用网关。将配对完成页显示的 MCP 配置导入可信客户端，就能用 `publish_offline_app` 发布网页包。用户点击通知确认安装后可断网访问。每包上限 1 MiB，文件保存在用户的 SQLite Durable Object。请先保留源码备份，解除配对会清除该设备的服务端应用。
 
 官方服务位于 `infra/cloudflare/drel-api-proxy/`，它的生产配置绑定了官方域名和数据库。请使用上面的私有模板进行部署。
 
@@ -587,6 +587,8 @@ bash tools/verify-node-admin-local.sh   # 本地验证
 它们是**两套独立的信任**，互不依赖。
 
 ### 4.3 变体 C3 · 全部托管在 Cloudflare Worker
+
+下面说明完整的官方 Worker 实现。个人部署请优先使用上面的 [独立私有模板](../../infra/cloudflare/drel-private/README.md)，它使用 MCP 管理应用，无需配置以下管理密钥。
 
 **2026-10-23 起，Worker 也实现了网关路由**，所以"推送 + 应用市场"可以整套跑在
 Cloudflare 上，不需要任何服务器：

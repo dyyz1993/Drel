@@ -20,6 +20,12 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- One QR confirmation connects a private Cloudflare push channel and signed app
+  gateway. A device-scoped MCP tool publishes offline HTML bundles for installation
+  after confirmation on iPhone.
+  — Scope: `App, Gateway, Push, Server, Website` — Verified: `server-test` —
+  Evidence: [private offline app verification](docs/testing/results/private-offline-apps.md)
+
 - Private Cloudflare push deployment, QR pairing and encrypted APNs forwarding.
   Private gateways can pull delivery receipts or wait up to 60 seconds.
   The official receipt trial is off by default and allows 30 reads per device per UTC day when enabled.
