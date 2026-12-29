@@ -57,6 +57,12 @@ jobs:
       - name: Install ripgrep
         run: command -v rg || brew install ripgrep
 
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
@@ -161,6 +167,12 @@ jobs:
         with:
           name: derived-data
           path: ~/Library/Developer/Xcode/DerivedData/
+
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
 
       - name: Setup Project
         uses: ./.github/actions/setup-project
@@ -492,6 +504,12 @@ jobs:
         with:
           name: derived-data
           path: ~/Library/Developer/Xcode/DerivedData/
+
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
 
       - name: Setup Project
         uses: ./.github/actions/setup-project
