@@ -246,10 +246,12 @@ final class OfflineVOTDiagnosticsTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(download.waitForExistence(timeout: 8), "Deleted package should expose download")
         download.tap()
-        _ = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "离线包已准备完成")
-        ).firstMatch.waitForExistence(timeout: 5)
-        Thread.sleep(forTimeInterval: 2)
+        let installed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "离线包已安装"),
+            object: tile
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [installed], timeout: 30), .completed,
+                       "Wait for the installed badge before terminating the app")
 
         app.terminate()
         app.launch()

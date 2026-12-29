@@ -105,8 +105,8 @@ final class NotificationService: UNNotificationServiceExtension {
         // falls back to Bark's default call tone.
         let components = rawSound.split(separator: ".")
         let soundName: String
-        if components.count == 2, let last = components.last, last.lowercased() == "caf" {
-            soundName = String(components.first!)
+        if components.count == 2, let name = components.first, components.last?.lowercased() == "caf" {
+            soundName = String(name)
         } else {
             soundName = fallbackSoundName
         }

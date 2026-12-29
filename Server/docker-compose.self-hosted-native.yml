@@ -1,6 +1,6 @@
 # Dependency-free alternative for the portable Go relay. It intentionally
 # binds only to localhost; put it behind a Cloudflare Tunnel or an existing
-# TLS proxy. Build the binary first with tools/build-drel-selfhosted-native.sh.
+# TLS proxy. Build the binary first with tools/selfhosted/build-native.sh.
 services:
   relay:
     build:

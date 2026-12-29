@@ -552,8 +552,9 @@ extension InboxViewController: UITableViewDataSource {
         header.onPinToggle = { [weak self] in
             self?.viewModel.togglePinGroup(section)
         }
+        let groupID = viewModel.groupIdentifier(section)
         header.onDelete = { [weak self] in
-            self?.confirmDeleteGroup(section)
+            self?.confirmDeleteGroup(groupID)
         }
         header.onSwipeReveal = { [weak self, weak header] in
             guard let self = self else { return }
@@ -565,14 +566,11 @@ extension InboxViewController: UITableViewDataSource {
         return header
     }
 
-    /// Group deletion is a bulk destructive action; confirm before wiping
-    /// every message in the section.
-    private func confirmDeleteGroup(_ section: Int) {
-        let title = viewModel.groupHeaderTitle(section)
-        let count = viewModel.numberOfMessagesInGroup(section)
+    private func confirmDeleteGroup(_ groupID: String) {
+        guard let deletion = viewModel.deletionForGroup(id: groupID) else { return }
         let alert = UIAlertController(
             title: L10n.tr("inbox.group.delete.title"),
-            message: L10n.tr("inbox.group.delete.message", title, count),
+            message: L10n.tr("inbox.group.delete.message", deletion.title, deletion.count),
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: L10n.tr("inbox.group.delete.cancel"), style: .cancel))
@@ -580,7 +578,7 @@ extension InboxViewController: UITableViewDataSource {
             title: L10n.tr("inbox.group.delete.confirm"),
             style: .destructive
         ) { [weak self] _ in
-            self?.viewModel.deleteGroup(section)
+            self?.viewModel.deleteGroup(deletion)
         })
         present(alert, animated: true)
     }

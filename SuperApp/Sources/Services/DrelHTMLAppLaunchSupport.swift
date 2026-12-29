@@ -176,8 +176,9 @@ enum DrelHTMLAppLaunchSupport {
             now.timeIntervalSince($0.value.heldSince) < launchSlotTTL
         }
         guard launchSlotHeld[key] == nil else { return nil }
-        launchSlotHeld[key] = (ownerID: UUID(), heldSince: now)
-        return LaunchSlotOwner(key: key, id: launchSlotHeld[key]!.ownerID)
+        let owner = LaunchSlotOwner(key: key, id: UUID())
+        launchSlotHeld[key] = (ownerID: owner.id, heldSince: now)
+        return owner
     }
 
     /// Releases the slot only if the presented token still owns it. A stale

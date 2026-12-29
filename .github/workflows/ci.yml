@@ -1,16 +1,13 @@
 name: CI
 
-# The repository is public, so every job here runs on GitHub-hosted runners.
-# `xcode-27` is the arm64 image with Xcode 27.2 and the iOS 27.x simulators,
-# the same toolchain the project is developed against; the `macos-26` image
-# only carries Xcode 26.x. Nothing in this workflow depends on a machine the
-# maintainers own; neither does build-ipa.yml, which signs from secrets.
+# Use a standard hosted macOS image on PRs, including stacked PRs.
+# Mainline pushes retain Xcode 27 for the iOS 27 simulator checks.
+# Release signing stays in build-ipa.yml.
 
 on:
   push:
     branches: [main, master, develop]
   pull_request:
-    branches: [main, master, develop]
 
 permissions:
   contents: read
@@ -21,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
   CI_START_TIME: ${{ github.event.head_commit.timestamp }}
 
 jobs:
@@ -28,7 +26,7 @@ jobs:
   swiftlint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: SwiftLint
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -42,27 +40,39 @@ jobs:
 
       - name: Run SwiftLint
         run: |
-          brew install swiftlint
+          command -v swiftlint || brew install swiftlint
           swiftlint lint --config .swiftlint.yml --reporter github-actions-logging SuperApp/Sources/ NotificationServiceExtension/
 
   # ─── Job 2: Build ───────────────────────────────────────────────
   build:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Build
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The shell verification gates (deliverable boundaries, template gate,
       # design lint) rely on ripgrep.
       - name: Install ripgrep
-        run: brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
+
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
 
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Verify the hosted SDK and generated project
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          bash tools/verify-project-generated.sh
 
       - name: Reclaim build disk
         shell: bash
@@ -87,6 +97,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
 
+      - name: Run Drel unit tests on a clean simulator
+        timeout-minutes: 40
+        run: bash tools/ci/verify-macos.sh --unit-tests-only
+
       - name: Upload Build Artifacts
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -94,6 +108,7 @@ jobs:
           name: build-results
           path: |
             build/BuildResults.xcresult
+            build/verification/
           retention-days: 7
 
       - name: Upload DerivedData
@@ -123,7 +138,7 @@ jobs:
     # result bundle, screenshots and app-link log uploaded on pull requests:
     # they are what made the failure readable.
     name: ${{ matrix.title }}
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     continue-on-error: ${{ matrix.reportOnly }}
     timeout-minutes: ${{ matrix.timeout }}
     needs: build
@@ -153,10 +168,24 @@ jobs:
           name: derived-data
           path: ~/Library/Developer/Xcode/DerivedData/
 
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Start and verify local simulator services
+        timeout-minutes: 5
+        env:
+          SWIFT_PORT: '8080'  # Compatible with branches before the Go port cleanup.
+        run: |
+          bash scripts/services.sh start
+          bash scripts/services.sh verify
 
       - name: Cleanup & Prepare Simulator
         id: prep
@@ -453,7 +482,7 @@ jobs:
   ui-fidelity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Drel UI Fidelity Tests
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     # 20 section tests at 20–110 s each on a hosted runner (the first launch
     # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
     # On the image of 2026-12-16 a first attempt can lose a quarter of an
@@ -476,10 +505,24 @@ jobs:
           name: derived-data
           path: ~/Library/Developer/Xcode/DerivedData/
 
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Start and verify local simulator services
+        timeout-minutes: 5
+        env:
+          SWIFT_PORT: '8080'  # Compatible with branches before the Go port cleanup.
+        run: |
+          bash scripts/services.sh start
+          bash scripts/services.sh verify
 
       - name: Cleanup & Prepare Simulator
         id: prep
@@ -723,14 +766,14 @@ jobs:
   design-lint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🎨 Design System Lint
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 10
     needs: build
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install ripgrep
-        run: brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
 
       - name: Fetch WebBridgeKit Framework
         shell: bash
@@ -880,7 +923,7 @@ jobs:
   release-purity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🔒 Release Purity
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 20
     needs: build
     steps:

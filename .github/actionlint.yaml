@@ -1,3 +1,6 @@
 self-hosted-runner:
   labels:
     - drel-ios
+    # GitHub-hosted Xcode image missing from actionlint's built-in list.
+    # This entry only teaches the linter the exact label. It does not route jobs.
+    - xcode-27
