@@ -8,6 +8,12 @@ The official relay, App Store flags and public MCP tools are unchanged.
 
 ## Local evidence
 
+- [Pages deployment tests](../../../infra/cloudflare/drel-deploy/README.md) cover
+  mock OAuth, state, revocation, multiple accounts and partial installations.
+  The uploaded modules ran in workerd. Chromium followed the simulated
+  callback at 390 and 1280 px, and ZXing decoded the resulting QR code.
+  Live Cloudflare consent, scope selection and propagation remain unverified.
+
 - In `infra/cloudflare/drel-private`, run `npm ci`, `FULL_WAIT=1 npm test`
   and `npm run check`. All four workerd tests passed, including the full
   60-second timeout. Wrangler dry-run reported one Durable Object binding.

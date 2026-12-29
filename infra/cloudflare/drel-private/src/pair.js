@@ -1,4 +1,4 @@
-export function pairingPage() {
+export function pairingPage(setup = "") {
   const nonce = crypto.randomUUID();
   return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,10 +15,19 @@ textarea,output,code{font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere
 output{display:block;margin-top:6px;color:#505a73}summary{cursor:pointer;color:#3953ba}
 details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:#3953ba;border:none}
 #paired{padding:16px;background:white;border:1px solid #dfe4ef;border-radius:16px}
+#loading{height:4px;border-radius:4px;background:#dce4fb;overflow:hidden}
+#loading:after{content:"";display:block;height:100%;width:40%;background:#3559d6;animation:progress 1.4s ease-in-out infinite alternate}
+@keyframes progress{to{transform:translateX(150%)}}
+@media(prefers-reduced-motion:reduce){#loading:after{animation:none}}
+#revoke{color:#a43825}
 </style>
 <main><b>Drel / 私有推送与离线应用</b><output id="host"></output>
-<h1 id="title">配对 iPhone</h1>
-<form>
+<h1 id="title">${setup ? "正在部署" : "配对 iPhone"}</h1>
+${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤销授权，请前往账户设置检查并撤销 Drel 授权。</p>
+<details hidden id="backup"><summary>保存网关配对密钥</summary>
+<small>请使用密码管理器保存此密钥。以后可在上方 Worker 地址重新生成配对码。不要分享或放进 MCP 客户端。</small>
+<textarea readonly rows="2" aria-label="配对密钥" id="owner"></textarea></details>` : ""}
+<form ${setup ? "hidden" : ""}>
 <p>核对上方域名，输入部署时设置的配对密钥。配对后，设备令牌和公钥将注册到 Drel 官方加密转发服务。</p>
 <label>配对密钥 · PAIRING_SECRET<input type="password" autocomplete="off" required minlength="32" maxlength="128"></label>
 <button>生成一次性配对码</button>
@@ -44,14 +53,15 @@ details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:
 <small>仅授权拉取和等待投递状态。关闭本页后无法再次查看，请勿分享截图。</small>
 <textarea readonly rows="2" aria-label="事件令牌" id="token"></textarea></details>
 </section>
-<button id="cancel" hidden>返回配对首页</button>
+<button id="cancel" hidden>${setup ? "返回部署指南" : "返回配对首页"}</button>
 </main>
-<script src="/qr.js" nonce="${nonce}"></script>
+<script src="${setup ? "/deploy/qr.js" : "/qr.js"}" nonce="${nonce}"></script>
 <script nonce="${nonce}">
 const find=selector=>document.querySelector(selector);
 const form=find("form"), info=find("#info"), scan=find("#scan"), paired=find("#paired");
-find("#host").textContent=location.origin;
-find("#cancel").onclick=()=>location.reload();
+let base=${setup ? '""' : "location.origin"};
+find("#host").textContent=base;
+find("#cancel").onclick=()=>${setup ? 'location.replace("/self-hosted/#cloudflare")' : "location.reload()"};
 function clearCode(){
   scan.hidden=true;
   find("img").removeAttribute("src");
@@ -77,10 +87,10 @@ function connected(ticket){
   find("#title").textContent="iPhone 已配对";
   info.textContent="已通过官方加密转发服务注册。";
   find("#endpoints").value=["/push","/api/v1/events/pull","/api/v1/events/wait"]
-    .map(path=>location.origin+path).join("\\n");
+    .map(path=>base+path).join("\\n");
   find("#token").value=ticket.waitToken;
   find("#publisher").value=JSON.stringify({mcpServers:{"drel-private":{
-    type:"http",url:location.origin+"/mcp",headers:{Authorization:"Bearer "+ticket.publishToken}
+    type:"http",url:base+"/mcp",headers:{Authorization:"Bearer "+ticket.publishToken}
   }}},null,2);
   paired.hidden=false;
 }
@@ -89,8 +99,8 @@ async function watch(ticket, delay=2000){
   if(remaining<=0) return expire();
   info.textContent="等待扫码 · 配对码在 "+new Date(ticket.expiresAt).toLocaleTimeString()+" 失效";
   try{
-    const r=await fetch("/self-hosted/pairing-status",{
-      method:"POST",headers:{Authorization:"Bearer "+ticket.waitToken},redirect:"error",
+    const r=await fetch(base+"/self-hosted/pairing-status",{
+      method:"POST",credentials:"omit",headers:{Authorization:"Bearer "+ticket.waitToken},redirect:"error",
       signal:AbortSignal.timeout(8000)
     });
     if(r.status===410) return expire();
@@ -107,11 +117,13 @@ form.onsubmit=async e=>{
   button.disabled=true;
   info.textContent="正在生成…";
   try{
-    const r=await fetch("/self-hosted/pairings",{
-      method:"POST",headers:{Authorization:"Bearer "+form.querySelector("input").value},redirect:"error"
+    const r=await fetch(base+"/self-hosted/pairings",{
+      method:"POST",credentials:"omit",headers:{Authorization:"Bearer "+form.querySelector("input").value},redirect:"error"
     });
     if(!r.ok)throw Error(r.status===401?"配对密钥不正确，请重新输入。":"请检查 Worker 的 PAIRING_SECRET 配置。");
     const ticket=await r.json();
+    const link=new URL(ticket.configurationURL);
+    if(link.protocol!=="drel:" || link.host!=="self-hosted-push" || link.searchParams.get("server")!==base)throw Error("网关地址不匹配。");
     const code=qrcode(0,"M");code.addData(ticket.configurationURL);code.make();
     find("img").src=code.createDataURL(5);
     find("a").href=ticket.configurationURL;
@@ -121,12 +133,13 @@ form.onsubmit=async e=>{
     scan.hidden=false;
     find("#cancel").hidden=false;
     watch(ticket);
-  }catch(err){info.textContent=err.message}
+  }catch(err){info.textContent=err.message+" 请在网关地址重新生成配对码。"}
   finally{form.reset();button.disabled=false}
 };
+${setup}
 </script></html>`, { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "referrer-policy": "no-referrer",
-    "content-security-policy": `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'`
+    "content-security-policy": `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'${setup ? ' https://*.workers.dev' : ''}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
   } });
 }

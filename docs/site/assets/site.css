@@ -708,3 +708,9 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
   .cf-top .eyebrow { font-size:10px; }
   .cf-setup:lang(zh) h1 { font-size:clamp(26px, 8vw, 38px); }
 }
+
+#cf-authorize { margin-block:24px; }
+#cf-authorize button { cursor:pointer; font-family:inherit; }
+#cf-authorize p { font-size:15px; line-height:1.65; margin:14px 0; }
+#cf-manual { border:0; padding:8px 0; background:none; color:#3953ba; font-size:14px; font-weight:650; }
+#cf-instructions[hidden], #cf-authorize[hidden] { display:none; }
