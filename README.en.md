@@ -14,6 +14,10 @@ is MIT licensed too, and the two repositories build side by side.
 
 ## Quick start
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private)
+
+[Deploy a private push gateway on Workers Free](infra/cloudflare/drel-private/README.md) with encrypted APNs forwarding through Drel.
+
 | What you want to do | Start here |
 |---|---|
 | Understand the product and the layout | [Section 1](#1-what-this-repository-is) |

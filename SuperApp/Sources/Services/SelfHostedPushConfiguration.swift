@@ -1,4 +1,5 @@
 import Foundation
+import WebBridgeKit
 
 enum DrelPushRelayKind: String, Codable, Equatable, CaseIterable {
   case selfHostedDirect = "self-hosted-direct"
@@ -46,6 +47,9 @@ struct SelfHostedPushConfiguration: Codable, Equatable {
   let recipientPath: String?
   let deliveryPath: String?
   let envelopeSchema: String?
+  let pullPath: String?
+  let waitPath: String?
+  let requiresPairingToken: Bool?
 
   static let storageKey = "drel.selfhosted-push.configuration.v1"
 
@@ -165,6 +169,32 @@ struct SelfHostedPushDescriptor: Decodable {
   let recipientPath: String?
   let deliveryPath: String?
   let envelopeSchema: String?
+  let pullPath: String?
+  let waitPath: String?
+  let requiresPairingToken: Bool?
+
+  func validate(for parsed: SelfHostedPushConfiguration.Import) throws {
+    guard schema == parsed.relayKind.descriptorSchema,
+      let base = URL(string: publicBaseURL),
+      parsed.serverURL.scheme?.lowercased() == base.scheme?.lowercased(),
+      parsed.serverURL.host?.lowercased() == base.host?.lowercased(),
+      parsed.serverURL.port == base.port
+    else { throw SelfHostedPushConfiguration.ImportError.invalidDescriptor }
+    try SelfHostedPushConfiguration.validate(base)
+    let endpoints: [String?] = [
+      registrationPath, pairingPath, healthPath, unregisterPath, recipientPath,
+      deliveryPath, pullPath, waitPath
+    ]
+    for case let path? in endpoints {
+      _ = try SelfHostedPushConfiguration.validatedEndpointPath(path)
+    }
+    if parsed.relayKind == .managedEncrypted {
+      guard recipientPath?.contains("{deviceKey}") == true,
+        deliveryPath?.contains("{deviceKey}") == true,
+        envelopeSchema == WBKPushWireContract.selfHostedSchema
+      else { throw SelfHostedPushConfiguration.ImportError.invalidDescriptor }
+    }
+  }
 }
 
 struct SelfHostedPushHealthResponse: Decodable {

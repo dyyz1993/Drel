@@ -126,6 +126,12 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
     @objc private func resetAddressTapped() {
         guard let configuration = SelfHostedPushConfiguration.load() else { return }
         let serverURL = configuration.serverURL
+        // Owner-protected Workers cannot issue new tickets from a bare URL.
+        // Never revoke a working registration before the user can re-pair.
+        if configuration.requiresPairingToken == true {
+            showError("请先在私有服务页面生成新配置码，再移除当前通道并扫码导入新地址。")
+            return
+        }
         resetAddressButton.isEnabled = false
         PushNotificationManager.shared.revokeSelfHostedPush(configuration) { [weak self] _ in
             // A new identity and capability address are created after the old
@@ -159,23 +165,42 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
     }
 
     private func activate(_ payload: String) {
-        PushNotificationManager.shared.activateSelfHostedPush(importPayload: payload) { [weak self] result in
-            DispatchQueue.main.async {
-                switch result {
-                case .ready:
-                    self?.refresh()
-                    // 一码双绑：推送配对成功即视为「绑定了这个服务」。同一台
-                    // 服务器的网关描述符（/api/v1/gateway）顺带入库，用户不必
-                    // 再到网关管理里重复导入一次。只入库不切换活动网关——
-                    // 避免首页应用目录突然从官方切到自建的空清单。
-                    if let configuration = SelfHostedPushConfiguration.load() {
-                        self?.importGatewayDescriptor(for: configuration.serverURL)
+        PushNotificationManager.shared.activateSelfHostedPush(
+            importPayload: payload,
+            confirmPrivateAPI: { [weak self] descriptor, connect in
+                let paths = [descriptor.registrationPath, descriptor.pullPath, descriptor.waitPath]
+                    .compactMap { $0 }.joined(separator: "\n")
+                let alert = UIAlertController(
+                    title: "确认导入私有推送 API",
+                    message: "已通过服务健康检查。请核对地址：\n\(descriptor.publicBaseURL)\n\(paths)\n\n配对会将设备令牌和加密公钥交给此服务。Drel 私有 Cloudflare 模板使用官方加密转发。",
+                    preferredStyle: .alert
+                )
+                alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+                alert.addAction(UIAlertAction(title: "确认配对", style: .default) { _ in connect() })
+                self?.present(alert, animated: true)
+            },
+            completion: { [weak self] result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .ready(let registered):
+                        self?.refresh()
+                        if registered.requiresPairingToken == true {
+                            HUDService.shared.showSuccess(withStatus: "已配对，请在推送通道中选择新地址")
+                            return
+                        }
+                        // 一码双绑：推送配对成功即视为「绑定了这个服务」。同一台
+                        // 服务器的网关描述符（/api/v1/gateway）顺带入库，用户不必
+                        // 再到网关管理里重复导入一次。只入库不切换活动网关——
+                        // 避免首页应用目录突然从官方切到自建的空清单。
+                        if let configuration = SelfHostedPushConfiguration.load() {
+                            self?.importGatewayDescriptor(for: configuration.serverURL)
+                        }
+                    case .denied: self?.showError("请在系统设置中允许通知后再连接自托管服务器。")
+                    case .failed(let message): self?.showError(message)
                     }
-                case .denied: self?.showError("请在系统设置中允许通知后再连接自托管服务器。")
-                case .failed(let message): self?.showError(message)
                 }
             }
-        }
+        )
     }
 
     /// 拉取 `{server}/api/v1/gateway` 描述符并存入网关注册表（不激活）。
@@ -233,6 +258,8 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
             payload["directPushURL"] = "\(serverURL)/\(configuration.deviceKey)"
             payload["recipientEndpoint"] = "\(serverURL)/self-hosted/recipients/\(configuration.deviceKey)"
             payload["pushEndpoint"] = "\(serverURL)/push"
+            payload["pullEndpoint"] = absoluteEndpoint(configuration.pullPath, configuration: configuration)
+            payload["waitEndpoint"] = absoluteEndpoint(configuration.waitPath, configuration: configuration)
         case .managedEncrypted:
             if let recipient = absoluteEndpoint(configuration.recipientPath, configuration: configuration) {
                 payload["recipientEndpoint"] = recipient

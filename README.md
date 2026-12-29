@@ -8,6 +8,10 @@ Drel 是一个开源（MIT）项目：它把「HTML 应用运行容器 + Bark �
 
 ## 快速开始
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private)
+
+[用自己的 Cloudflare 免费账户部署私有推送网关](infra/cloudflare/drel-private/README.md)，由官方加密转发至 APNs。
+
 | 你想做的事 | 从这里开始 |
 |---|---|
 | 了解产品与仓库结构 | [第 1 节](#1-仓库定位与目录结构) |

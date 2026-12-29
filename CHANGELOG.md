@@ -16,6 +16,16 @@ Each release line carries three pieces of evidence:
 - **Evidence** — a link to the verification record under
   `docs/testing/results/` or `docs/release/`.
 
+## [Unreleased]
+
+### Added
+
+- Private Cloudflare push deployment, QR pairing and encrypted APNs forwarding.
+  Private gateways can pull delivery receipts or wait up to 60 seconds.
+  The official receipt trial is off by default and allows 30 reads per device per UTC day when enabled.
+  — Scope: `App, Push, Server, Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 ## [1.5.9] — 2026-12-05
 
 ### Added
