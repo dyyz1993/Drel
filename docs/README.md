@@ -22,7 +22,7 @@ tables below point to the remaining contracts and workflows.
 | 从 Bark 迁移 | [Bark 兼容与迁移指南](https://drel.app/compare/bark/) · [中文版](https://drel.app/zh/compare/bark/) |
 | 私有化部署（推送 / 网关 / 两者） | [部署手册](guides/deployment.md) · [官网选项页](https://drel.app/self-hosted/) |
 | 准备一次部署（生成密钥 + 配置文件） | `bash tools/prepare-drel-deployment.sh <gateway\|relay\|both> --domain <host>` |
-| 部署到自己的服务器（打包二进制 + 反代配置） | `bash tools/build-drel-selfhosted-package.sh --arch arm64 --domain <host>` |
+| 部署到自己的服务器（打包二进制 + 反代配置） | `bash tools/selfhosted/build-package.sh --arch arm64 --domain <host>` |
 | 三个后端怎么共存、怎么切流 | [服务端部署方案](guides/server-deployment.md) |
 | 验证任意后端与官方实现兼容 | `bash tools/verify-drel-backend-contract.sh --base <url> --admin-key <key>` |
 | 了解版本兼容性 | [官网 Versions](https://drel.app/docs/versions/) · [CHANGELOG](../CHANGELOG.md) |
