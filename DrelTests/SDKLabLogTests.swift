@@ -161,20 +161,46 @@ final class SDKLabLogTests: XCTestCase {
 final class SDKLabBridgeHostTests: XCTestCase {
     /// The hidden page must load, report ready and answer a read-only call
     /// through the real bridge — this is the chain the lab depends on.
-    func testHostLoadsPageAndAnswersGetCapabilities() {
+    func testHostLoadsPageAndAnswersGetCapabilities() async {
         let host = SDKLabBridgeHost()
+        defer { host.onEvent = nil }
         let ready = expectation(description: "page ready")
+        host.onEvent = { event in
+            if event.kind == .ready { ready.fulfill() }
+        }
+        await fulfillment(of: [ready], timeout: 20)
+        guard host.isReady else { return XCTFail("Lab page not ready") }
+
+        // Enter JavaScript after the ready callback has unwound. Observe the
+        // request before dispatch so a synchronous response cannot be missed.
+        let invoked = expectation(description: "callNow executed")
+        let requested = expectation(description: "getCapabilities requested")
         let answered = expectation(description: "getCapabilities answered")
         host.onEvent = { event in
-            if event.kind == .ready {
-                ready.fulfill()
-                host.webView.evaluateJavaScript("window.drelLab && window.drelLab.callNow('getCapabilities', '{}')", completionHandler: nil)
-            } else if event.action == "getCapabilities", event.kind == .response || event.kind == .error {
+            guard event.action == "getCapabilities" else { return }
+            switch event.kind {
+            case .request: requested.fulfill()
+            case .response: answered.fulfill()
+            case .error:
+                XCTFail("getCapabilities returned a bridge error")
                 answered.fulfill()
+            case .ready: break
             }
         }
-        wait(for: [ready], timeout: 20)
-        wait(for: [answered], timeout: 20)
+        let script = """
+        (() => {
+            if (typeof window.drelLab?.callNow !== 'function') throw Error('callNow unavailable');
+            if (typeof window.BarkBridge?.callNative !== 'function') throw Error('callNative unavailable');
+            window.drelLab.callNow('getCapabilities', '{}');
+            return true;
+        })()
+        """
+        host.webView.evaluateJavaScript(script) { result, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(result as? Bool, true)
+            invoked.fulfill()
+        }
+        await fulfillment(of: [invoked, requested, answered], timeout: 20)
         // The site serves `/lab/v1/` itself (no `sdk-lab.html` redirect any
         // more), so assert on the lab address rather than a file name.
         XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(host.webView.url),
