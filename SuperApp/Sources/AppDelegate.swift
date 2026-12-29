@@ -234,7 +234,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
         let messageStore = UserDefaultsMessageStore(key: "SuperCache_Messages")
         Task {
-            await MessageEngine.shared.setStore(messageStore)
+            await MessageEngine.shared.setStore(messageStore, channelAliases: DrelGatewayConfiguration.messageChannelAliases)
         }
 
         #if !DREL_CONTAINER_ONLY
@@ -884,9 +884,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
             // action stays in the same channel. Switching re-scopes the
             // inbox synchronously via DrelPushChannelStore.didChange.
             await MainActor.run { [weak self] in
-                let messageChannel = (userInfo["drelSourceChannel"] as? String)
-                    ?? (userInfo["channel"] as? String)
-                    ?? "apns"
+                let messageChannel = NotificationPayloadMapper.sourceChannel(in: userInfo)
                 DrelPushChannelStore.shared.selectChannelForMessageChannel(messageChannel)
                 guard let self else { return }
                 if isCopyAction {
@@ -913,19 +911,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         let isDelete = (userInfo["delete"] as? Bool) == true
             || (userInfo["delete"] as? String) == "1"
             || (userInfo["delete"] as? NSNumber)?.boolValue == true
-        guard isDelete,
-              let replacementID = userInfo["id"] as? String,
-              !replacementID.isEmpty else {
+        let aliases = DrelGatewayConfiguration.messageChannelAliases
+        guard isDelete, let target = PushNotificationIdentity(userInfo, aliases: aliases) else {
             completionHandler(.noData)
             return
         }
 
-        // APNs request identifiers are not guaranteed to equal collapse IDs.
-        // Match the explicit Bark-compatible `id` carried in userInfo instead.
         UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
             let identifiers = notifications.compactMap { notification -> String? in
-                let value = notification.request.content.userInfo["id"] as? String
-                return value == replacementID ? notification.request.identifier : nil
+                let info = notification.request.content.userInfo
+                guard PushNotificationIdentity(info, aliases: aliases) == target else { return nil }
+                return notification.request.identifier
             }
             if !identifiers.isEmpty {
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
@@ -933,7 +929,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         }
 
         let payload = NotificationPayloadMapper.makePayload(
-            identifier: replacementID,
+            identifier: target.id,
             userInfo: userInfo,
             fallbacks: .init(
                 title: userInfo["title"] as? String ?? "",

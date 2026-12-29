@@ -87,7 +87,7 @@ public final class EngineBootstrap {
         let engine = MessageEngine.shared
 
         let persistentStore = UserDefaultsMessageStore(key: "SuperCache_Messages")
-        await engine.setStore(persistentStore)
+        await engine.setStore(persistentStore, channelAliases: DrelGatewayConfiguration.messageChannelAliases)
         #if !DREL_CONTAINER_ONLY
         print("  [OK] Message Engine: UserDefaults persistent store configured")
         #endif
