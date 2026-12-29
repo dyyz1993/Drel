@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Ensure ripgrep is installed
-        run: command -v rg || brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
 
       - name: Exercise the design lint rules and failure handling
         run: bash tools/test-design-lint.sh
