@@ -92,13 +92,18 @@ jobs:
             private let retired = "https://assets.example.invalid/retired"
             private let ordinary = ["https://history.example.invalid/1", "https://history.example.invalid/2"]
             private let pinned = "https://history.example.invalid/pinned"
-            private enum Failure: Error { case unexpectedPath, wrongInput, didNotFinish }
+            private enum Failure: Error { case missingFileURL, wrongDirectory, existingFile, wrongInput, didNotFinish }
 
             // Create an immutable fixture first and hand each manager its own disk copy.
             private func installCopy(_ config: Realm.Configuration, in root: URL, favorites: Bool) throws -> URL {
-                guard let destination = config.fileURL,
-                      destination.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path,
-                      !FileManager.default.fileExists(atPath: destination.path) else { throw Failure.unexpectedPath }
+                guard let destination = config.fileURL else { throw Failure.missingFileURL }
+                // Compare the actual directory, including /var and /private/var aliases.
+                let directory = destination.deletingLastPathComponent()
+                let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+                guard let expected = try root.resourceValues(forKeys: keys).fileResourceIdentifier,
+                      let actual = try directory.resourceValues(forKeys: keys).fileResourceIdentifier,
+                      expected.isEqual(actual) else { throw Failure.wrongDirectory }
+                guard !FileManager.default.fileExists(atPath: destination.path) else { throw Failure.existingFile }
                 let saved = root.appendingPathComponent("saved-" + destination.lastPathComponent)
                 var original = config
                 original.fileURL = saved
