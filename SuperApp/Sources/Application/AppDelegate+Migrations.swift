@@ -45,39 +45,4 @@ extension AppDelegate {
         )
         UserDefaults.standard.set(true, forKey: key)
     }
-
-    static func cleanupInvalidHistoryURLs() {
-        let key = "AppDelegate_DidCleanupAllData_v2"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-
-        Task { @MainActor in
-            let favoriteManager = URLFavoriteManager.shared
-            let allFavorites = (try? await favoriteManager.getAllFavorites()) ?? []
-            for fav in allFavorites {
-                if let url = URL(string: fav.url) {
-                    try? await favoriteManager.deleteFavorite(url: url)
-                }
-            }
-
-            let historyManager = WebPageHistoryManager.shared
-            try? await historyManager.clearAllHistory()
-
-            // 预置推荐只在测试环境（Debug）出现；发布构建新装用户的收藏夹
-            // 必须从空开始，不得自动塞入任何预置条目。
-            #if DEBUG
-            let recommended = PresetURLCatalog.recommendedItems
-            var seeded = 0
-            for item in recommended {
-                guard let url = URL(string: item.url) else { continue }
-                if (try? await favoriteManager.findFavorite(url: url)) == nil {
-                    _ = try? await favoriteManager.addFavorite(url: url, title: item.title)
-                    seeded += 1
-                }
-            }
-            WebBridgeLogger.shared.info("Data reset: cleared \(allFavorites.count) favs, seeded \(seeded) recommended")
-            #endif
-
-            UserDefaults.standard.set(true, forKey: key)
-        }
-    }
 }
