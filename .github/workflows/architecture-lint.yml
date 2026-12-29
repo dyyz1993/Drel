@@ -14,7 +14,7 @@ jobs:
   architecture-lint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Architecture Lint
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
