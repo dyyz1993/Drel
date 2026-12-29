@@ -262,13 +262,13 @@ public enum DrelOAuthBridgeInstaller {
         context: DrelOAuthManagedContext? = nil
     ) {
         if let context { DrelOAuthManagedContextStore.shared.set(context) }
-        guard DrelOAuthManagedContextStore.shared.current != nil,
+        guard let current = DrelOAuthManagedContextStore.shared.current,
               let browser = WebBrowserManager.shared.getCurrentBrowser(),
               let webView = findWebView(in: browser.view) else { return }
         install(
             on: webView,
             broker: broker,
-            context: DrelOAuthManagedContextStore.shared.current!
+            context: current
         )
     }
 
