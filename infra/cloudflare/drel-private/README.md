@@ -1,17 +1,46 @@
-# Drel 私有推送网关
+# Drel 私有推送与离线应用网关
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private)
 
-面向使用正式版 Drel 的个人或小团队。使用自己的 Cloudflare Workers Free 账户、一个 SQLite Durable Object 和本地二维码脚本，无需 VPS、D1、自有域名或 Apple 开发者账号。官方负责最后一段加密 APNs 转发。免费额度由同一账户的应用共享，超限可能导致请求失败。
+适合个人或小团队。请使用支持私有应用网关配对的 Drel 版本。旧版可能仅绑定推送。使用自己的 Cloudflare Workers Free 账户、一个 SQLite Durable Object 和本地二维码脚本，无需 VPS、D1、自有域名或 Apple 开发者账号。官方负责最后一段加密 APNs 转发。免费额度由同一账户的应用共享，超限可能导致请求失败。
 
 ## 部署与配对
 
 1. 点击部署按钮，在 Cloudflare 确认创建独立 Worker 和 Durable Object。使用密码管理器生成并保存一串随机密钥，填入 **PAIRING_SECRET**。推荐运行 `openssl rand -hex 32`。若导入界面未询问，在 Worker 设置的 Variables and Secrets 中添加同名 **Secret**，保存并部署。仅支持 32–128 位英文字母、数字、下划线和连字符。未配置时网关拒绝配对。
-2. 用浏览器打开新 Worker 的 HTTPS 根地址，输入配对密钥。二维码由浏览器本地生成。10 分钟内用 Drel 扫描、点击「在 Drel 中打开」或粘贴配对链接导入。保持页面打开，iPhone 确认配对后展开并保存事件令牌。链接和二维码仅供配对，切勿转发截图。每次生成将作废上一个未使用的链接。
-3. 在 iPhone 上打开设置 → 推送通道 → 添加或管理自定义通道 → 扫描配置码。核对主机和接口并确认后，网关用独立随机别名在官方加密服务自动配对并注册该设备。官方只收到别名、设备令牌和 X25519 公钥。无需人工登记网关域名。每台设备各自生成一次配对码。重新配对会更换事件令牌。更换服务器、令牌失效或 App 提示重新连接时，请重新生成配对码。仅粘贴裸域名不会获得配对权限。
-4. 在 Drel 中切换到该自托管通道并复制推送地址。移除设备前请在 App 内撤销配对，网关将同时向官方注销该别名。删除 Worker 本身不会触发注销。
+2. 用浏览器打开新 Worker 的 HTTPS 根地址，输入配对密钥。二维码由浏览器本地生成。10 分钟内用 Drel 扫描、点击「在 Drel 中打开」或粘贴配对链接导入。保持页面打开，iPhone 确认配对后，展开并分别保存 MCP 配置和事件令牌。链接和二维码仅供配对，切勿转发截图。每次生成将作废上一个未使用的链接。
+3. 在 iPhone 上打开设置 → 推送通道 → 添加或管理自定义通道 → 扫描配置码。核对主机和接口并确认后，网关用独立随机别名在官方加密服务自动配对并注册该设备。官方只收到别名、设备令牌和 X25519 公钥。无需人工登记网关域名。每台设备各自生成一次配对码。同一设备标识重新配对会保留应用，轮换发布、目录和事件令牌。更换服务器、令牌失效或 App 提示重新连接时，请重新生成配对码。仅粘贴裸域名不会获得配对权限。
+4. 检查原生确认框是否同时列出推送和应用网关。App 会校验 HTTPS 地址、公钥、健康状态和新目录。确认后自动切换到新通道和应用网关。切换网关不会继承之前的应用权限。请在移除设备前备份源码。在 App 内成功撤销配对会删除该设备的云端应用和发布授权，并向官方注销别名。删除 Worker 本身不会触发注销。
 
-该模板注册的是**加密推送通道**。它不申请官方明文推送的域名白名单权限，不提供 HTML 应用清单托管。官方加密服务不可用时，注册或发送会明确失败，不会回退到明文通道。官方服务健康检查为 `https://api.drel.app/managed-push/health`，私有 `/health` 只报告本地配置状态。
+模板在自己的 Worker 中托管签名目录和资源，不申请官方明文推送的域名白名单权限。官方加密服务不可用时，注册或发送会明确失败，不会回退到明文通道。官方服务健康检查为 `https://api.drel.app/managed-push/health`，私有 `/health` 只报告本地配置状态。
+
+## 通过 MCP 发布离线应用
+
+在配对成功页展开「连接 AI 助手」，将 **MCP 配置**复制到支持 Streamable HTTP 和自定义请求头的客户端。对于单独填写连接信息的客户端，使用私有 Worker 的 `/mcp` 地址，设置 `Authorization: Bearer <publishToken>`。不要把令牌写进聊天、URL、仓库或日志。每次配对只在当前浏览器页面提供一次发布配置。
+
+可以让助手执行以下任务。
+
+> 调用 list_apps 查看版本。用 publish_offline_app 发布一个名为“随手记”的离线 HTML 应用，slug 用 notes，入口为 index.html，所有文件使用相对路径。若已存在，先让我确认更新，再递增版本。
+
+工具参数示例
+
+```json
+{
+  "slug": "notes",
+  "name": "随手记",
+  "version": 1,
+  "files": [
+    {"path": "index.html", "content": "<!doctype html><meta charset=utf-8><body><button>点我</button><script src=notes.js></script>"},
+    {"path": "notes.js", "content": "document.querySelector('button').onclick = e => e.target.textContent = '离线可用'"}
+  ]
+}
+```
+
+- 客户端使用 JSON-RPC 2.0。工具返回 `published`、`appId`、`version` 和 `notification`。`accepted` 仅表示 APNs 接受请求。若返回 `failed`，应用已保存，可用相同参数重发通知。相同版本不能更改内容，更新时使用同一 slug 和更大的正整数版本。
+- 点开通知，确认名称、版本和域名，再点「安装并打开」。Drel 验证 Ed25519 签名、资源清单 SHA-256 及每个文件的大小与摘要，通过后切换本地版本。安装完成后从应用中心离线打开。外部 API、字体和 CDN 不会自动缓存。发布工具不授予任何原生权限，也不支持 iOS 二进制包。
+- 每台设备最多 16 个应用，每个应用保留最新一版。每次请求 JSON 最多 2 MiB，解码后所有文件合计最多 1 MiB、最多 64 个文件。必须提供非空 `index.html`。文件路径使用英文、数字、短划线、下划线和点，子目录用 `/` 分隔。支持 HTML、CSS、JS、JSON、TXT、SVG、PNG、JPG、JPEG、WebP、GIF 和 WOFF2。文本默认 UTF-8，二进制文件请设置 `"encoding":"base64"`。
+- 签名密钥由 Worker 首次使用时生成，保存在本机部署的 SQLite Durable Object。无需额外开通 R2。每次安装会请求目录、资源清单和各文件，消耗部署者的请求、CPU 和存储额度。大型或复杂包可能先触及 Cloudflare 套餐上限。
+- 二维码只含服务器地址、一次性票据和公钥。设备使用票据向 `GET /api/v1/gateway` 交换独立的只读目录地址。匿名 `GET /api/v1/html-apps` 只返回空目录。发布令牌仅能列出该设备的私有应用和发布更新。事件令牌只读投递状态。
+- **隐私边界**。源码在用户的 Worker 中明文存储。目录和资源使用随机访问链接，知晓链接的人可读取对应内容。请勿在应用中嵌入密钥，也不要公开目录、资源 URL 或访问日志。主动撤销成功后，云端链接失效，已下载到设备的内容需单独删除。若设备离线移除，本地无法保证服务器撤销成功。官方转发服务只接触密文和投递元数据。
 
 ## 推送、立即拉取和等待
 

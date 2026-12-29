@@ -51,6 +51,8 @@ struct SelfHostedPushConfiguration: Codable, Equatable {
   let waitPath: String?
   let requiresPairingToken: Bool?
 
+  var appGatewayID: String?
+
   static let storageKey = "drel.selfhosted-push.configuration.v1"
 
   static func load() -> SelfHostedPushConfiguration? {
@@ -70,6 +72,9 @@ struct SelfHostedPushConfiguration: Codable, Equatable {
     let serverURL: URL
     let pairingToken: String?
     let relayKind: DrelPushRelayKind
+    var gatewayKey: String?
+
+    var gatewayID: String? { gatewayKey.map { "private-" + String($0.prefix(16)) } }
   }
 
   var resolvedRelayKind: DrelPushRelayKind { relayKind ?? .selfHostedDirect }
@@ -101,7 +106,7 @@ struct SelfHostedPushConfiguration: Codable, Equatable {
       return Import(
         serverURL: url,
         pairingToken: values["token"].flatMap { $0.isEmpty ? nil : $0 },
-        relayKind: relayKind
+        relayKind: relayKind, gatewayKey: values["gatewayKey"]
       )
     }
     guard let url = URL(string: trimmed) else { throw ImportError.invalidAddress }
@@ -173,6 +178,23 @@ struct SelfHostedPushDescriptor: Decodable {
   let waitPath: String?
   let requiresPairingToken: Bool?
 
+  let gatewayPath: String?
+
+  static func isURLToken(_ value: String) -> Bool {
+    value.utf8.count == 43 && value.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+  }
+
+  func validateGateway(_ gateway: HTMLAppGatewayConfiguration, for parsed: SelfHostedPushConfiguration.Import) throws {
+    try validate(for: parsed)
+    let prefix = "/api/v1/html-apps?reader="
+    guard let key = parsed.gatewayKey, gateway.publicKey == key,
+      gateway.id == parsed.gatewayID, gateway.publicKeyID == gateway.id,
+      gateway.baseURL == publicBaseURL, gateway.healthPath == healthPath,
+      gateway.manifestPath.hasPrefix(prefix), Self.isURLToken(String(gateway.manifestPath.dropFirst(prefix.count))),
+      gateway.validate().isValid
+    else { throw SelfHostedPushConfiguration.ImportError.invalidDescriptor }
+  }
+
   func validate(for parsed: SelfHostedPushConfiguration.Import) throws {
     guard schema == parsed.relayKind.descriptorSchema,
       let base = URL(string: publicBaseURL),
@@ -181,6 +203,16 @@ struct SelfHostedPushDescriptor: Decodable {
       parsed.serverURL.port == base.port
     else { throw SelfHostedPushConfiguration.ImportError.invalidDescriptor }
     try SelfHostedPushConfiguration.validate(base)
+    if parsed.gatewayKey != nil || gatewayPath != nil {
+      guard parsed.relayKind == .selfHostedDirect, requiresPairingToken == true,
+        let key = parsed.gatewayKey, Self.isURLToken(key),
+        let token = parsed.pairingToken, Self.isURLToken(token),
+        base.scheme == "https", base.path.isEmpty, base.query == nil, base.fragment == nil,
+        base.absoluteString == parsed.serverURL.absoluteString,
+        gatewayPath == "/api/v1/gateway", registrationPath == "/self-hosted/register",
+        healthPath == "/health"
+      else { throw SelfHostedPushConfiguration.ImportError.invalidDescriptor }
+    }
     let endpoints: [String?] = [
       registrationPath, pairingPath, healthPath, unregisterPath, recipientPath,
       deliveryPath, pullPath, waitPath

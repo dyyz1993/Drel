@@ -38,7 +38,7 @@ globalThis.fetch = async (url, opts) => {
 const secret = crypto.randomUUID();
 const mf = new Miniflare(
     convertV4MiniflareOptions({
-        modules: ["src/index.js", "src/envelope.js", "src/pair.js"].map(
+        modules: ["src/index.js", "src/envelope.js", "src/pair.js", "src/apps.js", "src/mcp.js"].map(
             (path) => ({ path, type: "ESModule" }),
         ),
         compatibilityDate: "2026-08-25",
@@ -71,12 +71,12 @@ const mf = new Miniflare(
 );
 const deviceKey = crypto.randomUUID(),
     deviceToken = "a".repeat(64);
-async function call(path, data) {
+async function call(path, data, bearer = secret) {
     const r = await mf.dispatchFetch("https://private.example.com" + path, {
         method: "POST",
         headers: {
             "content-type": "application/json",
-            authorization: "Bearer " + secret,
+            authorization: "Bearer " + bearer,
         },
         body: JSON.stringify(data),
     });
@@ -85,7 +85,15 @@ async function call(path, data) {
     return body;
 }
 try {
-    const { pairingToken } = await call("/self-hosted/pairings");
+    const { pairingToken, publishToken } = await call("/self-hosted/pairings");
+    const get = async (path, bearer) => {
+        const response = await mf.dispatchFetch("https://private.example.com" + path, {
+            headers: bearer ? { authorization: "Bearer " + bearer } : {},
+        });
+        assert.equal(response.status, 200);
+        return response;
+    };
+    const gateway = await (await get("/api/v1/gateway", pairingToken)).json();
     await call("/self-hosted/register", {
         pairingToken,
         deviceToken,
@@ -110,6 +118,40 @@ try {
             JSON.stringify(res).length,
         );
     }
+    bytes = [];
+    const release = await call("/mcp", {
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: {
+            name: "publish_offline_app",
+            arguments: {
+                slug: "notes", name: "离线笔记", version: 1,
+                files: [
+                    { path: "index.html", content: '<!doctype html><body><script src="notes.js"></script></body>' },
+                    { path: "notes.js", content: 'document.body.textContent = "离线就绪";' },
+                ],
+            },
+        },
+    }, publishToken);
+    assert.equal(release.result.structuredContent.notification, "accepted");
+    assert.equal(bytes.length, 3);
+    assert.ok(bytes[1] <= 4096);
+    const { manifests: [manifest] } = await (await get(gateway.manifestPath)).json();
+    const resources = {};
+    const download = async url => {
+        assert.equal(new URL(url).origin, gateway.baseURL);
+        resources[url] = await (await get(new URL(url).pathname)).text();
+    };
+    await download(manifest.cache.resourceManifestURL);
+    for (const file of JSON.parse(resources[manifest.cache.resourceManifestURL]).files) {
+        await download(file.url);
+    }
+    if (process.env.DREL_TEST_FIXTURE) {
+        // Only synthetic test data. Do not export the pairing or reader tokens.
+        const { publicKey, publicKeyID } = gateway;
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(process.env.DREL_TEST_FIXTURE, JSON.stringify({ publicKey, publicKeyID, manifest, resources }));
+    }
+    console.log("MCP release and encrypted delivery (bytes):", ...bytes);
     const revoked = await call("/unregister", { deviceToken, key: deviceKey });
     assert.equal(revoked.removed, true);
     assert.ok(![...storage.keys()].some((key) => key.startsWith("recipient:")));

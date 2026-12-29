@@ -12,6 +12,22 @@
   translate(navigator.language.toLowerCase().startsWith("zh"));
   toggle.hidden = false;
   toggle.onclick = () => translate(panel.lang === "en");
+  const authorize = panel.querySelector("#cf-authorize");
+  const manual = panel.querySelector("#cf-manual");
+  const steps = panel.querySelector("#cf-instructions");
+  if (authorize && location.origin === "https://drel.app") {
+    fetch("/deploy/available", { cache: "no-store", redirect: "error" })
+      .then(response => response.ok && response.json())
+      .then(config => {
+        if (!config?.enabled || steps.contains(document.activeElement)) return;
+        authorize.hidden = false;
+        steps.hidden = true;
+        manual.onclick = () => {
+          steps.hidden = !steps.hidden;
+          manual.setAttribute("aria-expanded", String(!steps.hidden));
+        };
+      }).catch(() => { /* The template remains usable without OAuth. */ });
+  }
   form.hidden = false;
   form.onsubmit = event => {
     event.preventDefault();

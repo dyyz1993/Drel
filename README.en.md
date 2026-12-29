@@ -16,7 +16,7 @@ is MIT licensed too, and the two repositories build side by side.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private)
 
-[Deploy a private push gateway on Workers Free](infra/cloudflare/drel-private/README.md) with encrypted APNs forwarding through Drel.
+[Deploy a private push and app gateway on Workers Free](infra/cloudflare/drel-private/README.md). Pair once by QR, publish offline web apps via MCP and use Drel for encrypted APNs delivery.
 
 | What you want to do | Start here |
 |---|---|

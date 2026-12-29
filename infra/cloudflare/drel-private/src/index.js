@@ -1,4 +1,6 @@
 import { digest, encode, isEnvelope, schema, seal } from "./envelope.js";
+import { PrivateApps } from "./apps.js";
+import { handleMCP } from "./mcp.js";
 import { pairingPage } from "./pair.js";
 
 const keyPattern = /^[A-Za-z0-9_-]{20,128}$/;
@@ -26,7 +28,7 @@ async function managed(path, body) {
   return response.json();
 }
 
-async function readBody(request) {
+async function readBody(request, limit = 8192) {
   if (!/^application\/json(?:;|$)/i.test(request.headers.get("content-type") || "")) {
     throw fail(415, "Expected application/json");
   }
@@ -36,7 +38,7 @@ async function readBody(request) {
   if (request.body) {
     for await (const chunk of request.body) {
       size += chunk.byteLength;
-      if (size > 8192) throw fail(413, "Request too large");
+      if (size > limit) throw fail(413, "Request too large");
       text += decoder.decode(chunk, { stream: true });
     }
   }
@@ -63,6 +65,7 @@ export default {
         requiresPairingToken: true, pairingPagePath: "/self-hosted/pair", registrationPath: "/self-hosted/register",
         recipientPath: "/self-hosted/recipients/{deviceKey}", pushPath: "/push",
         unregisterPath: "/unregister", envelopeSchema: schema, deliveryModes: ["direct", "encrypted"],
+        gatewayPath: "/api/v1/gateway", mcpPath: "/mcp",
         pullPath: "/api/v1/events/pull", waitPath: "/api/v1/events/wait",
         relay: "https://api.drel.app/managed-push"
       });
@@ -75,12 +78,17 @@ export default {
         return unauthorized();
       }
     }
+    if (pathname === "/mcp") {
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (request.headers.has("origin") && request.headers.get("origin") !== origin) return fail(403, "Invalid origin");
+    }
     const direct = directPath.exec(pathname);
     const allowed = get
-      ? pathname.startsWith("/self-hosted/recipients/") || direct
+      ? pathname.startsWith("/self-hosted/recipients/") || direct || pathname.startsWith("/bundles/") ||
+        pathname === "/api/v1/gateway" || pathname === "/api/v1/html-apps"
       : request.method === "POST" && ((direct && !direct[2]) ||
         ["/self-hosted/pairings", "/self-hosted/pairing-status", "/self-hosted/register", "/unregister", "/push",
-          "/api/v1/events/pull", "/api/v1/events/wait"].includes(pathname));
+          "/api/v1/events/pull", "/api/v1/events/wait", "/mcp"].includes(pathname));
     if (!allowed) return notFound();
     try {
       return await env.GATEWAY.getByName("private-v1").fetch(request);
@@ -95,6 +103,7 @@ export default {
 export class PrivateGateway {
   constructor(state) {
     this.db = state.storage.kv;
+    this.apps = new PrivateApps(state);
     this.waiters = new Map();
     this.changing = new Set();
     this.registering = new Set();
@@ -103,7 +112,11 @@ export class PrivateGateway {
   async fetch(request) {
     try {
       const url = new URL(request.url);
+      if (url.pathname.startsWith("/bundles/")) return this.apps.resource(url.pathname);
       switch (url.pathname) {
+        case "/api/v1/gateway": return await this.gateway(request, url.origin);
+        case "/api/v1/html-apps": return await this.catalog(url);
+        case "/mcp": return await this.mcp(request, url.origin);
         case "/self-hosted/pairings": return await this.pair(url.origin);
         case "/self-hosted/pairing-status":
         case "/api/v1/events/pull":
@@ -139,13 +152,77 @@ export class PrivateGateway {
   async pair(origin) {
     const pairingToken = token();
     const waitToken = token();
+    const publishToken = token();
+    const gateway = await this.apps.gateway(origin);
     const expires = Date.now() + 600000;
     this.db.put("ticket", {
-      origin, expires, hash: await digest(pairingToken), watcher: await digest(waitToken)
+      origin, expires, hash: await digest(pairingToken), watcher: await digest(waitToken),
+      publisher: await digest(publishToken), reader: token()
     });
     return reply({
-      pairingToken, waitToken, expiresAt: new Date(expires).toISOString(),
-      configurationURL: "drel://self-hosted-push?server=" + encodeURIComponent(origin) + "&token=" + pairingToken
+      pairingToken, waitToken, publishToken, expiresAt: new Date(expires).toISOString(),
+      configurationURL: "drel://self-hosted-push?server=" + encodeURIComponent(origin) + "&token=" + pairingToken +
+        "&gatewayKey=" + gateway.publicKey
+    });
+  }
+
+  async gateway(request, origin) {
+    if (!request.headers.has("authorization")) return reply(await this.apps.gateway(origin));
+    const bearer = /^Bearer ([\w-]{43})$/.exec(request.headers.get("authorization"));
+    if (!bearer) return unauthorized();
+    const hash = await digest(bearer[1]);
+    const ticket = this.db.get("ticket");
+    if (ticket?.origin !== origin || ticket.expires <= Date.now() || ticket.hash !== hash || !ticket.reader) {
+      return unauthorized();
+    }
+    return reply(await this.apps.gateway(origin, ticket.reader));
+  }
+
+  async catalog(url) {
+    if (!url.search) return reply({ manifests: [] });
+    const reader = url.searchParams.get("reader");
+    if (!reader || !/^[\w-]{43}$/.test(reader)) return unauthorized();
+    const id = this.db.get("reader:" + reader);
+    const device = id && this.db.get(id);
+    if (device?.origin === url.origin && device.reader === reader) {
+      return reply({ manifests: this.apps.catalog(id).map(app => app.manifest) });
+    }
+    // Validate a fresh pairing's empty catalog before native confirmation.
+    const ticket = this.db.get("ticket");
+    if (ticket?.reader === reader && ticket.origin === url.origin && ticket.expires > Date.now()) {
+      return reply({ manifests: [] });
+    }
+    return unauthorized();
+  }
+
+  async mcp(request, origin) {
+    const bearer = /^Bearer ([\w-]{43})$/.exec(request.headers.get("authorization") ?? "");
+    if (!bearer) return unauthorized();
+    const publisher = await digest(bearer[1]);
+    const id = this.db.get("publish:" + publisher);
+    const device = id && this.db.get(id);
+    if (device?.publisher !== publisher || device.origin !== origin) return unauthorized();
+    const authorized = () => !this.changing.has(id) && this.db.get(id)?.publisher === publisher;
+    const input = await readBody(request, 2 * 1024 * 1024);
+    if (!authorized()) return unauthorized();
+    return handleMCP(input, {
+      list: () => this.apps.catalog(id).map(({ slug, version, manifest }) =>
+        ({ slug, version, name: manifest.name, appId: manifest.appId })),
+      publish: async args => {
+        const manifest = await this.apps.publish(args, { origin, id, namespace: device.namespace, authorized });
+        const { name, appId, cache } = manifest;
+        // Commit before contacting the relay. An APNs outage must neither
+        // roll back an available release nor pretend the phone received it.
+        let notification = "failed";
+        try {
+          const envelope = await seal(device.encryptionPublicKey, {
+            title: name, body: "离线应用 v" + cache.version + " 已发布，轻点确认安装。",
+            appId, route: manifest.routes[0], drelSourceChannel: "drel.selfhosted." + origin
+          });
+          if (authorized() && (await this.deliver(device, envelope)).ok) notification = "accepted";
+        } catch { /* Retry the identical publish to resend. */ }
+        return { published: true, appId, version: cache.version, notification };
+      }
     });
   }
 
@@ -169,7 +246,8 @@ export class PrivateGateway {
         if (current.deviceHash !== deviceHash) return unauthorized();
         const result = await managed("unregister", { deviceKey: current.alias, deviceToken });
         if (result.removed !== true) throw fail(409, "Relay did not confirm revocation");
-        this.forget(current.watcher);
+        this.forget(current);
+        this.apps.remove(id);
         this.db.delete(id);
         return reply({ code: 200, removed: true });
       }
@@ -192,8 +270,14 @@ export class PrivateGateway {
       if (result.deviceKey !== alias || result.schema !== "drel.managed-encrypted-push-registration.v1") {
         throw fail(502, "Unexpected registration response");
       }
-      if (current) this.forget(current.watcher);
-      this.db.put(id, { deviceHash, alias, encryptionPublicKey, watcher: ticket.watcher });
+      if (current) this.forget(current);
+      this.db.put(id, {
+        deviceHash, alias, encryptionPublicKey, watcher: ticket.watcher, origin,
+        reader: ticket.reader, publisher: ticket.publisher,
+        namespace: current?.namespace ?? crypto.randomUUID().replaceAll("-", "").slice(0, 20)
+      });
+      if (ticket.reader) this.db.put("reader:" + ticket.reader, id);
+      if (ticket.publisher) this.db.put("publish:" + ticket.publisher, id);
       this.db.put("watch:" + ticket.watcher, true);
       return reply({ schema: "drel.self-hosted-registration.v1", deviceKey: key,
         pushURL: origin + "/" + key, message: "Private gateway registered for encrypted relay" });
@@ -203,7 +287,9 @@ export class PrivateGateway {
     }
   }
 
-  forget(watcher) {
+  forget({ watcher, reader, publisher }) {
+    if (reader) this.db.delete("reader:" + reader);
+    if (publisher) this.db.delete("publish:" + publisher);
     this.db.delete("watch:" + watcher);
     this.waiters.get(watcher)?.(fail(410, "Pairing revoked"));
   }
@@ -240,6 +326,10 @@ export class PrivateGateway {
         title, body, url, drelSourceChannel: "drel.selfhosted." + origin
       });
     }
+    return this.deliver(device, envelope);
+  }
+
+  async deliver(device, envelope) {
     if (typeof envelope === "string" && envelope.length > 3200) return fail(413, "Envelope too large");
     if (!isEnvelope(envelope)) return fail(400, "Invalid envelope");
     const result = await managed("deliveries/" + device.alias, { drelEnvelope: envelope });
