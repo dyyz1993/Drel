@@ -36,6 +36,14 @@ after the network and normal WebKit cache are unavailable.
 }
 ```
 
+## Check a local package
+
+Use the [offline package checker](https://drel.app/docs/offline/#local)
+on an extracted folder with `package.json` at its root. The browser checks
+declared file sizes, SHA-256 and supplied manifest bindings locally. The
+signing key stays with the gateway. Test installation and offline launch
+in Drel to verify the signature, origin policy and runtime behavior.
+
 ## Publish an update
 
 - Publish new immutable URLs such as `/app/v2/...`; never replace the bytes at

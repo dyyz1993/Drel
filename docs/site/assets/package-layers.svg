@@ -1,0 +1,26 @@
+<svg viewBox="0 0 244 212" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="slab" x1="0" y1="0" x2=".9" y2=".5">
+      <stop stop-color="#DEE8FF"/><stop offset="1" stop-color="#F3F7FF"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#7196FD"/><stop offset=".52" stop-color="#BCD0FF"/><stop offset="1" stop-color="#96AFFF"/>
+    </linearGradient>
+    <linearGradient id="lid" x1=".05" y1=".1" x2=".92" y2=".8">
+      <stop stop-color="#7CA9FF"/><stop offset=".54" stop-color="#477AFE"/><stop offset="1" stop-color="#3457D7"/>
+    </linearGradient>
+    <path id="surface" d="m30 56 82-43q10-5 20 0l82 43q10 6 0 12l-82 43q-10 5-20 0L30 68q-10-6 0-12Z"/>
+    <path id="rim" d="M25 62v9q0 3 5 6l82 43q10 5 20 0l82-43q5-3 5-6v-9"/>
+    <g id="layer" stroke="#7299EB" stroke-width="1.5">
+      <use href="#rim" fill="url(#edge)"/><use href="#surface" fill="url(#slab)"/>
+    </g>
+  </defs>
+  <use href="#surface" fill="#477BFC" opacity=".08" y="92"/>
+  <use href="#layer" y="76"/>
+  <use href="#layer" y="38"/>
+  <path d="M25 70v78m194-78v78m-97-27v76" stroke="#4871DB" stroke-dasharray="4 4"/>
+  <use href="#rim" fill="#234AC2" stroke="#2749BC" stroke-width="1.5"/>
+  <use href="#surface" fill="url(#lid)" stroke="#376AEB" stroke-width="1.5"/>
+  <path d="m112 44-30 2 4 16m70 0 5 16-31 2m-23-7 30-22" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m187 130 14-7m-14 45 14-7" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>
+</svg>

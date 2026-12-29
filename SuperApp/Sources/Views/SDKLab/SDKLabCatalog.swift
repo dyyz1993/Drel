@@ -1,5 +1,4 @@
 import Foundation
-import WebBridgeKit
 
 /// Version facts the lab stamps onto copied usage text and skill links.
 struct SDKLabVersion: Equatable {
@@ -9,15 +8,6 @@ struct SDKLabVersion: Equatable {
     let appVersion: String
     let build: String
     let sdkVersion: String
-
-    static var current: SDKLabVersion {
-        let info = Bundle.main.infoDictionary ?? [:]
-        return SDKLabVersion(
-            appVersion: info["CFBundleShortVersionString"] as? String ?? "?",
-            build: info["CFBundleVersion"] as? String ?? "?",
-            sdkVersion: DrelWebRuntimeContract.bridgeProtocolVersion
-        )
-    }
 
     var userAgentSuffix: String { "sdk=\(sdkVersion) app=\(appVersion)(\(build))" }
 
@@ -191,7 +181,6 @@ struct SDKLabAvailability: Equatable {
 }
 
 enum SDKLabCatalog {
-    private static let trusted = "已注册的可信网页、签名清单声明、前台用户点击"
 
     /// Lucide id per catalogue entry, keyed by id so every entry — including
     /// the ones spliced in from `SDKLabCatalog+Media` — is listed in one
@@ -287,13 +276,16 @@ enum SDKLabCatalog {
                       ], returns: "data.latitude · data.longitude · data.accuracy",
                       usage: call("getLocation", "{ accuracy: 'high' }"), demo: "getLocation")),
             interface(.init(id: "vibrate", kind: .javascript, category: .interaction, name: "短振动", symbol: "vibrate",
-                      summary: "\(trusted)。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
-                      support: .available, parameters: [],
-                      returns: "调用结果", usage: call("vibrate"), demo: "vibrate")),
+                      summary: "在真机上触发一次短振动。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("duration", .integer, default: "1000", description: "振动时长（毫秒），上限 10000")
+                      ], returns: "data.duration · 实际时长（毫秒）", usage: call("vibrate", "{ duration: 1000 }"), demo: "vibrate")),
             interface(.init(id: "haptic", kind: .javascript, category: .interaction, name: "触感反馈", symbol: "haptic",
-                      summary: "\(trusted)。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
-                      support: .available, parameters: [],
-                      returns: "调用结果", usage: call("haptic"), demo: "haptic")),
+                      summary: "响应用户点按，提供轻触、成功或警告等触感反馈。", version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",
+                      support: .available, parameters: [
+                          parameter("style", .enumeration(["light", "medium", "heavy", "success", "warning", "error", "selection"]),
+                                    default: "medium", description: "触感类型")
+                      ], returns: "data.style · 触感类型", usage: call("haptic", "{ style: 'medium' }"), demo: "haptic")),
             interface(.init(id: "share", kind: .javascript, category: .interaction, name: "系统分享", symbol: "share",
                       summary: "拉起 iOS 系统分享面板，由用户选择去向。",
                       version: "Bridge 1.0", hostSupport: "Drel 1.5.0 系列",

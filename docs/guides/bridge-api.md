@@ -1,6 +1,8 @@
 # Drel Bridge API 参考
 
-Drel 的原生能力通过网页内的 JavaScript 调用。**但它不是一个"通用 JS Bridge"**——能调用什么，取决于网关签名清单里声明了什么，以及用户在原生面板上做了什么决定。
+在 [Bridge API 目录](https://drel.app/docs/bridge/?lang=zh) 按接口名或参数搜索，查看宿主支持、调用条件、返回字段和示例。每个条目都可以直接分享，例如 [系统分享](https://drel.app/docs/bridge/?lang=zh#share)。机器可读取[完整目录](https://drel.app/docs/bridge/catalog.json)。
+
+维护者可参考[扩展接口与生成文档](../../tools/reference/README.md)。签名清单、来源、宿主开关和用户授权共同决定真实页面的调用权限。
 
 ## English summary
 
@@ -12,9 +14,9 @@ Manifest v2 requirements, then continue to the
 [app development guide](app-development.md) and
 [deployment guide](deployment.md).
 
-本文是 Drel Store 版当前公开的能力契约。
+下表记录了受控动作的权限边界。媒体、蓝牙和只读查询的可用性请按目录中的宿主版本和实际授权判断。
 
-> **版本范围**：Drel 1.5.0 / 1.5.1；1.5.2（138）为 TestFlight 构建，正式商店可用性以 App Store 为准。
+> Drel 1.5.2（138）为 TestFlight 构建，正式商店可用性以 App Store 为准。
 > **在线演示**：`https://drel.app/test/actions/`
 
 ---
