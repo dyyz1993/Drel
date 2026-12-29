@@ -107,6 +107,18 @@ class DriverTests(unittest.TestCase):
                 proc = run()
                 self.assertEqual(proc.returncode == 0, case == "ok", (case, proc.stderr, proc.stdout[-500:]))
             log = calls.read_text()
+            for line in log.splitlines():
+                if not line.startswith("xcodebuild -quiet "):
+                    continue
+                self.assertIn("-sdk iphonesimulator", line)
+                if line.startswith("xcodebuild -quiet build "):
+                    self.assertIn("CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO", line)
+                    self.assertNotIn("CODE_SIGN_IDENTITY=", line)
+                else:
+                    self.assertIn("CODE_SIGN_IDENTITY=-", line)
+                    self.assertNotIn("CODE_SIGNING_ALLOWED=NO", line)
+                    self.assertNotIn("CODE_SIGNING_REQUIRED=NO", line)
+                    self.assertNotIn("-allowProvisioningUpdates", line)
             if case != "no-simulator":
                 self.assertEqual(log.count("simctl create"), 1)
                 self.assertEqual(log.count("simctl delete"), 1)

@@ -62,10 +62,16 @@ run_xcode() {
     local name=$1
     shift
     local bundle="$out/$name.xcresult" log="$out/$name.log" status=0
+    # The simulator test host needs its Keychain and App Group entitlements.
+    # Ad-hoc signing uses no signing certificate or provisioning profile.
+    local -a signing=(CODE_SIGN_IDENTITY=-)
+    if [[ $1 == build ]]; then
+        signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+    fi
     echo "::group::$name"
     xcodebuild -quiet "$@" -workspace "$workspace" -sdk iphonesimulator \
         -derivedDataPath "$PWD/build/DerivedData" -resultBundlePath "$bundle" \
-        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > "$log" 2>&1 || status=$?
+        "${signing[@]}" > "$log" 2>&1 || status=$?
     echo "::endgroup::"
     if [[ $status != 0 ]]; then
         # Diagnostics stay visible via the check API even if artifact storage is full.
