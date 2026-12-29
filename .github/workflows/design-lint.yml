@@ -22,5 +22,8 @@ jobs:
       - name: Ensure ripgrep is installed
         run: command -v rg || brew install ripgrep
 
+      - name: Exercise the design lint rules and failure handling
+        run: bash tools/test-design-lint.sh
+
       - name: Run Design Lint
         run: bash tools/design-lint.sh --ci --verbose
