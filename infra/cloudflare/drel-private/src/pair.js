@@ -5,16 +5,23 @@ export function pairingPage(setup = "") {
 <title>配对 iPhone · Drel</title>
 <style>
 *{box-sizing:border-box}body{font:16px/1.65 system-ui,sans-serif;color:#111525;background:#f7f8fc;margin:0}
-main{margin:6vh auto;width:min(100%,500px);padding:24px}b{color:#4355c9}
+main{margin:3vh auto;width:min(100%,520px);padding:22px}b{color:#4355c9}
 h1{font-size:32px;line-height:1.25;letter-spacing:-.03em;margin:20px 0 8px}
 p{color:#535c73;margin:12px 0 20px}button,input,a,textarea{display:block;border:1px solid #c5d2e3;border-radius:14px;padding:12px;width:100%;font:inherit}
 button,a{background:#3559d6;color:white;cursor:pointer;text-align:center;text-decoration:none;margin:12px 0;font-weight:600}
 [hidden]{display:none!important}button:disabled{opacity:.6}input,textarea{margin-top:8px}
 small{color:#505a73}img{width:min(100%,266px);display:block;margin:12px auto;border-radius:16px;border:1px solid #dde2f1}
-textarea,output,code{font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+textarea,output,code{font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
 output{display:block;margin-top:6px;color:#505a73}summary{cursor:pointer;color:#3953ba}
 details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:#3953ba;border:none}
-#paired{padding:16px;background:white;border:1px solid #dfe4ef;border-radius:16px}
+#sample{padding:20px;background:white;border:1px solid #dfe4ef;border-radius:20px;box-shadow:0 6px 22px #23408f09}
+#sample strong{display:block;font-size:21px;letter-spacing:-.02em}
+#sample p{font-size:15px;margin:8px 0 16px}
+#sample button{margin:0}#sample-result:not(:empty){display:block;margin-top:12px;color:#334881}
+#paired details{border-bottom:1px solid #d6ddea;padding-bottom:14px}#paired summary{font-weight:550}
+#host{line-break:anywhere}#scan{background:white;border-radius:20px;padding:1px 18px 4px;border:1px solid #dfe4ef}
+#scan p{font-size:15px}#scan small{display:block}textarea{background:white;color:#263047}
+@media(max-width:400px){main{margin:0 auto;padding:20px}h1{font-size:28px}}
 #loading{height:4px;border-radius:4px;background:#dce4fb;overflow:hidden}
 #loading:after{content:"";display:block;height:100%;width:40%;background:#3559d6;animation:progress 1.4s ease-in-out infinite alternate}
 @keyframes progress{to{transform:translateX(150%)}}
@@ -40,15 +47,21 @@ ${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤
 <details><summary>手动复制配置码</summary><textarea readonly rows="4" aria-label="一次性配置码"></textarea></details>
 </section>
 <p role="status" id="info"></p>
+<button hidden id="retry">重新检查网关</button>
 <section hidden id="paired">
-<strong>私有 API 已就绪</strong>
-<p>新版 Drel 会同时导入推送和应用网关。若未看到网关确认，请更新 App 后重新配对。请在关页前保存以下配置。</p>
+<div id="sample">
+<strong>试试离线应用「出发清单」</strong>
+<p>无需配置 AI 助手。示例会占用私有网关的一个应用名额。收到通知后，在 iPhone 上确认安装。</p>
+<button id="publish">发布示例并发送通知</button>
+<small id="sample-result" role="status"></small>
+</div>
+<p>请在关闭本页前保存所需配置。若手机只导入了推送，请更新 Drel 后重新配对。</p>
 <details><summary>连接 AI 助手 · MCP 发布配置</summary>
 <p>将下面的 Streamable HTTP 配置添加到可信的 MCP 客户端，调用 publish_offline_app 即可发布。手机轻点通知并确认安装后可离线使用。</p>
 <small>发布令牌可以更新本机的私有应用并发送安装通知。不要发到聊天或截图中。重新配对会使本机旧令牌失效。</small>
 <textarea readonly rows="8" aria-label="MCP 发布配置" id="publisher"></textarea>
 <button id="copy-mcp">复制 MCP 配置</button></details>
-<label>私有接口地址<textarea readonly rows="6" id="endpoints"></textarea></label>
+<details><summary>私有接口地址</summary><textarea readonly rows="6" aria-label="私有接口地址" id="endpoints"></textarea></details>
 <details><summary>查看事件令牌</summary>
 <small>仅授权拉取和等待投递状态。关闭本页后无法再次查看，请勿分享截图。</small>
 <textarea readonly rows="2" aria-label="事件令牌" id="token"></textarea></details>
@@ -68,10 +81,20 @@ function clearCode(){
   find("a").removeAttribute("href");
   find("#scan textarea").value="";
 }
+const retry=find("#retry");
+function recover(){
+  if(retry.onclick){
+    retry.textContent="重新生成配对码";
+    retry.hidden=false;
+  }else{
+    form.hidden=false;
+  }
+}
 function expire(){
   clearCode();
   find("#title").textContent="配对码已失效";
-  info.textContent="请返回首页生成新配对码。";
+  info.textContent="请在当前网关重新生成配对码，无需再次部署。";
+  recover();
 }
 find("#copy-mcp").onclick=async ()=>{
   const field=find("#publisher");
@@ -82,6 +105,41 @@ find("#copy-mcp").onclick=async ()=>{
     field.select();info.textContent="已选中，请手动复制。";
   }
 };
+async function publishSample(publisher){
+  const button=find("#publish");
+  const result=find("#sample-result");
+  button.disabled=true;
+  result.textContent="正在发布到私有网关…";
+  try{
+    const response=await fetch(base+"/self-hosted/sample",{
+      method:"POST",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(20000),
+      headers:{Authorization:"Bearer "+publisher}
+    });
+    if(response.status===401){
+      result.textContent="发布授权已失效。请先在原网关重新配对。";
+      return;
+    }
+    if(!response.ok) throw Error();
+    const reply=(await response.json()).result;
+    if(reply?.isError){
+      result.textContent="示例未发布，请检查应用名额或同名版本。已有应用不会被覆盖。";
+      return;
+    }
+    const app=reply?.structuredContent;
+    if(app?.published!==true) throw Error();
+    if(app.notification==="accepted"){
+      button.textContent="示例已发布";
+      result.textContent="APNs 已接受通知。请在 iPhone 轻点通知，确认安装后断网打开「出发清单」。";
+      return;
+    }
+    result.textContent="应用已保存，通知未确认。可重发通知，不会新增应用。";
+    button.textContent="重发安装通知";
+  }catch{
+    result.textContent="无法确认发布结果。请先查看手机通知，重试可能再次发送通知。";
+    button.textContent="重试发布";
+  }
+  button.disabled=false;
+}
 function connected(ticket){
   clearCode();
   find("#title").textContent="iPhone 已配对";
@@ -92,11 +150,13 @@ function connected(ticket){
   find("#publisher").value=JSON.stringify({mcpServers:{"drel-private":{
     type:"http",url:base+"/mcp",headers:{Authorization:"Bearer "+ticket.publishToken}
   }}},null,2);
+  find("#publish").onclick=()=>publishSample(ticket.publishToken);
   paired.hidden=false;
 }
 async function watch(ticket, delay=2000){
   const remaining=Date.parse(ticket.expiresAt)-Date.now();
-  if(remaining<=0) return expire();
+  // Check the server once after a suspended tab resumes. A successful
+  // registration consumes the ticket but the publisher can still be active.
   info.textContent="等待扫码 · 配对码在 "+new Date(ticket.expiresAt).toLocaleTimeString()+" 失效";
   try{
     const r=await fetch(base+"/self-hosted/pairing-status",{
@@ -109,16 +169,21 @@ async function watch(ticket, delay=2000){
   }catch{
     info.textContent="正在重试连接，请保持此页面打开。";
   }
+  if(remaining<=0) return expire();
   setTimeout(()=>watch(ticket,Math.min(10000,delay+1000)), Math.min(remaining,delay));
 }
-form.onsubmit=async e=>{
+form.onsubmit=e=>{
   e.preventDefault();
+  createCode(form.querySelector("input").value);
+};
+async function createCode(secret){
   const button=form.querySelector("button");
   button.disabled=true;
   info.textContent="正在生成…";
   try{
     const r=await fetch(base+"/self-hosted/pairings",{
-      method:"POST",credentials:"omit",headers:{Authorization:"Bearer "+form.querySelector("input").value},redirect:"error"
+      method:"POST",credentials:"omit",headers:{Authorization:"Bearer "+secret},redirect:"error",
+      signal:AbortSignal.timeout(12000)
     });
     if(!r.ok)throw Error(r.status===401?"配对密钥不正确，请重新输入。":"请检查 Worker 的 PAIRING_SECRET 配置。");
     const ticket=await r.json();
@@ -133,9 +198,14 @@ form.onsubmit=async e=>{
     scan.hidden=false;
     find("#cancel").hidden=false;
     watch(ticket);
-  }catch(err){info.textContent=err.message+" 请在网关地址重新生成配对码。"}
+  }catch(err){
+    clearCode();
+    find("#title").textContent="未能生成配对码";
+    info.textContent=err.message+" 请在当前网关重试。";
+    recover();
+  }
   finally{form.reset();button.disabled=false}
-};
+}
 ${setup}
 </script></html>`, { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",

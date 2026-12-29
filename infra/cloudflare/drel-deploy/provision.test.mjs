@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -126,7 +127,55 @@ test("the exact uploaded modules run in workerd and create a QR ticket for the d
   assert.equal(await qr.text(), snapshot.qr);
   const other = await mf.dispatchFetch(result.origin + "/health", { headers: { origin: "https://example.com" } });
   assert.equal(other.headers.get("access-control-allow-origin"), null);
+  for (const [path, origin, expected] of [
+    ["/self-hosted/sample", site, site], ["/self-hosted/sample", "https://example.com", null], ["/mcp", site, null]
+  ]) {
+    const preflight = await mf.dispatchFetch(result.origin + path, { method: "OPTIONS", headers: { origin } });
+    assert.equal(preflight.headers.get("access-control-allow-origin"), expected);
+  }
   const ticket = await mf.dispatchFetch(result.origin + "/self-hosted/pairings", { method: "POST", headers });
   assert.equal(ticket.headers.get("access-control-allow-origin"), site);
   assert.equal(new URL((await ticket.json()).configurationURL).searchParams.get("server"), result.origin);
+});
+
+test("the callback retries the original Worker, verifying its deployment before passing the secret", async () => {
+  const { result } = await flow({ enableFailed: true });
+  const nodes = new Map();
+  const find = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, { hidden: true });
+    return nodes.get(selector);
+  };
+  const retry = find("#retry");
+  const calls = [];
+  let verified = false;
+  let codes = 0;
+  await runInNewContext(callbackScript, {
+    URLSearchParams, AbortSignal, location: { search: "?code=synthetic&state=test" },
+    history: { replaceState: () => {} }, setTimeout: resolve => resolve(),
+    info: find("#info"), find, retry, base: "",
+    async fetch(path, options) {
+      calls.push({ path, options });
+      if (path === "/deploy/finish") return Response.json(result, { status: 502 });
+      return Response.json({ status: "ok", deployment: verified ? result.deployment : "another-worker" });
+    },
+    async createCode(secret) {
+      codes++;
+      assert.equal(secret, result.secret);
+    }
+  });
+  assert.equal(retry.hidden, false);
+  await retry.onclick();
+  assert.equal(codes, 0);
+  assert.equal(retry.hidden, false);
+  verified = true;
+  await retry.onclick();
+  assert.equal(codes, 1);
+  assert.equal(retry.hidden, true);
+  assert.equal(calls[0].path, "/deploy/finish");
+  for (const { path, options } of calls.slice(1)) {
+    assert.equal(path, result.origin + "/health");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.redirect, "error");
+    assert.ok(!JSON.stringify(options).includes(result.secret));
+  }
 });

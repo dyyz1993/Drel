@@ -15,11 +15,19 @@ The official relay, App Store flags and public MCP tools are unchanged.
   Live Cloudflare consent, scope selection and propagation remain unverified.
 
 - In `infra/cloudflare/drel-private`, run `npm ci`, `FULL_WAIT=1 npm test`
-  and `npm run check`. All four workerd tests passed, including the full
+  and `npm run check`. All five workerd tests passed, including the full
   60-second timeout. Wrangler dry-run reported one Durable Object binding.
   The tests cover ticket replay, encrypted delivery, device isolation, invalid
   paths, file limits, digest/signature verification, replacement, notification
   failure with identical retry, version conflicts, re-pairing and revocation.
+- A 404 px Chromium run used the OAuth template's workerd modules and the
+  local managed relay. After a simulated routing failure and ticket
+  replacement, two new QR codes required one OAuth finish request in total.
+  ZXing decoded both. Simulated Apple responses of 503 then 200 exercised
+  the retry button and left one unchanged signed release in the catalog.
+  The downloaded package and HTML matched their SHA-256 descriptors.
+  In an offline browser, the checklist supported checking all four items
+  and resetting them with zero network requests.
 - From the repository root, `node tools/test-private-relay.mjs` uses the
   official managed relay implementation with generated keys and a simulated
   Apple transport. The sample two-file release used 921 bytes of JSON to
@@ -49,7 +57,9 @@ Use an isolated Cloudflare account and a signed Drel build that includes this ch
 2. Scan once in custom push settings. Check the hostname and key identifier.
    Cancel and verify that neither service changed. Confirm the same unexpired
    ticket and check that the private channel and catalog are active.
-3. Import the displayed MCP configuration into a trusted client. Publish
+3. Try the built-in checklist from the paired page. Confirm installation on
+   the phone, then open it in airplane mode and complete all four items.
+   Reconnect and import the displayed MCP configuration into a trusted client. Publish
    the sample in the [template guide](../../../infra/cloudflare/drel-private/README.md).
 4. Tap the notification, approve installation, then relaunch from the app
    center in airplane mode. Confirm that the button works.

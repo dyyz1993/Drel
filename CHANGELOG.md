@@ -22,7 +22,8 @@ Each release line carries three pieces of evidence:
 
 - One QR confirmation connects a private Cloudflare push channel and signed app
   gateway. A device-scoped MCP tool publishes offline HTML bundles for installation
-  after confirmation on iPhone.
+  after confirmation on iPhone. The pairing page can retry on the original
+  gateway and publish a sample offline checklist without an AI client.
   — Scope: `App, Gateway, Push, Server, Website` — Verified: `server-test` —
   Evidence: [private offline app verification](docs/testing/results/private-offline-apps.md)
 

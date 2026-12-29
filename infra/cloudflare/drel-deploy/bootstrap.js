@@ -12,7 +12,8 @@ export default {
       return new Response(qr, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     }
     const probe = path === "/health";
-    const pairing = path === "/self-hosted/pairings" || path === "/self-hosted/pairing-status";
+    const pairing = path === "/self-hosted/pairings" || path === "/self-hosted/pairing-status" ||
+      path === "/self-hosted/sample";
     if ((!probe && !pairing) || request.headers.get("origin") !== site) return worker.fetch(request, env, ctx);
     const headers = {
       "Access-Control-Allow-Origin": site, "Access-Control-Allow-Methods": probe ? "GET" : "POST",

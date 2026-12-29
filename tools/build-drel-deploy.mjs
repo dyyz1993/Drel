@@ -29,7 +29,7 @@ if (!qr) {
 if (!qr) throw new Error("Review the new QR library before changing its pinned digest.");
 const config = JSON.parse(readFileSync(new URL("wrangler.jsonc", project)));
 const modules = {};
-for (const name of ["index.js", "apps.js", "mcp.js", "pair.js", "envelope.js"]) {
+for (const name of ["index.js", "apps.js", "mcp.js", "sample.js", "pair.js", "envelope.js"]) {
   modules[name] = readFileSync(new URL("src/" + name, project), "utf8");
 }
 modules["bootstrap.js"] = readFileSync(new URL("../infra/cloudflare/drel-deploy/bootstrap.js", import.meta.url), "utf8");

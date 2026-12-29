@@ -1,6 +1,7 @@
 import { digest, encode, isEnvelope, schema, seal } from "./envelope.js";
 import { PrivateApps } from "./apps.js";
 import { handleMCP } from "./mcp.js";
+import { sampleApp } from "./sample.js";
 import { pairingPage } from "./pair.js";
 
 const keyPattern = /^[A-Za-z0-9_-]{20,128}$/;
@@ -88,7 +89,7 @@ export default {
         pathname === "/api/v1/gateway" || pathname === "/api/v1/html-apps"
       : request.method === "POST" && ((direct && !direct[2]) ||
         ["/self-hosted/pairings", "/self-hosted/pairing-status", "/self-hosted/register", "/unregister", "/push",
-          "/api/v1/events/pull", "/api/v1/events/wait", "/mcp"].includes(pathname));
+          "/api/v1/events/pull", "/api/v1/events/wait", "/mcp", "/self-hosted/sample"].includes(pathname));
     if (!allowed) return notFound();
     try {
       return await env.GATEWAY.getByName("private-v1").fetch(request);
@@ -116,6 +117,10 @@ export class PrivateGateway {
       switch (url.pathname) {
         case "/api/v1/gateway": return await this.gateway(request, url.origin);
         case "/api/v1/html-apps": return await this.catalog(url);
+        case "/self-hosted/sample": return await this.mcp(request, url.origin, {
+          jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name: "publish_offline_app", arguments: sampleApp }
+        });
         case "/mcp": return await this.mcp(request, url.origin);
         case "/self-hosted/pairings": return await this.pair(url.origin);
         case "/self-hosted/pairing-status":
@@ -195,7 +200,7 @@ export class PrivateGateway {
     return unauthorized();
   }
 
-  async mcp(request, origin) {
+  async mcp(request, origin, fixedCall) {
     const bearer = /^Bearer ([\w-]{43})$/.exec(request.headers.get("authorization") ?? "");
     if (!bearer) return unauthorized();
     const publisher = await digest(bearer[1]);
@@ -203,7 +208,14 @@ export class PrivateGateway {
     const device = id && this.db.get(id);
     if (device?.publisher !== publisher || device.origin !== origin) return unauthorized();
     const authorized = () => !this.changing.has(id) && this.db.get(id)?.publisher === publisher;
-    const input = await readBody(request, 2 * 1024 * 1024);
+    // Some runtimes attach an empty stream to a bodyless POST. Reject
+    // payloads on the sample route without buffering caller-supplied bytes.
+    if (fixedCall && request.body) {
+      for await (const chunk of request.body) {
+        if (chunk.byteLength) return fail(400, "Expected an empty request");
+      }
+    }
+    const input = fixedCall ?? await readBody(request, 2 * 1024 * 1024);
     if (!authorized()) return unauthorized();
     return handleMCP(input, {
       list: () => this.apps.catalog(id).map(({ slug, version, manifest }) =>

@@ -26,7 +26,7 @@ function decrypt(encoded) {
 
 function setup(t, outboundService, pairingSecret = secret) {
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [cfg.main, "src/envelope.js", "src/pair.js", "src/apps.js", "src/mcp.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
+    modules: [cfg.main, "src/envelope.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
     compatibilityFlags: cfg.compatibility_flags, bindings: { PAIRING_SECRET: pairingSecret },
     durableObjects: { GATEWAY: { className: "PrivateGateway", useSQLite: true } },
     outboundService
@@ -277,4 +277,50 @@ test("one pairing publishes, verifies, installs, updates and revokes a private o
   assert.equal((await mcp(renewed.publishToken, "tools/list")).status, 401);
   assert.equal((await get(renewed.path)).status, 401);
   assert.equal((await get(new URL(latest.startURL).pathname)).status, 404);
+});
+
+test("paired sample uses the publisher, retries a failed notification and preserves a later release", async t => {
+  let sent = 0;
+  const call = setup(t, async request => {
+    const text = await request.text();
+    assert.doesNotMatch(text, /drel-trail|出发清单|index.html/);
+    if (request.url.endsWith("/pairings")) return Response.json({ pairingToken: crypto.randomUUID() });
+    if (request.url.endsWith("/register")) return Response.json({
+      schema: "drel.managed-encrypted-push-registration.v1", deviceKey: JSON.parse(text).deviceKey
+    });
+    assert.match(request.url, /\/deliveries\//);
+    assert.equal(decrypt(JSON.parse(text).drelEnvelope).title, "出发清单");
+    return Response.json({ code: 200 }, { status: ++sent === 1 ? 503 : 200 });
+  });
+  const path = "/self-hosted/sample";
+  const ticket = await (await call("/self-hosted/pairings", null, secret)).json();
+  const { publishToken, waitToken, pairingToken } = ticket;
+  const sample = () => call(path, null, publishToken);
+  assert.equal((await sample()).status, 401);
+  const gateway = await (await call("/api/v1/gateway", null, pairingToken, "GET")).json();
+  const catalog = async () => (await (await call(gateway.manifestPath, null, null, "GET")).json()).manifests;
+  assert.equal((await call("/self-hosted/register", { deviceToken, deviceKey, encryptionPublicKey, pairingToken })).status, 200);
+  for (const wrong of [waitToken, pairingToken, secret, undefined]) {
+    assert.equal((await call(path, null, wrong)).status, 401);
+  }
+  assert.equal((await call(path, null, publishToken, "GET")).status, 404);
+  assert.equal((await call(path, { files: [] }, publishToken)).status, 400);
+  assert.equal(sent, 0);
+  assert.equal((await (await sample()).json()).result.structuredContent.notification, "failed");
+  const [app] = await catalog();
+  assert.deepEqual(app.capabilities_v2, []);
+  assert.equal(app.cache.version, "1");
+  const body = await (await call(new URL(app.startURL).pathname, null, null, "GET")).text();
+  assert.match(body, /出发清单/);
+  assert.doesNotMatch(body, /https?:|fetch\(|localStorage|BarkBridge/);
+  assert.equal((await (await sample()).json()).result.structuredContent.notification, "accepted");
+  assert.deepEqual(await catalog(), [app]);
+  const update = await call("/mcp", { jsonrpc: "2.0", id: 2, method: "tools/call", params: {
+    name: "publish_offline_app", arguments: { slug: "drel-trail", version: 2, name: "出发清单",
+      files: [{ path: "index.html", content: "custom" }] }
+  } }, publishToken);
+  assert.equal((await update.json()).result.structuredContent.version, "2");
+  assert.equal((await (await sample()).json()).result.isError, true);
+  assert.equal((await catalog())[0].cache.version, "2");
+  assert.equal(sent, 3);
 });
