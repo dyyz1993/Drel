@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests, open HTTPS destinations, and get Drel on the App Store.">
-  <meta name="theme-color" content="#f7f8fc">
+  <meta name="theme-color" content="#071026">
   <title>Drel — iPhone Push Notifications &amp; Bark-Compatible API</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/home.css">
 <link rel="canonical" href="https://drel.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Drel">
@@ -17,189 +17,139 @@
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Drel", "operatingSystem": "iOS", "applicationCategory": "UtilitiesApplication", "url": "https://drel.app/", "downloadUrl": "https://apps.apple.com/cn/app/drel/id6802806992", "description": "Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests, open HTTPS destinations, and get Drel on the App Store."}</script>
 </head>
 <body>
-  <header class="shell nav">
-    <a class="brand" href="/" aria-label="Drel home"><img src="/assets/drel-mark.svg" alt="">Drel</a>
-    <nav class="nav-links" aria-label="Primary navigation">
-      <a href="#path">Start here</a><a href="#how">How it works</a>
-      <a href="/docs/">Docs</a>
-      <a href="/docs/bridge/">Bridge</a>
-      <a href="/docs/app/">Build</a>
-      <a href="/self-hosted/">Self-host</a>
-      <a href="/test/">Try it</a>
-      <a href="/skills/drel-app-development/">Skill</a>
-      <a href="/support/">Support</a>
-      <a href="/privacy/">Privacy</a>
-      <a class="nav-cta" href="https://apps.apple.com/cn/app/drel/id6802806992">App Store</a>
-    </nav>
-  </header>
-
   <main>
-    <section class="shell hero">
-      <div>
-        <span class="eyebrow">Native push · exact HTTPS destination</span>
-        <h1>Push, right where <span class="gradient-word">you need it.</span></h1>
-        <p class="lead">Drel gives developers one dependable place for notifications. Send a push, tap it, and open its exact HTTPS destination inside a focused native container.</p>
-        <section class="skill-install" aria-labelledby="skill-install-title">
-          <div>
-            <span id="skill-install-title">Build Drel apps · Official Agent Skill v1.4</span>
-            <code>npx skills add dyyz1993/Drel --skill drel-app-development</code>
+    <div class="sky">
+      <header class="wrap">
+        <a class="brand" href="/" aria-label="Drel"><img src="/assets/drel-mark.svg" alt="">Drel</a>
+        <nav id="nav" aria-label="Menu">
+          <a href="#how" data-zh="使用方法">How it works</a>
+          <a href="/docs/" data-zh="文档" data-zh-href="/docs/zh/">Docs</a>
+          <a href="/self-hosted/" data-zh="私有部署">Self-host</a>
+          <a href="https://github.com/dyyz1993/Drel">GitHub</a>
+        </nav>
+        <div class="controls">
+          <button id="language" lang="zh-CN" hidden>中文</button>
+          <a class="pill small" href="https://apps.apple.com/cn/app/drel/id6802806992"><span data-zh="下载 Drel">Get Drel</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg></a>
+          <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8H22M2 16H22"/></svg>
+          </button>
+        </div>
+      </header>
+      <section class="hero wrap">
+        <div>
+          <h1><span data-zh="一条推送，">Push straight</span><br><em data-zh="直达 iPhone。">to your iPhone.</em></h1>
+          <p><span data-zh="让脚本、服务器或 AI 助手发来通知。">Send a notification from a script, a server or an AI agent.</span><br>
+            <span data-zh="轻点通知，打开对应的网页。">One tap opens the right page.</span></p>
+          <div class="actions">
+            <a class="pill" href="https://apps.apple.com/cn/app/drel/id6802806992" data-zh="下载 iOS 版">Download for iOS</a>
+            <a class="pill glass" href="/docs/push/#send-a-test-push-now"><span data-zh="试发推送">Try a push</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg></a>
           </div>
-          <button class="copy-command" type="button" data-copy-command="npx skills add dyyz1993/Drel --skill drel-app-development" aria-describedby="skill-copy-status">Copy skill command</button>
-          <span id="skill-copy-status" class="copy-status" aria-live="polite"></span>
-        </section>
-        <div class="actions">
-          <a class="button primary" href="https://apps.apple.com/cn/app/drel/id6802806992">Download on the App Store</a>
-          <a class="button secondary" href="/docs/">Developer docs</a>
         </div>
-      </div>
-      <div class="route-stage" aria-label="A push arriving at its destination">
-        <div class="route-halo"></div>
-        <div class="route-panel">
-          <img src="/assets/drel-mark.svg" alt="Drel route mark">
-          <div class="route-label"><strong>arrived · exact destination</strong>HTTPS URL / route context</div>
+        <div class="examples">
+          <a href="#how" data-url="https://github.com/dyyz1993/Drel/actions">
+            <span class="tile">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path fill="currentColor" stroke="none" fill-rule="evenodd" d="M28 3Q18 2 12 11L7 11Q5 11 2 18L9 19L13 23L14 30Q21 27 21 25L21 20Q30 14 29 4ZM23 10a3 3 0 1 0-6 0a3 3 0 1 0 6 0M8 21Q3 21 2 30Q11 29 11 24Z"/>
+              </svg>
+            </span>
+            <span><strong data-zh="部署完成">Deploy complete</strong><span class="body" data-zh="api@main 已成功部署。">api@main deployed successfully.</span><span class="hint" data-zh="查看请求 →">View request →</span></span>
+            <small data-zh="2 分钟前">2m ago</small>
+          </a>
+          <a href="#how" data-url="https://example.com/reports/weekly">
+            <span class="tile">
+              <svg viewBox="0 0 32 32" class="bars" aria-hidden="true"><path d="M7 25v-6m9 6V13m9 12V6"/></svg>
+            </span>
+            <span><strong data-zh="周报已生成">Report ready</strong><span class="body" data-zh="本周的项目报告已整理好。">Your weekly report is ready.</span><span class="hint" data-zh="查看请求 →">View request →</span></span>
+            <small data-zh="8 分钟前">8m ago</small>
+          </a>
+          <a href="#how" data-url="https://github.com/dyyz1993/Drel/pull/185">
+            <span class="tile">
+              <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="24" height="24" rx="5"/><path d="m10 16 4 4 8-9"/></svg>
+            </span>
+            <span><strong data-zh="待审核">Review requested</strong><span class="body" data-zh="PR #185 等待你的审核。">PR #185 is ready for review.</span><span class="hint" data-zh="查看请求 →">View request →</span></span>
+            <small data-zh="17 分钟前">17m ago</small>
+          </a>
         </div>
-      </div>
-    </section>
-
-    <div class="strip">
-      <div class="shell strip-inner">
-        <span><i class="status-dot"></i> Built for developers</span>
-        <span>Bark-compatible push API</span>
-        <span>Focused web container</span>
-        <span>Built with WebBridgeKit</span>
-      </div>
+      </section>
     </div>
 
-    <section class="shell section" id="path">
-      <div class="section-head">
-        <h2>Start here.<br>Four steps.</h2>
-        <p class="section-copy">One command hands your agent the whole contract. The docs stay here for quick lookup, debugging, and the private-deployment walkthrough.</p>
+    <section class="wrap request" id="how" tabindex="-1">
+      <div>
+        <h2><span data-zh="一个请求，">One request.</span><br><span data-zh="一条通知。">One notification.</span></h2>
+        <p data-zh="用设备密钥替换 YOUR_KEY，填入要打开的 HTTPS 链接。">Replace YOUR_KEY with your device key and set the HTTPS link to open on tap.</p>
+        <a class="accent" href="/docs/push/" data-zh="推送文档 →">Push API docs →</a>
       </div>
-      <div class="journey">
-        <div class="journey-step">
-          <span class="journey-num">01</span>
-          <h3>Install Drel</h3>
-          <p>Get it from the App Store and enable notifications once. Drel shows you a personal push address.</p>
-          <a href="https://apps.apple.com/cn/app/drel/id6802806992">Get the app →</a>
-          <span class="journey-next">→</span>
+      <div class="editor">
+        <div class="toolbar" hidden>
+          <button aria-pressed="true">cURL</button>
+          <button aria-pressed="false">JavaScript</button>
+          <button aria-pressed="false">Python</button>
+          <button id="copy" aria-label="Copy code">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h9"/></svg>
+            <span data-zh="复制">Copy</span>
+          </button>
         </div>
-        <div class="journey-step">
-          <span class="journey-num">02</span>
-          <h3>Hand it to your agent</h3>
-          <p>One command installs the skill. Your AI then knows the whole contract — build an app, send a push, or deploy it privately.</p>
-          <a href="/skills/drel-app-development/">Get the skill command →</a>
-          <span class="journey-next">→</span>
-        </div>
-        <div class="journey-step">
-          <span class="journey-num">03</span>
-          <h3>Try it yourself</h3>
-          <p>Not using an agent? Paste your address into the playground, pick a template, send. The docs are the reference.</p>
-          <a href="/docs/push/#send-a-test-push-now">Open the playground →</a>
-          <span class="journey-next">→</span>
-        </div>
-        <div class="journey-step">
-          <span class="journey-num">04</span>
-          <h3>Run it yourself</h3>
-          <p>Deploy a private push API on Cloudflare, then scan a code with Drel on your iPhone.</p>
-          <a href="/self-hosted/#cloudflare">Set up on Cloudflare →</a>
-        </div>
+        <pre tabindex="0"><code id="code">curl https://api.drel.app/push \
+  -H 'Content-Type: application/json' \
+  -d '{"deviceKey":"YOUR_KEY","title":"Deploy complete",
+       "body":"api@main deployed successfully.",
+       "url":"https://github.com/dyyz1993/Drel/actions"}'</code></pre>
+        <span class="status" role="status"></span>
       </div>
     </section>
 
-    <section class="shell section" id="how">
-      <div class="section-head">
-        <h2>From signal<br>to screen.</h2>
-        <p class="section-copy">Drel keeps the first release deliberately focused: a complete push-to-web loop, without exposing remote pages to native Bridge capabilities.</p>
-      </div>
-      <div class="feature-grid">
-        <article class="feature" data-step="01 / CONNECT">
-          <div class="feature-icon">ON</div>
-          <h3>Activate push</h3>
-          <p>Enable notifications once. Drel creates a personal address for your scripts, automations, and services.</p>
+    <section id="path" class="wrap section">
+      <h2 data-zh="从哪里开始？">Start with Drel</h2>
+      <div class="paths">
+        <article>
+          <h3 data-zh="接收第一条推送">Get your first push</h3>
+          <p data-zh="在 Drel 中允许通知，复制个人推送地址。已有的 Bark 脚本也可以接入。">Allow notifications in Drel and copy your personal push address. You can reuse Bark-compatible scripts.</p>
+          <a href="/docs/push/#send-a-test-push-now" data-zh="在线试发 →">Open the playground →</a>
         </article>
-        <article class="feature" data-step="02 / PUSH">
-          <div class="feature-icon">↗</div>
-          <h3>Send one clean URL</h3>
-          <p>Copy your push address, call it from scripts or automations, and include the destination your tool should open.</p>
+        <article>
+          <h3 data-zh="接入 AI 助手">Connect your AI agent</h3>
+          <p data-zh="用 MCP 的 notify 工具发送通知，或安装官方技能，让助手帮你开发 Drel 网页应用。">Send a push with the MCP notify tool, or install the official skill to help your agent build Drel web apps.</p>
+          <a href="/skills/drel-app-development/" data-zh="查看开发技能 →">Get the agent skill →</a>
         </article>
-        <article class="feature" data-step="03 / ARRIVE">
-          <div class="feature-icon">D</div>
-          <h3>Land on the right page</h3>
-          <p>The notification opens its HTTPS destination inside Drel after you tap it.</p>
+        <article>
+          <h3 data-zh="私有部署推送服务">Host your push API</h3>
+          <p data-zh="在自己的 Cloudflare 账号部署推送服务，用 Drel 扫码配对。通知由官方 APNs 中继转发。">Deploy to your Cloudflare account and pair by scanning a QR code in Drel. Notifications use Drel’s APNs relay.</p>
+          <a href="/self-hosted/#cloudflare" data-zh="在 Cloudflare 上部署 →">Set up on Cloudflare →</a>
         </article>
       </div>
-    </section>
-
-    <section class="code-section">
-      <div class="shell code-layout">
-        <div>
-          <span class="eyebrow">A developer-shaped notification</span>
-          <h2>Your tools can call home.</h2>
-          <p>Use a Bark-compatible push request from a shell script, CI job, personal dashboard, or an AI-built web tool. Your server remains yours.</p>
-          <p><a href="/compare/bark/">Coming from Bark? Read the compatibility and migration guide →</a></p>
-          <p><a href="/zh/compare/bark/" lang="zh-CN">中文：Bark 替代方案与推送迁移指南</a></p>
-        </div>
-        <div class="terminal" aria-label="Example push request">
-          <div class="terminal-bar"><i class="terminal-dot"></i><i class="terminal-dot"></i><i class="terminal-dot"></i>&nbsp; terminal</div>
-          <pre><span class="comment"># Send a notification to Drel</span>
-curl <span class="token">https://api.drel.app/</span>\
-  <span class="value">YOUR_KEY</span>/Build%20complete/\
-  Open%20the%20release%20report \
-  -G \
-  --data-urlencode <span class="value">url=https://tools.example/release/42</span></pre>
-        </div>
+      <div class="install">
+        <code>npx skills add dyyz1993/Drel --skill drel-app-development</code>
+        <button hidden data-zh="复制安装命令">Copy skill command</button>
+        <span class="status" role="status"></span>
       </div>
     </section>
 
-    <section class="shell principle" id="release">
-      <div class="principle-card">
-        <span class="eyebrow">First release principle</span>
-        <h2>Your webpage opens. It does not inherit the phone.</h2>
-        <p>Drel's first App Store release is a notification and web-container product. Remote pages cannot invoke native Bridge actions; sensitive actions still require native validation and explicit consent.</p>
+    <section id="try" class="wrap section demos">
+      <div>
+        <h2 data-zh="开发示例">Developer demos</h2>
+        <p id="release" data-zh="示例需要支持相应功能的运行环境。首版 App Store 应用中，通过推送打开的远程网页无法调用原生 Bridge。">Demos require a compatible runtime. In the first App Store release, remote pages opened from a push cannot call native Bridge actions.</p>
+        <a href="/test/" data-zh="浏览全部示例 →">Browse all demos →</a>
       </div>
-    </section>
-
-    <section class="shell section" id="try">
-      <div class="section-head">
-        <h2>Try it<br>right now.</h2>
-        <p class="section-copy">Live fixtures you can open in Drel. Each one proves a specific part of the contract.</p>
+      <div class="links">
+        <a href="/test/offline/" data-zh="离线资源包">Offline package</a>
+        <a href="/test/offline-network/" data-zh="离线页面与实时数据">Offline pages with live data</a>
+        <a href="/test/actions/" data-zh="原生能力">Native actions</a>
+        <a href="/test/template/" data-zh="应用模板">App template</a>
       </div>
-      <div class="feature-grid demo-grid">
-        <article class="feature" data-step="01 / OFFLINE">
-          <div class="feature-icon">⬇</div>
-          <h3>Strong offline package</h3>
-          <p>Install a hash-verified package, then open it with the network off.</p>
-          <a class="button secondary" href="/test/offline/">Open the demo →</a>
-        </article>
-        <article class="feature" data-step="02 / NETWORK">
-          <div class="feature-icon">◐</div>
-          <h3>Offline + live data</h3>
-          <p>The honest fallback: cached data is labelled as cached, never faked as live.</p>
-          <a class="button secondary" href="/test/offline-network/">Open the demo →</a>
-        </article>
-        <article class="feature" data-step="03 / ACTIONS">
-          <div class="feature-icon">✦</div>
-          <h3>Native actions</h3>
-          <p>Haptic, vibrate, share and fullscreen — declared in a signed manifest, granted by you.</p>
-          <a class="button secondary" href="/test/actions/">Open the demo →</a>
-        </article>
-        <article class="feature" data-step="04 / TEMPLATE">
-          <div class="feature-icon">▤</div>
-          <h3>App template</h3>
-          <p>A reusable app skeleton you can repackage with four edited values.</p>
-          <a class="button secondary" href="/test/template/">Open the demo →</a>
-        </article>
-      </div>
-      <p class="section-copy" style="margin-top:28px">Every fixture lists its own manifest, resource manifest and expected behaviour. <a href="/test/">Browse all demos →</a></p>
     </section>
   </main>
-
-  <footer class="shell footer">
-    <div class="footer-inner">
-      <span>© 2026 Drel · Built with WebBridgeKit.</span>
-      <div class="footer-links"><a href="/docs/">Docs</a><a href="/self-hosted/">Self-host</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></div>
-    </div>
+  <footer class="wrap">
+    <span>© 2026 Drel · WebBridgeKit</span>
+    <a href="/docs/" data-zh="文档" data-zh-href="/docs/zh/">Docs</a>
+    <a href="/docs/bridge/">Bridge</a>
+    <a href="/docs/app/" data-zh="开发应用">Build</a>
+    <a href="/compare/bark/" data-zh="从 Bark 迁移" data-zh-href="/zh/compare/bark/">Bark migration</a>
+    <a href="/self-hosted/" data-zh="私有部署">Self-host</a>
+    <a href="/support/" data-zh="支持">Support</a>
+    <a href="/privacy/" data-zh="隐私">Privacy</a>
+    <a href="/terms/" data-zh="条款">Terms</a>
   </footer>
   <script src="/assets/site.js"></script>
+  <script src="/assets/home.js"></script>
 </body>
 </html>
