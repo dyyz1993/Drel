@@ -2,6 +2,13 @@
 # Run from the checkout under test. The driver can live in a separate checkout.
 set -euo pipefail
 export COCOAPODS_DISABLE_STATS=true
+# The build job has already generated this workspace and compiled Debug.
+if (( $# > 1 )) || [[ -n "${1:-}" && ${1:-} != --unit-tests-only ]]; then
+    echo "usage: $0 [--unit-tests-only]" >&2
+    exit 2
+fi
+units_only=false
+if [[ ${1:-} == --unit-tests-only ]]; then units_only=true; fi
 sha=$(git rev-parse HEAD)
 [[ "$sha" == "${EXPECTED_SHA:-$sha}" ]] || { echo 'Unexpected source revision' >&2; exit 1; }
 out="$PWD/build/verification"
@@ -34,8 +41,10 @@ if [[ $(git -C "$WBK_FRAMEWORK_PATH" rev-parse HEAD) != "$pin" ]] ||
     exit 1
 fi
 report_line "WebBridgeKit $pin"
-xcodegen generate
-pod install
+if ! $units_only; then
+    xcodegen generate
+    pod install
+fi
 bash tools/verify-project-generated.sh
 workspace=Drel.xcworkspace
 
@@ -86,10 +95,12 @@ PY
     fi
 }
 
-for cfg in Debug Release Drel15Release; do
-    run_xcode "Drel-$cfg" build -scheme Drel -configuration "$cfg" \
-        -destination 'generic/platform=iOS Simulator'
-done
+if ! $units_only; then
+    for cfg in Debug Release Drel15Release; do
+        run_xcode "Drel-$cfg" build -scheme Drel -configuration "$cfg" \
+            -destination 'generic/platform=iOS Simulator'
+    done
+fi
 if [[ -f tools/test-launch-data-preservation.sh ]]; then
     bash tools/test-launch-data-preservation.sh
 fi
@@ -141,12 +152,16 @@ PY
 destination="platform=iOS Simulator,id=$udid"
 # Only start fixture services automatically on a disposable hosted VM.
 if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+    # Revisions before the Go port cleanup still use SWIFT_PORT for status.
     SWIFT_PORT=8080 bash scripts/services.sh start
+    SWIFT_PORT=8080 bash scripts/services.sh verify
 fi
 run_xcode DrelTests test -scheme Drel -configuration Debug \
     -destination "$destination" -parallel-testing-enabled NO -only-testing:DrelTests
-run_xcode DrelSmokeTests test -scheme DrelUITests -configuration Debug \
-    -destination "$destination" -parallel-testing-enabled NO -only-testing:DrelUITests/DrelSmokeTests
+if ! $units_only; then
+    run_xcode DrelSmokeTests test -scheme DrelUITests -configuration Debug \
+        -destination "$destination" -parallel-testing-enabled NO -only-testing:DrelUITests/DrelSmokeTests
+fi
 if [[ $failures != 0 ]]; then
     echo "$failures Xcode invocation(s) failed." >&2
     exit 1
