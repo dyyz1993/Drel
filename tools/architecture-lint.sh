@@ -44,18 +44,14 @@ done < <(find SuperApp/Sources/ NotificationServiceExtension/ -name "*.swift" \
 echo ""
 
 echo "📋 Rule 2: Force unwrap (!) in production code"
-while IFS= read -r file; do
-    [[ -z "$file" ]] && continue
-    while IFS= read -r match; do
-        [[ -z "$match" ]] && continue
-        echo -e "  ${YELLOW}WARN${NC}  $file:$match"
-        ((WARNINGS++)) || true
-    done < <(grep -n '[a-zA-Z)]!' "$file" 2>/dev/null \
-        | grep -v '// ' \
-        | grep -v 'fatalError\|preconditionFailure\|assertionFailure\|XCTAssert\|\.toggle()\|@IBOutlet\|unwrapped\|!' \
-        || true)
-done < <(find SuperApp/Sources/ NotificationServiceExtension/ -name "*.swift" \
-    ! -name "*Tests.swift" ! -name "*Test*.swift" 2>/dev/null | sort || true)
+# SwiftLint distinguishes a postfix unwrap from operators and literals.
+unwrap_report=$(swiftlint lint --quiet --no-cache --reporter xcode \
+    --config tools/force-unwrap.yml SuperApp/Sources NotificationServiceExtension)
+while IFS= read -r match; do
+    [[ -z "$match" ]] && continue
+    echo -e "  ${YELLOW}WARN${NC}  $match"
+    ((WARNINGS++)) || true
+done <<< "$unwrap_report"
 echo ""
 
 SLEEP_BASELINE="$(dirname "$0")/architecture-lint-sleep-baseline.txt"
