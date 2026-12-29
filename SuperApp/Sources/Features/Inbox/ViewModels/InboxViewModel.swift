@@ -45,10 +45,11 @@ class InboxViewModel: ViewModel {
         case groups
     }
 
-    struct MessageGroup {
+    struct MessageGroup: InboxDeletionGroup {
         let identifier: String
         let name: String
         var messages: [StoredMessage]
+        var messageIDs: [String] { messages.map(\.id) }
         var isExpanded: Bool = true
 
         init(identifier: String? = nil, name: String, messages: [StoredMessage], isExpanded: Bool = true) {
@@ -102,8 +103,8 @@ class InboxViewModel: ViewModel {
             .disposed(by: rx)
     }
 
-    var messageGroupsValue: [MessageGroup] {
-        return messageGroupsRelay.value
+    func deletionForGroup(id: String) -> InboxGroupDeletion? {
+        InboxGroupDeletion(groupID: id, channelID: DrelPushChannelStore.shared.inboxChannelID, groups: messageGroupsRelay.value)
     }
 
     private var pinnedGroupIdentifiers: Set<String> {
@@ -131,10 +132,9 @@ class InboxViewModel: ViewModel {
         reloadDataRelay.accept(())
     }
 
-    /// Deletes every message in the group, then reloads.
-    func deleteGroup(_ index: Int) {
-        guard index < messageGroupsRelay.value.count else { return }
-        let identifiers = messageGroupsRelay.value[index].messages.map(\.id)
+    func deleteGroup(_ deletion: InboxGroupDeletion) {
+        let identifiers = deletion.confirmedIDs(channelID: DrelPushChannelStore.shared.inboxChannelID, groups: messageGroupsRelay.value)
+        guard !identifiers.isEmpty else { return }
         Task { [weak self] in
             for identifier in identifiers {
                 await MessageEngine.shared.deleteMessage(id: identifier)

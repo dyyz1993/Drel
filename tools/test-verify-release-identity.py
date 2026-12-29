@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import sys
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location(
@@ -111,6 +112,22 @@ def main() -> int:
         print(f"  [{status}] {name}" + (f" — {detail}" if detail and not condition else ""))
         if not condition:
             failures.append(name)
+
+    # Old tags contain all policy code in AppDelegate.swift. Splitting the
+    # launch code must not make a tagged build inherit new working-tree rules.
+    historical_delegate = delegate_source("", "").replace('"haptic"', '"oldAction"')
+    tag_files = {
+        "refs/tags/v1.0.0+1": "historical",
+        "v1.0.0+1:SuperApp/Sources/AppDelegate.swift": historical_delegate,
+    }
+    with patch.object(gate, "run_git", side_effect=lambda args: tag_files.get(args[-1], "")):
+        released = gate.released_tree_sources("1.0.0", "1")
+    actions, _, _ = gate.store_allowlist(SHIPPED, released.get("allowlist"), released.get("helper", ""))
+    case(
+        "a historical app delegate is read from its own tag without today's helper",
+        "oldAction" in actions and "haptic" not in actions and "bluetooth" not in actions,
+        f"actions={sorted(actions)}",
+    )
 
     actions, source, problem = allowlist()
     case(

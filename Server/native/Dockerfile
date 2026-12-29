@@ -1,5 +1,5 @@
 # This image deliberately uses no external base image. `drel-selfhosted` is a
-# CGO-free Linux binary built by tools/build-drel-selfhosted-native.sh, so an
+# CGO-free Linux binary built by tools/selfhosted/build-native.sh, so an
 # isolated host can build it even when Docker Hub is unavailable.
 FROM scratch
 

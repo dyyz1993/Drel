@@ -54,7 +54,8 @@ extension SkillsShowcaseViewController: UITableViewDataSource, UITableViewDelega
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch Section(rawValue: section)! {
+        guard let kind = Section(rawValue: section) else { return 0 }
+        switch kind {
         case .overview: return 1
         case .skills: return skills.count
         case .actions: return 2
@@ -62,7 +63,8 @@ extension SkillsShowcaseViewController: UITableViewDataSource, UITableViewDelega
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch Section(rawValue: section)! {
+        guard let kind = Section(rawValue: section) else { return nil }
+        switch kind {
         case .overview: return "Overview"
         case .skills: return "Built-in Skills (7)"
         case .actions: return "Actions"
@@ -70,7 +72,8 @@ extension SkillsShowcaseViewController: UITableViewDataSource, UITableViewDelega
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch Section(rawValue: indexPath.section)! {
+        guard let kind = Section(rawValue: indexPath.section) else { return UITableViewCell() }
+        switch kind {
         case .overview:
             let cell = tableView.dequeueReusableCell(withIdentifier: "SkillCell", for: indexPath) as! SkillCell
             cell.configure(name: "Skills Module", description: "7 built-in skills extending framework capabilities for specialized tasks.")

@@ -67,6 +67,16 @@ function failure(status, message) {
   return json({ error: message }, status);
 }
 
+// URL.pathname retains escapes such as %3A. Storage uses the original JSON ID.
+function approvalIDFromPath(segment) {
+  try {
+    const id = decodeURIComponent(segment);
+    return APPROVAL_ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function approvalPayload(input) {
   const presentation = input.presentation ?? "native";
   if (input.type !== "approval" || presentation !== "native") return null;
@@ -603,7 +613,9 @@ export class ApprovalRegistry {
     }
 
     if (requestMatch && request.method === "GET") {
-      const record = await this.read(requestMatch[1]);
+      const requestId = approvalIDFromPath(requestMatch[1]);
+      if (!requestId) return failure(400, "Invalid requestId");
+      const record = await this.read(requestId);
       if (!record) return failure(404, "Approval not found");
       const effective = await this.expireIfNeeded(record);
       return json(effective);
@@ -624,7 +636,9 @@ export class ApprovalRegistry {
         || !Object.values(submission.values).every((value) => typeof value === "string")) {
         return failure(400, "Invalid approval submission");
       }
-      const record = await this.expireIfNeeded(await this.read(respondMatch[1]));
+      const requestId = approvalIDFromPath(respondMatch[1]);
+      if (!requestId) return failure(400, "Invalid requestId");
+      const record = await this.expireIfNeeded(await this.read(requestId));
       if (!record) return failure(404, "Approval not found");
       if (record.state !== "pending") return failure(409, "Approval has already been resolved");
       if (submission.expectedRevision !== record.revision) {
@@ -698,8 +712,8 @@ function approvalStub(env) {
 async function forwardApprovalRequest(env, request, suffix = "") {
   const stub = approvalStub(env);
   if (!stub) return failure(503, "approval registry unavailable");
-  const requestID = decodeURIComponent(suffix.split("/")[0]);
-  if (!APPROVAL_ID.test(requestID)) return failure(400, "Invalid requestId");
+  const requestID = approvalIDFromPath(suffix.split("/")[0]);
+  if (!requestID) return failure(400, "Invalid requestId");
   let body;
   if (request.method === "POST") {
     try {

@@ -22,7 +22,7 @@ tables below point to the remaining contracts and workflows.
 | 从 Bark 迁移 | [Bark 兼容与迁移指南](https://drel.app/compare/bark/) · [中文版](https://drel.app/zh/compare/bark/) |
 | 私有化部署（推送 / 网关 / 两者） | [部署手册](guides/deployment.md) · [官网选项页](https://drel.app/self-hosted/) |
 | 准备一次部署（生成密钥 + 配置文件） | `bash tools/prepare-drel-deployment.sh <gateway\|relay\|both> --domain <host>` |
-| 部署到自己的服务器（打包二进制 + 反代配置） | `bash tools/build-drel-selfhosted-package.sh --arch arm64 --domain <host>` |
+| 部署到自己的服务器（打包二进制 + 反代配置） | `bash tools/selfhosted/build-package.sh --arch arm64 --domain <host>` |
 | 三个后端怎么共存、怎么切流 | [服务端部署方案](guides/server-deployment.md) |
 | 验证任意后端与官方实现兼容 | `bash tools/verify-drel-backend-contract.sh --base <url> --admin-key <key>` |
 | 了解版本兼容性 | [官网 Versions](https://drel.app/docs/versions/) · [CHANGELOG](../CHANGELOG.md) |
@@ -81,7 +81,7 @@ tables below point to the remaining contracts and workflows.
 | [CHANGELOG.md](../CHANGELOG.md) | 每个版本的变更与验证证据 |
 | [docs/release/](release/) | 每个版本的发布材料（对外文案、审核说明、验证记录） |
 | [docs/adr/](adr/) | 架构决策记录 |
-| （设计计划保留在维护者的内部记录中） | — |
+| [跨仓库架构审查与重构顺序](architecture/refactoring-roadmap.md) | 实测对比、目录迁移、验收与回滚 |
 | [docs/verification/](verification/) | 模块可用性验证报告 |
 | [docs/testing/results/](testing/results/) | 回归测试与可视化证据 |
 | [docs/architecture/](architecture/) | 协议与架构说明 |

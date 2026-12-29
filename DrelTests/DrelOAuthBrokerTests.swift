@@ -84,6 +84,22 @@ final class DrelOAuthBrokerTests: XCTestCase {
         )
     }
 
+    func testInvalidRefreshOriginFailsBeforeDispatch() async throws {
+        let client = MockHTTPClient { _ in
+            XCTFail("An invalid origin must not reach the network")
+            throw DrelOAuthError.networkUnavailable
+        }
+        let service = DrelOAuthService(keyStore: MockKeyStore(), httpClient: client)
+        for origin in ["https://[", "", "http://example.org"] {
+            do {
+                _ = try await service.refresh(resourceBaseURL: origin, grantID: "grant", refreshToken: "refresh")
+                XCTFail("Accepted invalid resource origin")
+            } catch {
+                XCTAssertEqual(error as? DrelOAuthError, .manifestInvalid(.invalidResourceOrigin))
+            }
+        }
+    }
+
     func testUnpairedConsentGrantsManifestScopesAndIsReusedWithoutConsent() async throws {
         let consents = Counter()
         let grants = Counter()

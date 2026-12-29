@@ -141,8 +141,8 @@ final class SDKLabLogTests: XCTestCase {
         let usage = share.usageText(version: version)
         XCTAssertTrue(usage.contains("BarkBridge.callNative('share'"))
         XCTAssertTrue(usage.contains("sdk=1.0 app=1.5.8(175)"))
-        XCTAssertEqual(version.skillURL(id: "share").absoluteString, "https://drel.app/skills/share?v=1.0")
-        XCTAssertEqual(version.skillIndexURL(latest: true).absoluteString, "https://drel.app/skills?v=latest")
+        XCTAssertEqual(try XCTUnwrap(version.skillURL(id: "share")).absoluteString, "https://drel.app/skills/share?v=1.0")
+        XCTAssertEqual(try XCTUnwrap(version.skillIndexURL(latest: true)).absoluteString, "https://drel.app/skills?v=latest")
     }
 
     func testRemoteSkillIndexDecodesListOrWrappedList() {

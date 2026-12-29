@@ -12,55 +12,38 @@ import WebKit
 /// and a single default pulse whatever it asked for.
 @MainActor
 final class SDKLabHapticVibrateGateTests: XCTestCase {
+    private enum ReplyError: Error {
+        case unanswered(String, XCTWaiter.Result)
+    }
+
     private final class Reply {
         var result: Any?
     }
 
-    private final class LabDocument: NSObject, WKNavigationDelegate {
-        let finished = XCTestExpectation(description: "lab document loaded")
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            finished.fulfill()
-        }
-
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            XCTFail("lab document failed to load: \(error.localizedDescription)")
-            finished.fulfill()
-        }
-
-        func webView(_ webView: WKWebView, didFailProvisional navigation: WKNavigation!, withError error: Error) {
-            XCTFail("lab document failed to load: \(error.localizedDescription)")
-            finished.fulfill()
-        }
-    }
-
-    /// A bridge whose document is the lab page, as `SDKLabBridgeHost` wires it.
-    private func labBridge() -> (WebJavaScriptBridge, WKWebView) {
-        let bridge = WebJavaScriptBridge()
-        bridge.isHostOwnedDocument = SDKLabBridgeHost.LabSite.isLabURL
-        let webView = WKWebView(frame: .zero)
-        bridge.setWebView(webView)
-        let document = LabDocument()
-        webView.navigationDelegate = document
-        // Inline HTML with the lab's address: no network, and the document
-        // carries the URL the host vouches for.
-        webView.loadHTMLString("<!doctype html><title>lab</title>", baseURL: SDKLabBridgeHost.LabSite.pageURL)
-        wait(for: [document.finished], timeout: 15)
-        // The lab page's tap is what supplies the gesture in production; this
-        // stands in for it so the call gets past the gesture gate.
-        bridge.userGestureValidationOverride = { true }
-        return (bridge, webView)
+    private func labPage() async throws -> SDKLabTestPage {
+        let page = try await SDKLabTestPage.load()
+        // The lab page's tap supplies the gesture in production.
+        page.bridge.userGestureValidationOverride = { true }
+        return page
     }
 
     /// What the page gets back for one `callNative(action, params)`.
-    private func call(_ bridge: WebJavaScriptBridge, _ action: String, params: [String: Any]) -> Reply {
+    private func call(
+        _ bridge: WebJavaScriptBridge,
+        _ action: String,
+        params: [String: Any]
+    ) async throws -> Reply {
         let reply = Reply()
         let answered = expectation(description: "\(action) answered")
         bridge.handle(body: ["action": action, "params": params, "callbackId": "feedback-1"]) { result, _ in
             reply.result = result
             answered.fulfill()
         }
-        wait(for: [answered], timeout: 15)
+        // Let the main actor deliver the bridge reply while the Lab page is alive.
+        let status = await XCTWaiter.fulfillment(of: [answered], timeout: 15)
+        guard status == .completed else {
+            throw ReplyError.unanswered(action, status)
+        }
         return reply
     }
 
@@ -77,19 +60,26 @@ final class SDKLabHapticVibrateGateTests: XCTestCase {
 
     // MARK: - The bridge envelope, which is what the lab page sends
 
-    func testHapticStyleReachesTheHandlerFromTheLabPage() throws {
-        let (bridge, webView) = labBridge()
+    func testHapticStyleReachesTheHandlerFromTheLabPage() async throws {
+        let page = try await labPage()
+        defer { page.close() }
+        let bridge = page.bridge
+        let webView = page.webView
         XCTAssertTrue(SDKLabBridgeHost.LabSite.isLabURL(webView.url), "document is \(webView.url?.absoluteString ?? "nil")")
 
-        let receipt = try data(call(bridge, "haptic", params: ["style": "heavy"]).result)
+        let reply = try await call(bridge, "haptic", params: ["style": "heavy"])
+        let receipt = try data(reply.result)
 
         XCTAssertEqual(receipt["style"] as? String, "heavy")
     }
 
-    func testVibrateDurationReachesTheHandlerFromTheLabPage() throws {
-        let (bridge, _) = labBridge()
+    func testVibrateDurationReachesTheHandlerFromTheLabPage() async throws {
+        let page = try await labPage()
+        defer { page.close() }
+        let bridge = page.bridge
 
-        let receipt = try data(call(bridge, "vibrate", params: ["duration": 3000]).result)
+        let reply = try await call(bridge, "vibrate", params: ["duration": 3000])
+        let receipt = try data(reply.result)
 
         XCTAssertEqual(receipt["duration"] as? Int, 3000)
     }
