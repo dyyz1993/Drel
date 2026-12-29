@@ -18,12 +18,13 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
             "-AppleLocale", "zh_CN"
         ]
         app.launchEnvironment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
-        app.launch()
     }
 
     /// The editor is presented full screen; the dock's send slot is what
     /// proves it is on screen and it is what every case drives.
-    private func waitForEditor() {
+    private func launchEditor(keepToast: Bool = false) {
+        if keepToast { app.launchArguments.append("--annotation-test-keep-toast") }
+        app.launch()
         XCTAssertTrue(app.buttons["annotation.send"].waitForExistence(timeout: 15), "the editor must be presented by the launch argument")
     }
 
@@ -61,7 +62,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     // MARK: - Dock
 
     func testDockShowsEveryToolAndNoClearButton() {
-        waitForEditor()
+        launchEditor()
         for identifier in ["annotation.cancel", "annotation.undo", "annotation.redo", "annotation.grip",
                            "annotation.tool.marker", "annotation.tool.brush", "annotation.tool.rect",
                            "annotation.tool.mosaic", "annotation.tool.text", "annotation.send"] {
@@ -74,13 +75,14 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testTheNumberToolIsSelectedByDefault() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(tool("marker").isSelected, "numbers are the default tool")
         XCTAssertEqual(tool("marker").value as? String, "1", "the slot shows the number the next tap places")
     }
 
     /// The grip folds the bar to a round handle and back.
     func testTheGripFoldsTheDockAndUnfoldsIt() {
+        launchEditor()
         let grip = app.buttons["annotation.grip"]
         XCTAssertTrue(grip.waitForExistence(timeout: 5))
         let before = grip.frame
@@ -95,6 +97,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     /// Dragging the grip to the left edge parks the bar there as an
     /// icons-only column; dragging it back down returns it to the bottom.
     func testDraggingTheGripToTheLeftEdgeParksTheDockThere() {
+        launchEditor()
         let grip = app.buttons["annotation.grip"]
         XCTAssertTrue(grip.waitForExistence(timeout: 5))
         XCTAssertTrue(canvas.exists)
@@ -110,7 +113,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     /// Holding the mosaic button opens its glyph menu right above it.
     func testHoldingTheMosaicButtonOpensItsGlyphMenuAboveIt() {
-        waitForEditor()
+        launchEditor()
         let mosaic = tool("mosaic")
         XCTAssertTrue(mosaic.waitForExistence(timeout: 5))
         mosaic.press(forDuration: 0.8)
@@ -123,7 +126,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testTappingThePicturePlacesANumberAndOpensTheFocusedNoteField() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         XCTAssertFalse(noteField.exists, "no note field before the first number")
         canvasPoint(0.5, 0.3).tap()
@@ -142,7 +145,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testNotesFollowTheirNumberWhenTheUserSwitches() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.3, 0.25).tap()
         XCTAssertTrue(noteField.waitForExistence(timeout: 5))
@@ -160,7 +163,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     /// From the frame tool, a tap on a number goes back to editing it.
     func testTappingANumberWhileFramingGoesBackToTheNumberTool() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.4, 0.3).tap()
         XCTAssertTrue(noteBadge.waitForExistence(timeout: 5))
@@ -175,7 +178,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testTheEleventhNumberIsRefused() {
-        waitForEditor()
+        launchEditor(keepToast: true)
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         // Ten spots clear of each other and of the keyboard that comes up
         // with the first note field.
@@ -192,7 +195,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testDraggingANumberMovesIt() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.3, 0.25).tap()
         waitUntil("the first number is down") { self.noteBadge.label == "编号 1" }
@@ -211,7 +214,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     /// their own above the scroll view, and until build 186 nothing drew that
     /// layer again when the picture scrolled, so the numbers stayed behind.
     func testANumberMovesWithThePictureWhenItIsDragged() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.45, 0.45).tap()
         waitUntil("the first number is down") { self.noteBadge.label == "编号 1" }
@@ -264,7 +267,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     /// Holding the number button offers the numbers already on the picture as
     /// a column above it; sliding onto one and letting go brings its note back.
     func testHoldingTheNumberButtonAndSlidingUpJumpsToThatNumber() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.3, 0.25).tap()
         waitUntil("the first number is down") { self.noteBadge.label == "编号 1" }
@@ -286,7 +289,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     /// With nothing on the picture yet there is nothing to jump to: the
     /// button says so instead of opening an empty column.
     func testHoldingTheNumberButtonWithNothingPlacedSaysSo() {
-        waitForEditor()
+        launchEditor(keepToast: true)
         XCTAssertTrue(tool("marker").waitForExistence(timeout: 5))
         tool("marker").press(forDuration: 0.8)
         XCTAssertTrue(toast.waitForExistence(timeout: 3), "holding is answered")
@@ -301,7 +304,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     /// band stays after the fingers lift. The band takes no number; right at
     /// the corner the picture does: that is what the band is for.
     func testZoomedInTheTopLeftCornerCanBeDraggedClearOfTheTopBar() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvas.pinch(withScale: 2.2, velocity: 1)
         // Two drags, so the corner reaches the top-left of the picture's
@@ -330,7 +333,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     /// no band (neither side nor top), and the corner is picture right up to
     /// the screen's corner. The band is for zoomed pictures only.
     func testAtZoomOneThePictureFillsTheScreenAndStaysPut() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         let size = canvas.frame.size
         canvasPoint(0.5, 0.5).press(forDuration: 0.05,
@@ -352,7 +355,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     // MARK: - Marks
 
     func testDraggingWithTheRectToolAddsAMarkThatUndoRemoves() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         tool("rect").tap()
         XCTAssertTrue(tool("rect").isSelected)
@@ -363,7 +366,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testPaintingWithTheMosaicBrushAddsAMarkThatUndoRemovesAndFlattens() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         tool("mosaic").tap()
         XCTAssertTrue(tool("mosaic").isSelected, "the mosaic tool becomes the selected tool")
@@ -382,7 +385,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testSendWithoutMarksReturnsAnImageOfTheScreenshotSize() {
-        waitForEditor()
+        launchEditor()
         app.buttons["annotation.send"].tap()
         let result = waitForResult(prefix: "sent ")
         XCTAssertTrue(result.contains("x"), "the result carries the image size: \(result)")
@@ -392,7 +395,7 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
 
     /// Only the numbers with a written note are handed over.
     func testSendCarriesOnlyTheNumbersThatHaveANote() {
-        waitForEditor()
+        launchEditor()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.3, 0.25).tap()
         XCTAssertTrue(noteField.waitForExistence(timeout: 5))
@@ -406,14 +409,14 @@ final class ScreenshotAnnotationEditorTests: XCTestCase {
     }
 
     func testCancelReturnsNil() {
-        waitForEditor()
+        launchEditor()
         app.buttons["annotation.cancel"].tap()
         XCTAssertEqual(waitForResult(prefix: "cancelled"), "cancelled")
         XCTAssertFalse(app.buttons["annotation.send"].exists)
     }
 
     func testTextToolCommitsTypedText() {
-        waitForEditor()
+        launchEditor()
         tool("text").tap()
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         canvasPoint(0.5, 0.4).tap()
