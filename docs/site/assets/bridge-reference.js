@@ -1,3 +1,4 @@
+import { searchAPI } from './bridge-search.js';
 import { $, button, copyButton, crumb, el, icon, link, mount, notesLink, sidebar, t, zh } from './reference.js';
 
 function index(rows, selected) {
@@ -14,8 +15,7 @@ function index(rows, selected) {
     el('div', 'rail-title', 'Bridge API', count), el('div', 'search', icon('search', 17), input, el('kbd', '', '/')), list);
   nav.setAttribute('aria-label', 'Bridge API');
   function filter() {
-    const term = input.value.trim().toLowerCase();
-    const results = rows.filter(row => JSON.stringify(row).toLowerCase().includes(term));
+    const results = searchAPI(rows, input.value);
     count.textContent = String(results.length);
     list.replaceChildren();
     const groups = new Map();

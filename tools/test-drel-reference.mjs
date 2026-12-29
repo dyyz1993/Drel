@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { searchAPI } from '../docs/site/assets/bridge-search.js';
 import { localReader, verifyPackage } from '../docs/site/assets/package-check.js';
 import { test } from 'node:test';
 
@@ -13,12 +14,24 @@ const read = path => readFileSync(resolve(stage, path));
 const json = path => JSON.parse(read(path));
 const { interfaces } = json('docs/bridge/catalog.json');
 const { examples } = json('docs/offline/examples.json');
-assert.deepEqual(read('assets/package-check.js'), readFileSync(new URL('../docs/site/assets/package-check.js', import.meta.url)));
+for (const file of ['bridge-search.js', 'package-check.js']) {
+  assert.deepEqual(read('assets/' + file), readFileSync(new URL('../docs/site/assets/' + file, import.meta.url)));
+}
 
 function checkSyntax(source, description) {
   const parse = spawnSync(process.execPath, ['--check', '--input-type=module'], {input: source});
   assert.equal(parse.status, 0, description + ' ' + parse.stderr);
 }
+
+test('exact names take priority over category matches, with bilingual field search', () => {
+  const search = term => searchAPI(interfaces, term).map(item => item.swift.id);
+  for (const row of interfaces) assert.deepEqual(search(row.swift.id.toUpperCase()), [row.swift.id]);
+  assert.deepEqual(search(' sensors '), ['sensors']);
+  assert.ok(search('quality').includes('captureScreenshot'));
+  assert.ok(search('陀螺仪').includes('sensors'));
+  assert.deepEqual(search('unknown-action-xyz'), []);
+  assert.equal(search('').length, interfaces.length);
+});
 
 test('every reference module and exported SDK example parses as JavaScript', () => {
   for (const script of ['reference', 'bridge-reference', 'offline-reference', 'package-check']) {
