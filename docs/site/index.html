@@ -3,26 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests, open HTTPS destinations, and get Drel on the App Store.">
+  <meta name="description" content="Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests and explore native iOS actions for signed web apps with the Bridge API.">
   <meta name="theme-color" content="#071026">
-  <title>Drel — iPhone Push Notifications &amp; Bark-Compatible API</title>
+  <title>Drel — iPhone Push Notifications &amp; Bridge API</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/home.css">
 <link rel="canonical" href="https://drel.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Drel">
 <meta property="og:url" content="https://drel.app/">
-<meta property="og:title" content="Drel — iPhone Push Notifications &amp; Bark-Compatible API">
-<meta property="og:description" content="Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests, open HTTPS destinations, and get Drel on the App Store.">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Drel", "operatingSystem": "iOS", "applicationCategory": "UtilitiesApplication", "url": "https://drel.app/", "downloadUrl": "https://apps.apple.com/cn/app/drel/id6802806992", "description": "Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests, open HTTPS destinations, and get Drel on the App Store."}</script>
+<meta property="og:title" content="Drel — iPhone Push Notifications &amp; Bridge API">
+<meta property="og:description" content="Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests and explore native iOS actions for signed web apps with the Bridge API.">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Drel", "operatingSystem": "iOS", "applicationCategory": "UtilitiesApplication", "url": "https://drel.app/", "downloadUrl": "https://apps.apple.com/cn/app/drel/id6802806992", "description": "Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests and explore native iOS actions for signed web apps with the Bridge API."}</script>
 </head>
 <body>
   <main>
     <div class="sky">
+      <div class="trails" aria-hidden="true"><i></i><i></i><i></i></div>
       <header class="wrap">
         <a class="brand" href="/" aria-label="Drel"><img src="/assets/drel-mark.svg" alt="">Drel</a>
         <nav id="nav" aria-label="Menu">
-          <a href="#how" data-zh="使用方法">How it works</a>
+          <a href="#bridge">Bridge API</a>
+          <a href="#how" data-zh="推送 API">Push API</a>
           <a href="/docs/" data-zh="文档" data-zh-href="/docs/zh/">Docs</a>
           <a href="/self-hosted/" data-zh="私有部署">Self-host</a>
           <a href="https://github.com/dyyz1993/Drel">GitHub</a>
@@ -42,7 +44,7 @@
             <span data-zh="轻点通知，打开对应的网页。">One tap opens the right page.</span></p>
           <div class="actions">
             <a class="pill" href="https://apps.apple.com/cn/app/drel/id6802806992" data-zh="下载 iOS 版">Download for iOS</a>
-            <a class="pill glass" href="/docs/push/#send-a-test-push-now"><span data-zh="试发推送">Try a push</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg></a>
+            <a class="pill glass" href="#bridge"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 17 10 5 17Z" fill="currentColor"/></svg><span data-zh="看 Bridge API 演示">See Bridge API</span></a>
           </div>
         </div>
         <div class="examples">
@@ -72,6 +74,90 @@
         </div>
       </section>
     </div>
+
+    <section class="bridge wrap" id="bridge" aria-labelledby="bridge-title" data-action="share">
+      <div class="bridge-intro">
+        <h2 id="bridge-title">Bridge API</h2>
+        <p data-zh="用 JavaScript 调用 iPhone 的原生功能。选一个动作，看看网页应用怎样响应。">Call native iPhone features from JavaScript. Pick an action to see how a web app responds.</p>
+      </div>
+      <div class="bridge-switch" hidden>
+        <button data-action="share" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1h-3M12 15V2m-4 4 4-4 4 4"/></svg>
+          <span data-zh="系统分享">Share</span>
+        </button>
+        <button data-action="haptic" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-9v14m5-17v20m5-16v12m5-8v4"/></svg>
+          <span data-zh="触感反馈">Haptics</span>
+        </button>
+        <button data-action="clipboard" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14q0 2 2 2h12q2 0 2-2V6a2 2 0 0 0-2-2h-2M9 13h6M9 17h4"/></svg>
+          <span data-zh="剪贴板">Clipboard</span>
+        </button>
+        <button data-action="fullscreen" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+          <span data-zh="全屏">Fullscreen</span>
+        </button>
+      </div>
+      <div class="stage">
+        <div class="orbit" aria-hidden="true"></div>
+        <div class="phone" aria-hidden="true">
+          <div class="display">
+            <div class="photo"></div>
+            <div class="clock">9:41<i></i>
+              <svg viewBox="0 0 48 14"><path d="M1 11v-1m4 1V8m4 3V6m4 5V4m4 7V2" stroke-width="3"/><rect x="24" y="2" width="20" height="10" rx="3" stroke-width="1"/><rect x="26" y="4" width="16" height="6" rx="1.5" fill="currentColor" stroke="none"/><path d="M46 6v2"/></svg>
+            </div>
+            <div class="album">
+              <div class="app-bar"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg><b data-zh="山野相册">Alpine Journal</b><span>•••</span></div>
+              <div class="photo-meta">
+                <span>05:46 &nbsp; / &nbsp; 1,248 m</span>
+                <strong data-zh="山间日出">First light</strong>
+                <div class="photo-action">
+                  <span data-zh="分享照片">Share photo</span>
+                  <span data-zh="收藏照片">Favorite</span>
+                  <span data-zh="复制链接">Copy link</span>
+                  <span data-zh="全屏查看">View fullscreen</span>
+                </div>
+              </div>
+            </div>
+            <div class="arrival">
+              <img src="/assets/drel-mark.svg" alt="">
+              <div><b data-zh="山野相册">Alpine Journal</b><span data-zh="你的日出照片已就绪">Your sunrise photo is ready</span></div>
+            </div>
+            <div class="sheet">
+              <div class="share-title"><i></i><div><b data-zh="山间日出">First light</b><span>drel.app</span></div><span>×</span></div>
+              <div class="destinations">
+                <div><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 18C-3 12 2 3 12 3c6 0 10 4 10 9s-5 9-13 8l-5 2Z"/></svg><span data-zh="信息">Messages</span></div>
+                <div><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></svg><span data-zh="邮件">Mail</span></div>
+                <div><svg viewBox="0 0 24 24"><path d="M4 8h16M4 13h16M4 18h10"/></svg><span data-zh="备忘录">Notes</span></div>
+                <div><svg viewBox="0 0 24 24"><path d="M5 12h.01m7 0h.01m7 0h.01" stroke-width="4"/></svg><span data-zh="更多">More</span></div>
+              </div>
+            </div>
+            <div class="favorite"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-3 5 6-1 12 6c6-7 15-1 9 6Z"/></svg></div>
+            <div class="copied"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg><span data-zh="链接已复制">Link copied</span></div>
+            <div class="exit"><svg viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></svg></div>
+          </div>
+        </div>
+        <button id="replay" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 6"/></svg>
+          <span data-zh="重播模拟动画">Replay simulation</span>
+        </button>
+      </div>
+      <div class="bridge-details">
+        <div class="snippet">
+          <div><span>JavaScript</span><button id="bridge-copy" hidden data-zh="复制代码">Copy snippet</button></div>
+          <pre><code id="native-code">await window.BarkBridge.callNative(
+  "share", {
+    text: "First light",
+    url: location.href
+  }
+);</code></pre>
+          <span class="status" role="status"></span>
+        </div>
+        <p class="outcome" role="status"></p>
+        <p data-zh="网页模拟。真机调用需在签名清单中声明能力，由用户点击触发并按需授权。普通推送链接不获得这些权限。">Browser simulation. Native calls need a signed manifest, a tap and any required consent. Opening a push link grants no native access.</p>
+        <div class="more"><a href="/docs/bridge/" data-zh="Bridge API 文档 →" data-zh-href="/docs/zh/#lab-preconditions">Bridge API docs →</a><a href="/test/actions/" data-zh="原生能力示例 →">Native examples →</a></div>
+      </div>
+    </section>
 
     <section class="wrap request" id="how" tabindex="-1">
       <div>
@@ -112,8 +198,8 @@
           <a href="/skills/drel-app-development/" data-zh="查看开发技能 →">Get the agent skill →</a>
         </article>
         <article>
-          <h3 data-zh="私有部署推送服务">Host your push API</h3>
-          <p data-zh="在自己的 Cloudflare 账号部署推送服务，用 Drel 扫码配对。通知由官方 APNs 中继转发。">Deploy to your Cloudflare account and pair by scanning a QR code in Drel. Notifications use Drel’s APNs relay.</p>
+          <h3 data-zh="部署私有网关">Host a private gateway</h3>
+          <p data-zh="用自己的 Cloudflare 账户部署私有网关，扫码配对。通过 MCP 发布应用，下载后即可离线使用。">Deploy a private gateway on Cloudflare and scan a QR code to pair. Publish web apps with MCP and download them for offline use.</p>
           <a href="/self-hosted/#cloudflare" data-zh="在 Cloudflare 上部署 →">Set up on Cloudflare →</a>
         </article>
       </div>
@@ -134,6 +220,7 @@
         <a href="/test/offline/" data-zh="离线资源包">Offline package</a>
         <a href="/test/offline-network/" data-zh="离线页面与实时数据">Offline pages with live data</a>
         <a href="/test/actions/" data-zh="原生能力">Native actions</a>
+        <a href="/docs/bridge/" data-zh="定位、运动传感器与权限" data-zh-href="/docs/zh/#lab-preconditions">Location, motion sensors and permissions</a>
         <a href="/test/template/" data-zh="应用模板">App template</a>
       </div>
     </section>
