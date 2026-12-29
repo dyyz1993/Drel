@@ -55,7 +55,7 @@ jobs:
       # The shell verification gates (deliverable boundaries, template gate,
       # design lint) rely on ripgrep.
       - name: Install ripgrep
-        run: command -v rg || brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
 
       - name: Set up Go for simulator services
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -773,7 +773,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install ripgrep
-        run: command -v rg || brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
 
       - name: Fetch WebBridgeKit Framework
         shell: bash
