@@ -140,6 +140,9 @@ class DriverTests(unittest.TestCase):
                 self.assertIn("xcodebuild -quiet build ", log)
             if case != "no-simulator":
                 self.assertIn("xcrun simctl delete AB012345-6789-ABCD-EF01-234567890123", log)
+            if case == "boot-failed":
+                self.assertNotIn("xcodebuild -quiet test", log)
+                self.assertIn("Simulator boot failed with exit code 3", proc.stderr)
             if case not in ("boot-failed", "no-simulator"):
                 self.assertIn("xcodebuild -quiet test-without-building", log)
                 self.assertIn("xcrun xcresulttool get test-results summary", log)
