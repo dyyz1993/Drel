@@ -81,20 +81,7 @@ run_xcode() {
     fi
     if [[ $1 == test-without-building ]]; then
         if ! xcrun xcresulttool get test-results summary --path "$bundle" > "$out/$name.json" ||
-           ! python3 - "$out/$name.json" "$name" "$report" <<'PY'
-import json, os, sys
-from pathlib import Path
-data = json.loads(Path(sys.argv[1]).read_text())
-passed, failed, skipped = (data[k + "Tests"] for k in ("passed", "failed", "skipped"))
-text = f"{sys.argv[2]} — {passed} passed, {failed} failed, {skipped} skipped"
-print(f"::notice::{text}")
-for path in [sys.argv[3], os.environ.get("GITHUB_STEP_SUMMARY")]:
-    if path:
-        with open(path, "a") as report:
-            print(f"- {text}", file=report)
-if failed or not passed or data.get("result") != "Passed":
-    sys.exit(1)
-PY
+           ! python3 "$(dirname "${BASH_SOURCE[0]}")/report-xcresult.py" "$out/$name.json" "$name" "$report"
         then
             status=1
         fi
