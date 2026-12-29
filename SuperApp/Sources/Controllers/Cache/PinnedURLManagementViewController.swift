@@ -80,7 +80,13 @@ class PinnedURLManagementViewController: BaseViewController<PinnedURLViewModel> 
     }()
 
     // MARK: - Data
-    private var dataSource: RxTableViewSectionedReloadDataSource<PinnedURLViewModel.PinnedURLSection>?
+    private let dataSource = RxTableViewSectionedReloadDataSource<PinnedURLViewModel.PinnedURLSection>(
+        configureCell: { _, tableView, indexPath, item in
+            guard let cell = tableView.dequeueReusableCell(withIdentifier: PinnedURLCell.reuseIdentifier, for: indexPath) as? PinnedURLCell else { return UITableViewCell() } // safe: registered cell
+            cell.configure(with: item)
+            return cell
+        }
+    )
     private let deleteRelay = PublishRelay<PinnedURLRealm>()
     private let unpinRelay = PublishRelay<PinnedURLRealm>()
     private let addURLRelay = PublishRelay<String>()
@@ -106,14 +112,6 @@ class PinnedURLManagementViewController: BaseViewController<PinnedURLViewModel> 
     }
 
     override func bindViewModel() {
-        dataSource = RxTableViewSectionedReloadDataSource<PinnedURLViewModel.PinnedURLSection>(
-            configureCell: { _, tableView, indexPath, item in
-                guard let cell = tableView.dequeueReusableCell(withIdentifier: PinnedURLCell.reuseIdentifier, for: indexPath) as? PinnedURLCell else { return UITableViewCell() } // safe: registered cell
-                cell.configure(with: item)
-                return cell
-            }
-        )
-
         let input = PinnedURLViewModel.Input(
             loadTrigger: Observable.just(()),
             addURL: addURLRelay.asObservable(),
@@ -127,7 +125,7 @@ class PinnedURLManagementViewController: BaseViewController<PinnedURLViewModel> 
         let output: PinnedURLViewModel.Output = viewModel.transform(input: input)
 
         output.pinnedURLs
-            .drive(tableView.rx.items(dataSource: dataSource!))
+            .drive(tableView.rx.items(dataSource: dataSource))
             .disposed(by: rx)
 
         output.isEmpty
@@ -198,18 +196,6 @@ class PinnedURLManagementViewController: BaseViewController<PinnedURLViewModel> 
             make.edges.equalToSuperview()
         }
         tableView.tableHeaderView = inputContainer
-
-        // DataSource
-        dataSource = RxTableViewSectionedReloadDataSource<PinnedURLViewModel.PinnedURLSection>(
-            configureCell: { _, tableView, indexPath, item in
-                guard let cell = tableView.dequeueReusableCell(withIdentifier: PinnedURLCell.reuseIdentifier, for: indexPath) as? PinnedURLCell else { return UITableViewCell() } // safe: registered cell
-                cell.configure(with: item)
-                return cell
-            },
-            titleForHeaderInSection: { ds, index in
-                ds.sectionModels[index].model
-            }
-        )
 
         // Swipe actions
         addFromPresetButton.rx.tap.subscribe(onNext: { [weak self] in
@@ -330,8 +316,7 @@ extension PinnedURLManagementViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         let delete = UIContextualAction(style: .destructive, title: "删除") { [weak self] _, _, completion in
             guard let self else { completion(false); return }
-            guard let dataSource = self.dataSource,
-                  let item = try? dataSource.model(at: indexPath) as? PinnedURLViewModel.PinnedURLItemModel else {
+            guard let item = try? self.dataSource.model(at: indexPath) as? PinnedURLViewModel.PinnedURLItemModel else {
                 completion(false); return
             }
             self.deletePinned(id: item.id)
@@ -340,8 +325,7 @@ extension PinnedURLManagementViewController: UITableViewDelegate {
 
         let unpin = UIContextualAction(style: .normal, title: "取消置顶") { [weak self] _, _, completion in
             guard let self else { completion(false); return }
-            guard let dataSource = self.dataSource,
-                  let item = try? dataSource.model(at: indexPath) as? PinnedURLViewModel.PinnedURLItemModel else {
+            guard let item = try? self.dataSource.model(at: indexPath) as? PinnedURLViewModel.PinnedURLItemModel else {
                 completion(false); return
             }
             self.unpinPinned(id: item.id)
@@ -351,8 +335,7 @@ extension PinnedURLManagementViewController: UITableViewDelegate {
 
         let edit = UIContextualAction(style: .normal, title: "编辑") { [weak self] _, _, completion in
             guard let self else { completion(false); return }
-            guard let dataSource = self.dataSource,
-                  let item = try? dataSource.model(at: indexPath) as? PinnedURLViewModel.PinnedURLItemModel else {
+            guard let item = try? self.dataSource.model(at: indexPath) as? PinnedURLViewModel.PinnedURLItemModel else {
                 completion(false); return
             }
             self.editPinned(id: item.id)

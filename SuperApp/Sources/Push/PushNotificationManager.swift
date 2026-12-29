@@ -440,15 +440,15 @@ class PushNotificationManager: NSObject {
     configuration: SelfHostedPushConfiguration, pairingToken: String, publicKey: String,
     completion: @escaping (SelfHostedPushActivationResult) -> Void
   ) {
-    pendingSelfHostedRegistration = .init(
+    let pending = PendingSelfHostedRegistration(
       configuration: configuration, pairingToken: pairingToken, publicKey: publicKey,
       completion: completion)
     if let deviceToken = deviceToken ?? Self.uiTestingSelfHostedDeviceToken {
-      let pending = pendingSelfHostedRegistration!
       pendingSelfHostedRegistration = nil
       registerSelfHostedToken(token: deviceToken, pending: pending)
       return
     }
+    pendingSelfHostedRegistration = pending
     registerForPushNotifications { [weak self] granted in
       if !granted {
         self?.pendingSelfHostedRegistration = nil
