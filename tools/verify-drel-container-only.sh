@@ -94,7 +94,7 @@ check "Self-hosted descriptor endpoints remain relative to their selected HTTPS 
 check "Removing a self-hosted server discards its local decryption identity" \
     "rg -q 'func discardIdentity' "$WBK_FW"/Sources/Message/SelfHostedPushCrypto.swift && rg -q 'SelfHostedPushCrypto\\.discardIdentity\\(\\)' SuperApp/Sources/Controllers/Settings/SelfHostedPushConfigurationViewController.swift"
 check "Go self-hosted registration is bounded and preserves one-time pairing semantics" \
-    "rg -q 'too many outstanding pairing tickets' Server/native/main.go && rg -q 'TestPairingsAreBoundedAndSingleUse' Server/native/main_test.go"
+    "rg -q 'too many outstanding pairing tickets' Server/native/registration_store.go && rg -q 'TestPairingsAreBoundedAndSingleUse' Server/native/main_test.go"
 check "Self-hosted sender-side envelopes never expose plaintext to the relay or APNs" \
     "rg -q '/self-hosted/recipients/' Server/native/main.go && rg -q 'func validEnvelope' Server/native/main.go && rg -q 'strict payload exposed outer content' Server/native/main_test.go && test -x Server/examples/drel-encrypt-and-push.mjs"
 check "Self-hosted pairing proves health and APNs readiness before creating or rotating a device identity" \
