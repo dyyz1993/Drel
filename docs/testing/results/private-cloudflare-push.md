@@ -140,3 +140,19 @@ Run on the maintainer's account after PR #185 reached drel.app.
   `{"error":"network","stage":"authorization"}`, and the stand-in sees no
   request; with the fix all five tests pass (Node 24.22.3, 0.75 s). Since
   this change the Repository Conventions job runs the same file.
+- **Live, after the fix (2026-12-31; PR #195, website deployment run
+  52831403909 on `27a0c4b`).** From the maintainer's signed-in browser:
+  `/self-hosted/` showed 「授权 Cloudflare 并部署 ↗」; the consent page asked
+  for one permission, "Workers Scripts Write"; `POST /deploy/finish`
+  answered 200 in 2.8 s (502 in 212 ms the night before); the page showed
+  `https://drel-2d598ad6398a4d08ab486a.dyyz1993.workers.dev` and a pairing
+  QR code; `GET <origin>/health` answered 200
+  `{"status":"ok","relay":"managed-encrypted"}`; the account's Worker list
+  went from 107 to 108 with exactly that name. The page did not show the
+  revocation warning, which is unhidden only when the finish response
+  carries `revokeFailed`: the token revocation was confirmed. These runs
+  left two test gateways in the maintainer's account,
+  `drel-bb9d278e08ff45198aaa08` and `drel-2d598ad6398a4d08ab486a`; their
+  pairing secrets are in the maintainer's private directory, not here.
+  Still not verified: scanning that pairing QR code with a physical iPhone,
+  which needs build 188.
