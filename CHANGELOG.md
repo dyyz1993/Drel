@@ -33,6 +33,23 @@ Each release line carries three pieces of evidence:
   — Scope: `App, Push, Server, Website` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
+### Fixed
+
+- The one-click Cloudflare deployment fixes the two faults that stopped it on
+  2026-12-30 and names the cause of any failure. The Pages Function sent
+  `redirect: "error"`, which the production runtime refuses without a
+  compatibility flag, so the token exchange threw before any request left;
+  it now sends `redirect: "manual"` and needs no flag. A refusal whose body is
+  not JSON reads as the missing permission instead of "cannot confirm the
+  result", and any other fault is logged with the stage it stopped at. The
+  route itself now runs in workerd with the production settings in the
+  Repository Conventions job, where it had only ever run under Node. The
+  deploy README records which OAuth scope uploads a Worker
+  (`workers-scripts.write`) and how to register it, since the console's
+  picker does not list it.
+  — Scope: `Website, Server` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 ## [1.5.9] — 2026-12-05
 
 ### Added
