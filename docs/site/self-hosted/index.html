@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Choose a supported Drel self-hosting option: a private push relay, a private gateway, or both, using the Go implementation.">
+  <meta name="description" content="Deploy a private push and app gateway on Cloudflare Workers. Pair once by QR and publish offline web apps through MCP.">
   <title>Self-host Drel — Choose Your Option</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/site.css">
@@ -12,7 +12,7 @@
   <meta property="og:site_name" content="Drel">
   <meta property="og:url" content="https://drel.app/self-hosted/">
   <meta property="og:title" content="Self-host Drel — Choose Your Option">
-  <meta property="og:description" content="Choose a supported Drel self-hosting option: a private push relay, a private gateway, or both, using the Go implementation.">
+  <meta property="og:description" content="Deploy a private push and app gateway on Cloudflare Workers. Pair once by QR and publish offline web apps through MCP.">
 </head>
 <body>
   <header class="docs-shell nav">
@@ -77,15 +77,53 @@
         <a href="/">Drel</a><span>/</span><a href="/docs/">Docs</a><span>/</span><span style="color:var(--ink)">Self-host</span>
       </div>
 
-      <section class="docs-hero" style="border-bottom:1px solid var(--line); padding-bottom:32px;">
-        <span class="eyebrow">Deployment · three options</span>
-        <h1>Run Drel on your side.</h1>
-        <p>Pick the option that matches what you want to control. The three are independent — you can start with one and add another later, and your web app never changes.</p>
+      <section class="docs-hero cf-setup" id="cloudflare" aria-labelledby="cf-title">
+        <div class="cf-top">
+          <span class="eyebrow">Cloudflare Workers · Free</span>
+          <button id="cf-language" type="button" hidden>中文</button>
+        </div>
+        <h1 id="cf-title" data-zh="扫码连接推送与应用">One scan for push and apps.</h1>
+        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待，Drel 官方转发加密通知到 Apple。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Drel forwards encrypted notifications to Apple.</p>
+        <form id="cf-authorize" method="post" action="/deploy/start" hidden>
+          <button class="button primary" type="submit" data-zh="授权 Cloudflare 并部署 ↗">Authorize Cloudflare and deploy ↗</button>
+          <p data-zh="请选择一个账户。Drel 会临时使用 Workers 写入权限创建一个新网关，必要时开通随机的 workers.dev 子域名。部署完成后请求撤销授权。扫码确认即可连接。">Choose one account. Drel temporarily uses Workers write access to create a new gateway and register a random workers.dev subdomain if needed. Drel requests revocation after deployment. Scan the QR code to pair.</p>
+          <button type="button" id="cf-manual" aria-expanded="false" aria-controls="cf-instructions" data-zh="手动部署或连接已有服务 ↓">Manual setup or existing Worker ↓</button>
+        </form>
+        <ol class="cf-steps" id="cf-instructions">
+          <li>
+            <h2 data-zh="在 Cloudflare 授权部署">Deploy on Cloudflare</h2>
+            <p data-zh="登录 Cloudflare，按提示连接 GitHub。用密码管理器生成并保存 64 位随机字母数字串，填入 PAIRING_SECRET，确认创建 Worker 和存储。">Sign in to Cloudflare and connect GitHub if prompted. Save 64 random letters and digits in your password manager, enter them as PAIRING_SECRET and approve the Worker and storage.</p>
+            <div class="cf-actions">
+              <a class="button primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" target="_blank" rel="noopener noreferrer" data-zh="前往 Cloudflare 部署 ↗">Deploy to Cloudflare ↗</a>
+              <a href="#server-options" data-zh="使用 Go 或 Docker ↓">Use Go or Docker ↓</a>
+            </div>
+          </li>
+          <li>
+            <h2 data-zh="在自己的 Worker 中生成二维码">Open your Worker to get the QR code</h2>
+            <p data-zh="部署成功后点「Visit / 访问」。核对地址，只在自己的 Worker 页面输入配对密钥。Drel 官网不会向你索要 Cloudflare 令牌。">After deployment, click Visit. Check the domain and enter the pairing secret on your Worker. This site never needs your Cloudflare API token.</p>
+            <details>
+              <summary data-zh="已经部署，找不到配对页面？">Already deployed? Find the pairing page</summary>
+              <p data-zh="在 Cloudflare 的 Workers & Pages 选择你的 Worker，复制 workers.dev 地址。若部署时没有填写密钥，在 Settings → Variables and Secrets 中添加 PAIRING_SECRET 类型为 Secret。">In Workers &amp; Pages, select your Worker and copy its workers.dev address. If setup skipped PAIRING_SECRET, add it as a Secret in Settings → Variables and Secrets.</p>
+              <form hidden id="cf-open">
+                <input aria-label="Worker URL" type="text" inputmode="url" autocomplete="off" placeholder="drel-private.example.workers.dev" required>
+                <button type="submit" class="button secondary" data-zh="打开配对页 ↗">Open pairing page ↗</button>
+              </form>
+              <p id="cf-error" role="alert" hidden data-zh="请只填写自己的 workers.dev 根域名，不要包含路径、参数或密钥。">Use only your workers.dev hostname, without a path, query or secret.</p>
+            </details>
+          </li>
+          <li>
+            <h2 data-zh="用 Drel 扫码导入">Scan with Drel</h2>
+            <p data-zh="打开 Drel → 设置 → 推送通道 → 添加或管理自定义通道 → 扫描配置码。10 分钟内扫码，核对域名、公钥标识并确认启用推送与应用网关。若只显示推送，请先更新 App。">Go to Settings → Push channels → Manage custom channels → Scan configuration code in Drel. Scan within 10 minutes. Verify the domain and signing key ID, then confirm both services. If you see only push, update Drel first.</p>
+          </li>
+        </ol>
+        <p data-zh="配对成功后，将 Worker 页面显示的 MCP 配置导入可信客户端，让助手调用 publish_offline_app。轻点通知，确认安装后即可离线打开。每个网页包最多 1 MiB。">Copy the MCP settings from your paired Worker into a trusted client. Ask it to call publish_offline_app, then tap the notification to approve installation. Each web bundle can be up to 1 MiB.</p>
+        <p class="cf-help"><a href="https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" data-zh="查看发布示例">Publishing example</a> · <a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
       </section>
+      <script src="/assets/private-setup.js" defer></script>
 
       <div class="docs-main">
-        <section>
-          <h2>Choose your option</h2>
+        <section id="server-options">
+          <h2>On your own server</h2>
           <div class="option-grid">
             <article class="option-card">
               <span class="option-tag">Option A</span>
@@ -150,7 +188,7 @@
                 <tr>
                   <td><strong>Cloudflare Worker</strong></td>
                   <td>Workers + Durable Objects</td>
-                  <td>Push only — no server at all</td>
+                  <td><a href="#cloudflare">Private push API</a> with encrypted forwarding</td>
                   <td>Only for the gateway</td>
                 </tr>
               </tbody>
@@ -266,6 +304,7 @@ curl https://hub.example.com/api/v1/gateway
                 <tr><th>What you deployed</th><th>Where to import it</th><th>What you get</th></tr>
               </thead>
               <tbody>
+                <tr><td>Cloudflare</td><td>Settings → Push channels → Manage custom channels</td><td>Scan the code on your Worker</td></tr>
                 <tr><td>Option A</td><td>Settings → Self-hosted push</td><td>A push address on your own hostname</td></tr>
                 <tr><td>Option B</td><td>Settings → Gateway</td><td>Your own signed app list</td></tr>
                 <tr><td>Option C</td><td>Both screens</td><td>Two independent trust relationships</td></tr>

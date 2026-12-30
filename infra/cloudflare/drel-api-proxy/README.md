@@ -180,6 +180,33 @@ Local: `wrangler d1 migrations apply drel-sdk-feedback --local` then
 `wrangler dev --local` (unpaired keys answer `401` because the local registry
 is empty).
 
+## Delivery receipt trial
+
+Enable the new route explicitly with `DREL_EVENT_PULL_ENABLED=1` alongside
+`DREL_PUSH_AT_EDGE=1`. It returns 404 when disabled. No wait endpoint is
+registered on the official Worker. The receipt applies to the official push
+registry only. Managed encrypted relays keep receipts on their own Worker.
+
+```sh
+curl -i -X POST https://api.drel.app/api/v1/events/pull \
+  -H "Authorization: Bearer $DEVICE_KEY"
+```
+
+Keep this key in a trusted backend. It also grants push access. Do not put it
+in an AI prompt. Return only the status and timestamp to the caller.
+Use `?since=<Unix milliseconds>` to check for a newer receipt. A successful
+request returns `status` of `empty` or `accepted`, with `acceptedAt` in Unix
+milliseconds for the latest APNs acceptance since the current registration.
+There are no message contents, user-supplied identifiers or codes in the response.
+Acceptance does not confirm display or successful authentication.
+
+Each registered APNs token shares 30 requests per UTC day across its push
+keys, including empty results and repeat reads. The response includes
+`quota.limit`, `quota.remaining` and `quota.resetAt` (Unix milliseconds).
+HTTP 429 includes Retry-After in seconds, a private deployment link and
+[support@drel.app](mailto:support@drel.app). The existing app inbox sync does
+not use this allowance. For more volume use the [private template](../drel-private/README.md).
+
 ## Approval state
 
 `ApprovalRegistry` is a Durable Object keyed by approval `requestId`. Native
