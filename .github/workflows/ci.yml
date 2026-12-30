@@ -818,6 +818,15 @@ jobs:
           DREL_SKIP_DIAGRAMS: "1"
         run: bash tools/build-drel-site.sh
 
+      # The one-click deploy route runs in workerd, not Node: on 2026-12-30
+      # the production runtime refused a fetch option Node accepts, while the
+      # route had only ever been tested under Node. This is the README's
+      # 本地验证, against a stand-in for Cloudflare's endpoints — no account.
+      - name: Website deploy route (workerd, no account)
+        run: |
+          npm ci --prefix infra/cloudflare/drel-private --no-fund --no-audit
+          node --test infra/cloudflare/drel-deploy/provision.test.mjs
+
       # The lab page is loaded from the site, so its behaviour is checked by
       # running its real script against a scripted host: no browser needed.
       - name: SDK Lab page behaviour (Node, no browser)

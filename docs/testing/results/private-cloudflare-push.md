@@ -77,6 +77,66 @@ reference return HTTP 500 (code 8000000).
 ## Remaining verification
 
 Real account deployment from the website button, and physical iPhone delivery,
-require separate validation. The deployment button targets the template on main.
+require separate validation (the deployment was run the same night; see the
+next section). The deployment button targets the template on main.
 Cloudflare opens the deployed Worker via Visit, where the owner enters the
 pairing secret. This review does not publish any service.
+
+## First real deployment (2026-12-30 → 12-31)
+
+Run on the maintainer's account after PR #185 reached drel.app.
+
+- **Live flow, twice, under `workers-scripts.edit`.** The consent page asked
+  for one permission, "Workers Editor". `POST /deploy/finish` answered 502 in
+  about 212 ms and the page said 「未完成自动部署 — 无法确认部署结果」— the
+  `network` fallback. The Worker list was identical before and after: nothing
+  was created.
+- **The same code outside the browser, with a real token.** `provision.js`
+  was driven from Node with an instrumented `fetch`: the token exchange,
+  `GET /accounts` and `GET …/workers/subdomain` answered 200;
+  `PUT …/workers/scripts/drel-…` answered 403
+  「No access to the specified resource.」; the revoke answered 200; the result
+  was `{"error":"permissions"}`. The live function said `network` for the
+  same flow for a different reason — the workerd `redirect` refusal below.
+  `request()` also used to throw on a body that is not JSON; that is fixed
+  in this change, with tests for a plain-text 403 and an HTML 502.
+- **Requesting the scope before registering it.** With the client still on
+  `workers-scripts.edit`, an authorization URL asking for
+  `workers-scripts.write` was redirected back at once with
+  `error=invalid_scope`: "The OAuth 2.0 Client is not allowed to request
+  scope 'workers-scripts.write'."
+- **Registering the scope.** The console's picker offers Admin, Edit and two
+  read tiers for Workers; the catalogue (`GET /api/v4/oauth/scopes`, 414
+  entries) has `workers-scripts.write`. It was registered with the dashboard's
+  own `PATCH /api/v4/accounts/<account>/oauth_clients/<client>` with
+  `{"scopes":["workers-scripts.write"]}`: 200, the secret untouched, every
+  other field unchanged. A `GET` afterwards read the new list; the console
+  still draws it as "Edit".
+- **With `workers-scripts.write`.** The consent page asks for "Workers
+  Scripts Write". The same instrumented run: token, accounts, subdomain,
+  `PUT` upload, `POST …/subdomain` (enable) and revoke all 200, result 200
+  with an `https://drel-<id>.<subdomain>.workers.dev` origin.
+  `GET <origin>/health` answered `{"status":"ok","relay":"managed-encrypted"}`.
+  The pairing secret of that gateway is kept in the maintainer's private
+  directory; it is not in the repository.
+- **Why the live function said `network`: the route runs in workerd, not
+  Node.** workerd accepts `fetch(url, { redirect: "error" })` only behind the
+  `fetch_redirect_error` compatibility flag, and the Pages project has no
+  flags (`wrangler pages download config drel`: compatibility date
+  `2026-08-25`). A local `wrangler pages dev` copy of the unchanged route,
+  with that date and no flags, answered
+  `{"error":"network","stage":"authorization"}` in 17 ms: the token exchange
+  threw before any request left, which is why the two live flows created
+  nothing — they never reached the 403. Node accepts `redirect: "error"`, so
+  the Node runs above could not show it. The route now sends
+  `redirect: "manual"` — a 3xx fails `response.ok` the same way, and the
+  token is never sent to a redirect target — and needs no flag.
+- **A regression test at the route level.** `provision.test.mjs` had run the
+  uploaded modules in workerd, but the route itself only under Node. It now
+  also drives `/deploy/start` and `/deploy/finish` through a workerd with the
+  production date and no flags, against a stand-in for Cloudflare's OAuth and
+  API endpoints, and checks that the upload and the subdomain enable reached
+  it. With `redirect: "error"` restored it fails with the live answer,
+  `{"error":"network","stage":"authorization"}`, and the stand-in sees no
+  request; with the fix all five tests pass (Node 24.22.3, 0.75 s). Since
+  this change the Repository Conventions job runs the same file.

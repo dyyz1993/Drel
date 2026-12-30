@@ -29,9 +29,14 @@ async function start(env) {
   } });
 }
 
+// "manual", never "error": the runtime accepts "error" only behind its
+// fetch_redirect_error flag, and a 3xx is a failure either way — response.ok
+// is false for it, and the token is never forwarded to the redirect target.
+const noRedirect = "manual";
+
 function oauthRequest(env, fields) {
   return {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+    method: "POST", redirect: noRedirect, signal: AbortSignal.timeout(10000),
     headers: { authorization: "Basic " + btoa(env.DREL_CF_CLIENT_ID + ":" + env.DREL_CF_CLIENT_SECRET) },
     body: new URLSearchParams(fields)
   };
@@ -61,19 +66,22 @@ function upload(snapshot, secret, deployment) {
   return form;
 }
 
-async function provision(token, snapshot, send) {
+async function provision(token, snapshot, send, progress = () => {}) {
   const request = async (path, stage, method = "GET", body) => {
+    progress(stage);
     const headers = { authorization: "Bearer " + token };
     if (body && !(body instanceof FormData)) {
       headers["content-type"] = "application/json";
       body = JSON.stringify(body);
     }
     const response = await send(api + path, {
-      headers, method, body, redirect: "error", signal: AbortSignal.timeout(20000)
+      headers, method, body, redirect: noRedirect, signal: AbortSignal.timeout(20000)
     });
-    const data = await response.json();
-    if (!response.ok || data.success !== true) {
-      if (stage === "subdomain" && data.errors?.[0]?.code === 10007) return null;
+    // Cloudflare does not always answer in JSON (a refusal from its edge can
+    // be plain text or HTML); the status alone still says why.
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.success !== true) {
+      if (stage === "subdomain" && data?.errors?.[0]?.code === 10007) return null;
       throw new ProvisionError(response.status === 403 ? "permissions" : stage);
     }
     return data.result;
@@ -115,6 +123,7 @@ async function finish(request, env, snapshot, send) {
   }
   let tokens;
   let result;
+  let stage = "authorization";
   try {
     const response = await send(oauth + "token", oauthRequest(env, {
       grant_type: "authorization_code", redirect_uri: callback, code: input.code, code_verifier: verifier
@@ -122,9 +131,16 @@ async function finish(request, env, snapshot, send) {
     if (!response.ok) throw new ProvisionError("authorization");
     tokens = await response.json();
     if (!tokens?.access_token) throw new ProvisionError("authorization");
-    result = await provision(tokens.access_token, snapshot, send);
+    result = await provision(tokens.access_token, snapshot, send, name => { stage = name; });
   } catch (error) {
-    result = { error: error instanceof ProvisionError ? error.message : "network" };
+    // A named stage is the page's business. Anything else is a fault: say
+    // where it stopped, with the error's name only — its message can quote
+    // a URL, and this response reaches the browser.
+    if (error instanceof ProvisionError) result = { error: error.message };
+    else {
+      console.error("drel deploy stopped at " + stage + ": " + (error?.name || typeof error));
+      result = { error: "network", stage };
+    }
   } finally {
     // Attempt revocation on both success and failure. Never log or persist grants.
     for (const type of ["refresh_token", "access_token"]) {

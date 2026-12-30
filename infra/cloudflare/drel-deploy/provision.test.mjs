@@ -17,7 +17,7 @@ const start = () => request("start", { method: "POST", headers: { origin: site }
 const handler = (req, send) => deploy(req, env, snapshot, () => pairingPage(callbackScript), send);
 const ok = result => Response.json({ result, success: true });
 
-async function flow({ count = 1, first = false, denied = false, revokeFailed = false, enableFailed = false } = {}) {
+async function flow({ count = 1, first = false, denied = false, deniedPlain = false, failedPlain = false, crash = false, revokeFailed = false, enableFailed = false } = {}) {
   const redirect = await handler(start());
   assert.equal(redirect.status, 303);
   const url = new URL(redirect.headers.get("location"));
@@ -34,7 +34,7 @@ async function flow({ count = 1, first = false, denied = false, revokeFailed = f
   const seen = { grants: [], writes: 0 };
   const token = crypto.randomUUID();
   async function send(path, opts) {
-    assert.equal(opts.redirect, "error");
+    assert.equal(opts.redirect, "manual");
     if (path.endsWith("/oauth2/token")) {
       assert.equal(opts.body.get("code"), "synthetic");
       const verifier = opts.body.get("code_verifier");
@@ -66,6 +66,10 @@ async function flow({ count = 1, first = false, denied = false, revokeFailed = f
     assert.equal(opts.method, "PUT");
     seen.upload = opts.body;
     if (denied) return Response.json({ success: false }, { status: 403 });
+    // Cloudflare does not always answer in JSON; the status still says why.
+    if (deniedPlain) return new Response("Forbidden", { status: 403, headers: { "content-type": "text/plain" } });
+    if (failedPlain) return new Response("<html>upstream error</html>", { status: 502, headers: { "content-type": "text/html" } });
+    if (crash) throw new TypeError("fetch failed");
     return ok({});
   }
   const response = await handler(finish(), send);
@@ -96,6 +100,14 @@ test("multiple accounts stop before writing, API errors revoke access and partia
   assert.equal(multiple.result.error, "accounts");
   const { result } = await flow({ denied: true, revokeFailed: true });
   assert.deepEqual(result, { error: "permissions", revokeFailed: true });
+  // The live failure of 2026-12-30: the upload was refused with a body that
+  // was not JSON, and the page could only say the result was unknown.
+  assert.equal((await flow({ deniedPlain: true })).result.error, "permissions");
+  assert.equal((await flow({ failedPlain: true })).result.error, "upload");
+  // A fault that is not an answer (the connection dies) names its stage and
+  // never the error's message.
+  const fault = await flow({ crash: true });
+  assert.deepEqual({ error: fault.result.error, stage: fault.result.stage }, { error: "network", stage: "upload" });
   const partial = await flow({ enableFailed: true });
   assert.equal(partial.result.error, "enable");
   assert.equal(partial.result.secret.length, 43);
@@ -178,4 +190,55 @@ test("the callback retries the original Worker, verifying its deployment before 
     assert.equal(options.redirect, "error");
     assert.ok(!JSON.stringify(options).includes(result.secret));
   }
+});
+
+test("the deploy route itself runs in workerd with the production runtime settings", async t => {
+  // The uploaded modules were always exercised in workerd; this route was
+  // only ever run under Node. On 2026-12-30 it failed live at its first
+  // fetch — redirect: "error" needs a compatibility flag the Pages project
+  // did not have — while passing under Node. It runs here with the
+  // production compatibility date and no flags, against a stand-in for
+  // Cloudflare's OAuth and API endpoints.
+  const source = readFileSync(new URL("./provision.js", import.meta.url), "utf8");
+  const entry = 'import { deploy } from "./provision.js";\n' +
+    "const snapshot = " + JSON.stringify(snapshot) + ";\n" +
+    'export default { fetch: (request, env) => deploy(request, env, snapshot, () => new Response("pairing page")) };\n';
+  const { Miniflare, convertV4MiniflareOptions } = createRequire(new URL("../drel-private/package.json", import.meta.url))("miniflare");
+  const token = crypto.randomUUID();
+  const seen = [];
+  const cloudflare = async request => {
+    const url = new URL(request.url);
+    // Drain every body: one left unread keeps the proxy's stream open, and
+    // the request after it never completes.
+    await request.arrayBuffer();
+    seen.push(request.method + " " + url.pathname);
+    if (url.pathname === "/oauth2/token") return Response.json({ access_token: token, refresh_token: "refresh" });
+    if (url.pathname === "/oauth2/revoke") return new Response(null, { status: 200 });
+    assert.equal(request.headers.get("authorization"), "Bearer " + token);
+    if (url.pathname === "/client/v4/accounts") return ok([{ id: account }]);
+    if (url.pathname.endsWith("/workers/subdomain")) return ok({ subdomain: "example" });
+    return ok({});
+  };
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: [
+      { type: "ESModule", path: "index.js", contents: entry },
+      { type: "ESModule", path: "provision.js", contents: source }
+    ],
+    compatibilityDate: "2026-08-25", bindings: env, outboundService: cloudflare
+  }));
+  t.after(() => mf.dispose());
+  const redirect = await mf.dispatchFetch(site + "/deploy/start", { method: "POST", redirect: "manual", headers: { origin: site } });
+  assert.equal(redirect.status, 303);
+  const cookie = redirect.headers.get("set-cookie")?.split(";")[0];
+  const state = new URL(redirect.headers.get("location")).searchParams.get("state");
+  const response = await mf.dispatchFetch(site + "/deploy/finish", {
+    method: "POST", redirect: "manual",
+    headers: { origin: site, "content-type": "application/json", cookie },
+    body: JSON.stringify({ code: "synthetic", state })
+  });
+  const result = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(result) + " — " + seen.join(", "));
+  assert.match(result.origin, /^https:\/\/drel-[a-f0-9]{22}\.example\.workers\.dev$/);
+  const script = "/client/v4/accounts/" + account + "/workers/scripts/" + result.origin.slice(8, 35);
+  assert.ok(seen.includes("PUT " + script) && seen.includes("POST " + script + "/subdomain"), seen.join(", "));
 });
