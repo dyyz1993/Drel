@@ -18,23 +18,6 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
-## [1.5.10] — 2026-12-30
-
-### Added
-
-- One QR confirmation connects a private Cloudflare push channel and signed app
-  gateway. A device-scoped MCP tool publishes offline HTML bundles for installation
-  after confirmation on iPhone. The pairing page can retry on the original
-  gateway and publish a sample offline checklist without an AI client.
-  — Scope: `App, Gateway, Push, Server, Website` — Verified: `server-test` —
-  Evidence: [private offline app verification](docs/testing/results/private-offline-apps.md)
-
-- Private Cloudflare push deployment, QR pairing and encrypted APNs forwarding.
-  Private gateways can pull delivery receipts or wait up to 60 seconds.
-  The official receipt trial is off by default and allows 30 reads per device per UTC day when enabled.
-  — Scope: `App, Push, Server, Website` — Verified: `server-test` —
-  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
-
 ### Fixed
 
 - The one-click Cloudflare deployment fixes the two faults that stopped it on
@@ -50,6 +33,23 @@ Each release line carries three pieces of evidence:
   (`workers-scripts.write`) and how to register it, since the console's
   picker does not list it.
   — Scope: `Website, Server` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+## [1.5.10] — 2026-12-30
+
+### Added
+
+- One QR confirmation connects a private Cloudflare push channel and signed app
+  gateway. A device-scoped MCP tool publishes offline HTML bundles for installation
+  after confirmation on iPhone. The pairing page can retry on the original
+  gateway and publish a sample offline checklist without an AI client.
+  — Scope: `App, Gateway, Push, Server, Website` — Verified: `server-test` —
+  Evidence: [private offline app verification](docs/testing/results/private-offline-apps.md)
+
+- Private Cloudflare push deployment, QR pairing and encrypted APNs forwarding.
+  Private gateways can pull delivery receipts or wait up to 60 seconds.
+  The official receipt trial is off by default and allows 30 reads per device per UTC day when enabled.
+  — Scope: `App, Push, Server, Website` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
 ## [1.5.9] — 2026-12-05
