@@ -17,8 +17,10 @@ capability surface a third-party web app can use is unchanged from 1.5.9.
   text. The app validates the code and that the push and catalog endpoints
   it names share one origin, then asks the user to confirm; nothing is saved
   before that confirmation. A code is single-use and valid for ten minutes.
-  The camera has been declared since 1.5.8 for `pickImage`'s camera source;
-  its purpose string now names the scan as well.
+  The camera has been declared since 1.5.8 for `pickImage`'s camera source,
+  which needs the user's persistent, revocable in-app grant and the iOS
+  camera permission (the library source uses the system picker); its purpose
+  string now names the scan as well.
 - Notifications from the self-hosted channel — the app registers itself with
   the user's gateway (an alias through the existing managed-push
   registration) and receives end-to-end encrypted envelopes through Drel's
