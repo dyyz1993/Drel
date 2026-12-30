@@ -18,6 +18,8 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+## [1.5.10] — 2026-12-30
+
 ### Added
 
 - One QR confirmation connects a private Cloudflare push channel and signed app
