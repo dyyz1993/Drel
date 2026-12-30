@@ -4,9 +4,9 @@
 
 ## 上线前
 
-1. 在 Cloudflare [创建 OAuth 客户端](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)，使用 Authorization Code、响应类型 code、client_secret_basic 和精确回调地址 `https://drel.app/deploy/callback`。使用 PKCE S256。
-2. 按 Cloudflare 当前的 scope 目录选取能列出授权账户、读取和注册账户 workers.dev 子域名、上传 Worker（含 SQLite Durable Object 迁移及 Secret）和启用脚本子域名的最小范围。务必在测试账户核对这几项 API 的实际授权，不请求离线刷新、DNS 或账单权限。
-3. 在生产 Pages 的 Functions 环境设置 `DREL_CF_CLIENT_ID`、以单个空格分隔的实际 scope 标识符 `DREL_CF_SCOPES`，并将 `DREL_CF_CLIENT_SECRET` 设为加密 Secret。不要注入静态构建或前端。只有三项配置就绪且来源为 drel.app 时，官网才展示授权按钮。配置探测不验证权限。
+1. 在 Cloudflare [创建 OAuth 客户端](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)，使用 Authorization Code、响应类型 code、client_secret_basic 和精确回调地址 `https://drel.app/deploy/callback`。使用 PKCE S256。创建与编辑向导没有 PKCE 选项，流程照常在授权请求里带 `code_challenge`，实测 Cloudflare 接受。Logo 可在 Advanced options 里填 `https://drel.app/assets/drel-message-avatar.png`，Cloudflare 会把图片转存到自家 CDN，同意页按转存地址显示。
+2. scope 只选 **Workers → Edit**（控制台显示名「Workers Editor」，标识符 `workers-scripts.edit`）。控制台的 OAuth 目录里**没有**「Workers Scripts Write」——那是 API 令牌权限组的叫法，不要照着找。不勾离线刷新、DNS 或账单。授权 URL 的 `scope` 必须是客户端注册清单的子集。2026-12-30 用所属账户实测：`workers-scripts.edit` 的令牌可以列出授权账户、读取账户的 workers.dev 子域名和脚本列表（均 200），`GET /user` 为 403（本流程不调它）。上传脚本、注册子域名和启用子域名的写操作只有真实部署一次才能证明，以[验证记录](../../../docs/testing/results/private-cloudflare-push.md)为准。
+3. 在生产 Pages 的 Functions 环境设置 `DREL_CF_CLIENT_ID`、`DREL_CF_CLIENT_SECRET`（加密 Secret）和 `DREL_CF_SCOPES`，最后一项填实际标识符，例如 `workers-scripts.edit`，多个用单个空格分隔。不要注入静态构建或前端。只有三项配置就绪且来源为 drel.app 时，官网才展示授权按钮。配置探测不验证权限。变量在下一次生产部署时生效，保存不会触发部署。
 4. 先在所属账户走通扫码、APNs 和撤销测试。对外开放前按 Cloudflare 要求提供图标、验证域名并确认公开客户端。公开操作不可逆。确保回调路由不注入分析脚本、不记录授权码和请求体。移除配置并重新部署可关闭入口，已部署的私有 Worker 不受影响。
 
 ## 边界和恢复

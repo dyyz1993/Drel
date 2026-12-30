@@ -37,9 +37,46 @@ python3 tools/verify-drel-site.py
 - The website check reused the committed diagrams. The Chromium policy blocked
   the Mermaid CLI's local file when attempting to regenerate them.
 
+## macOS and live authorization (2026-12-30)
+
+The macOS build, the iOS tests and the native pairing entry were run on the
+maintainer's Mac (Xcode 27.3, the dedicated iPhone 15 / iOS 18.3 simulator):
+
+- The simulator app built with 0 errors. `PrivatePushImportTests` passed 3/3 and
+  `PrivateOfflineBundleTests` passed 1/1 under Xcode; the earlier run of these
+  tests was Linux SwiftPM only.
+- 设置 → 推送通道 → 添加或管理自定义通道 renders 「粘贴服务器地址或配置码」 and
+  「扫描配置码」. Tapping the scan entry shows the camera prompt with the scan
+  purpose string. Denying the camera falls back to the paste alert, as the code
+  intends. `scripts/scan-crash-logs.sh --json` reported `total: 0` afterwards.
+- A private OAuth client for the website was created in the maintainer's account
+  with the single scope `workers-scripts.edit`. The console's OAuth scope
+  catalogue has no "Workers Scripts Write"; that name belongs to API token
+  permission groups. The client secret was rotated once after the first value
+  appeared in a local tool log. Nothing else depends on the first value.
+- One live authorization was performed. The consent page showed the app name,
+  the logo (transcoded by Cloudflare to a 768×768 image) and one permission,
+  "Workers Editor", with no optional switches. `POST /oauth2/token` with
+  `client_secret_basic` and the S256 code verifier returned a bearer token
+  (3599 s, no refresh token). With that token, `GET /accounts?per_page=2`
+  returned exactly one account, `GET /accounts/<id>/workers/subdomain` and
+  `GET /accounts/<id>/workers/scripts` returned 200, and `GET /user` returned
+  403 (the flow never calls it). `POST /oauth2/revoke` returned 200.
+- The three `DREL_CF_*` variables were set on the production environment of the
+  Pages project with the encrypted secret type. No deployment was triggered and
+  the live site was unchanged.
+
+Still not verified: `PUT /accounts/<id>/workers/scripts/<name>` with the
+Durable Object migration and the secret binding, `PUT /accounts/<id>/workers/subdomain`
+and `POST /accounts/<id>/workers/scripts/<name>/subdomain`. They only run inside
+a real deployment from the website button, which appears once this change is
+deployed to drel.app. For automation, note that the Pages API accepts the env
+var types `plain_text` and `secret_text`; the hyphenated names in the public API
+reference return HTTP 500 (code 8000000).
+
 ## Remaining verification
 
-The macOS build, native pairing UI, real account deployment, and physical
-iPhone delivery require separate validation. The deployment button targets the
-template on main. Cloudflare opens the deployed Worker via Visit, where the owner
-enters the pairing secret. This review does not publish any service.
+Real account deployment from the website button, and physical iPhone delivery,
+require separate validation. The deployment button targets the template on main.
+Cloudflare opens the deployed Worker via Visit, where the owner enters the
+pairing secret. This review does not publish any service.
