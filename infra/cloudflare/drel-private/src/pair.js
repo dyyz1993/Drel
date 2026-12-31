@@ -1,4 +1,12 @@
 export function pairingPage(setup = "", viaRelay = false) {
+  // The animated "where it goes" figure: the callback page is served by
+  // drel.app and uses the site asset; the Worker's own page uses the copy the
+  // Worker carries, so it loads nothing from drel.app. Both are the same two
+  // files (docs/site/assets/flow.{js,css}); a gateway deployed without them
+  // shows the heading and no player.
+  const flowSrc = setup ? "https://drel.app/assets" : "";
+  const flowCss = `<link rel="stylesheet" href="${flowSrc}/flow.css">`;
+  const flow = `<details id="flow"><summary>数据怎么流</summary><div class="flow" data-flow></div></details>`;
   const nonce = crypto.randomUUID();
   return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +19,7 @@ p{color:#535c73;margin:12px 0 20px}button,input,a,textarea{display:block;border:
 button,a{background:#3559d6;color:white;cursor:pointer;text-align:center;text-decoration:none;margin:12px 0;font-weight:600}
 [hidden]{display:none!important}button:disabled{opacity:.6}input,textarea{margin-top:8px}
 small{color:#505a73}img{width:min(100%,266px);display:block;margin:12px auto;border-radius:16px;border:1px solid #dde2f1}
+#flow .flow{background:#fff;border:1px solid #dfe4ef;border-radius:16px;margin-top:10px}
 textarea,output,code{font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
 output{display:block;margin-top:6px;color:#505a73}summary{cursor:pointer;color:#3953ba}
 details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:#3953ba;border:none}
@@ -28,9 +37,11 @@ details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:
 @media(prefers-reduced-motion:reduce){#loading:after{animation:none}}
 #revoke{color:#a43825}
 </style>
+${flowCss}
 <main><b>Drel / 私有推送与离线应用</b><output id="host"></output>
 <h1 id="title">${setup ? "正在部署" : "配对 iPhone"}</h1>
 ${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤销授权，请前往账户设置检查并撤销 Drel 授权。</p>
+${flow}
 <details hidden id="backup"><summary>保存网关配对密钥</summary>
 <small>请使用密码管理器保存此密钥。以后可在上方 Worker 地址重新生成配对码。不要分享或放进 MCP 客户端。</small>
 <textarea readonly rows="2" aria-label="配对密钥" id="owner"></textarea></details>` : ""}
@@ -39,6 +50,7 @@ ${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤
 <label>配对密钥 · PAIRING_SECRET<input type="password" autocomplete="off" required minlength="32" maxlength="128"></label>
 <button>生成一次性配对码</button>
 </form>
+${setup ? "" : flow}
 <section hidden id="scan">
 <p>在 Drel 打开「设置 → 推送通道 → 添加或管理自定义通道 → 扫描配置码」。</p>
 <img alt="仅供本人用 Drel 扫描的配对二维码">
@@ -68,17 +80,21 @@ ${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤
 </section>
 <button id="cancel" hidden>${setup ? "返回部署指南" : "返回配对首页"}</button>
 </main>
+<script src="${flowSrc}/flow.js" nonce="${nonce}" defer></script>
 <script src="${setup ? "/deploy/qr.js" : "/qr.js"}" nonce="${nonce}"></script>
 <script nonce="${nonce}">
 const find=selector=>document.querySelector(selector);
 const form=find("form"), info=find("#info"), scan=find("#scan"), paired=find("#paired");
+// A gateway deployed without the embedded figure must not offer an empty
+// player; flow.js is deferred, so look once everything has loaded.
+addEventListener("load",()=>{if(!find(".flow .play"))find("#flow")?.remove()});
 let base=${setup ? '""' : "location.origin"};
 find("#host").textContent=base;
 find("#cancel").onclick=()=>${setup ? 'location.replace("/self-hosted/#cloudflare")' : "location.reload()"};
 function clearCode(){
   scan.hidden=true;
-  find("img").removeAttribute("src");
-  find("a").removeAttribute("href");
+  scan.querySelector("img").removeAttribute("src");
+  scan.querySelector("a").removeAttribute("href");
   find("#scan textarea").value="";
 }
 const retry=find("#retry");
@@ -190,8 +206,8 @@ async function createCode(secret){
     const link=new URL(ticket.configurationURL);
     if(link.protocol!=="drel:" || link.host!=="self-hosted-push" || link.searchParams.get("server")!==base)throw Error("网关地址不匹配。");
     const code=qrcode(0,"M");code.addData(ticket.configurationURL);code.make();
-    find("img").src=code.createDataURL(5);
-    find("a").href=ticket.configurationURL;
+    scan.querySelector("img").src=code.createDataURL(5);
+    scan.querySelector("a").href=ticket.configurationURL;
     find("#scan textarea").value=ticket.configurationURL;
     form.hidden=true;
     find("#title").textContent="用 Drel 扫码";
@@ -210,6 +226,6 @@ ${setup}
 </script></html>`, { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "referrer-policy": "no-referrer",
-    "content-security-policy": `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'${setup ? ' https://*.workers.dev' : ''}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
+    "content-security-policy": `default-src 'none'; img-src data: 'self'${setup ? " https://drel.app" : ""}; style-src 'unsafe-inline' 'self'${setup ? " https://drel.app" : ""}; script-src 'nonce-${nonce}'; connect-src 'self'${setup ? ' https://*.workers.dev' : ''}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
   } });
 }

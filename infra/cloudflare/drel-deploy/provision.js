@@ -63,6 +63,7 @@ function upload(snapshot, secret, deployment) {
     form.set(file, new Blob([text], { type: "application/javascript+module" }), file);
   }
   form.set("qr-source.js", new Blob(["export default " + JSON.stringify(qr)], { type: "application/javascript+module" }), "qr-source.js");
+  form.set("flow-source.js", new Blob(["export default " + JSON.stringify(snapshot.flow)], { type: "application/javascript+module" }), "flow-source.js");
   return form;
 }
 

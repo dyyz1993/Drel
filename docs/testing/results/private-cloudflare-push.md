@@ -231,3 +231,101 @@ stubs; nothing reaches the network.
 - Not verified here: a deployed Go relay sending with a real token. The
   official token endpoint has to be live first.
 
+## Where it goes: the animated figure (2026-12-31)
+
+The sequence diagram that this branch first showed under the one-click button
+was dropped: it was too much for the people the page is written for (the
+owner's verdict: too complex). The developer-facing diagram ("Where every
+key lives") keeps the redrawn version for the private gateway
+(`docs/diagrams/key-trust-sequence.mmd`, rendered 1818 × 2309; CI renders and
+compares it). In its place, a click-to-play component:
+
+- `docs/site/assets/flow.js` and `flow.css` are the only source of the
+  component. The self-hosted page loads them under `/assets/`; the Worker's
+  own pairing page loads `/flow.js` and `/flow.css` from the Worker itself
+  (`bootstrap.js` serves them from the module `flow-source.js`, uploaded the
+  same way as the QR library; `tools/build-drel-deploy.mjs` puts both files
+  into `snapshot.flow`; the manual deployment copies them into `public/`).
+  The callback page on drel.app loads the site's copy. The scripts keep the
+  page's nonce; the stylesheet is allowed from the page's own origin.
+- One row of stations — your script → your Worker → Apple → your iPhone —
+  and a second journey, publish an app: AI assistant through MCP → your
+  Worker → Apple → your iPhone, then the package back from the Worker along
+  a dashed arc. Drel hangs below the Worker with a permanent "issues tokens
+  only" tag; when the message reaches the Worker an amber token tag flies
+  from Drel onto the envelope and rides with it to Apple, where it is handed
+  over. The caption and a collapsible table say who handles what; Drel's row
+  says it handles the token only. English and Chinese; the language follows
+  the page's `[lang]` and re-renders when the toggle is used.
+- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 6/6 after
+  `node tools/build-drel-deploy.mjs`. In workerd the uploaded modules answer
+  `/flow.js` with `text/javascript; charset=utf-8` and `/flow.css` with
+  `text/css; charset=utf-8`, byte-identical to the snapshot; the Worker's
+  pairing page carries the figure after the form and before the QR slot, the
+  stylesheet link and a deferred `<script src="/flow.js" nonce="…">`, nothing
+  from drel.app; the callback page names the site's copies; its policy is
+  `style-src 'unsafe-inline' 'self'` with scripts nonce-only. The page script
+  runs against a fake document whose bare-tag lookup returns decoy nodes: the
+  QR code and the pairing link still reach the QR slot, and the `load` handler
+  removes the figure when no player mounted (a gateway deployed without the
+  files) and keeps it when one did. `node --test test/gateway.test.js` in
+  `drel-private`: 9/9.
+- The prototype (`原型/数据怎么流-点击动画.html`, not in the repository) was
+  verified first on a borrowed Linux box in headless Chrome: both journeys at
+  1280 and 390 px as frame sequences, the card's height constant through a
+  play, zero console errors, `prefers-reduced-motion` finishing in 3.1 s
+  without movement, `design-lint.mjs` 0 violations, `audit.mjs` 0 must-fix
+  (4 before: the tag was dimmed with its container, 2.75:1). Faults found
+  by those frames, never on main: a station that becomes opaque forms no
+  stacking context, so the icon covered the envelope once it arrived — the
+  lines and the moving parts are now two SVG layers; a redraw during a play
+  dropped the moving nodes — a `busy` flag, and `play()` forces its own draw
+  (a plain `draw()` after `busy = true` was a no-op and mis-measured the
+  bubble variant); the caption reserved two lines while some steps needed
+  four on a phone and the card jumped 46 px — it now reserves the tallest
+  step of the journey.
+- The integrated pages, rendered from this branch in headless Chrome on the
+  development Mac (load 5, through the machine's idle gate), in
+  `evidence/2026-12-30-pr185-rollout/flow-demo/site/` of the project ledger:
+  `/self-hosted/` at 1280 and 390 px in Chinese and English, idle and
+  through both journeys (12 frames each, 600 ms apart), the figure frozen
+  halfway between the Worker and Apple, and the Worker's pairing page
+  (`pairingPage()` output with the two files beside it) with the figure
+  closed, open, and playing. Zero console errors in every run. Before and
+  after, measured on the element: the figure went from 1162 px tall at
+  1280 px (1057 px at 390 px, a diagram that needed a zoom link) to 537 px
+  (635 px at 390 px) with the notification journey.
+- Not verified: the live pages after the deployment, a gateway deployed with
+  the new files (the deployed Worker's `/flow.js` was only exercised in
+  workerd), a real phone, and the Safari engine — all captures are Chrome.
+
+## Live after PR #197 was deployed (2026-12-31)
+
+The official Worker went out as run 52876410708 (main `f58d8b5`); these
+readings were taken from a Mac on a direct connection in China.
+
+- `GET https://api.drel.app/health` → `{"status":"ok","version":"2026.12.31-apns-token","apnsReady":true,"servedBy":"edge"}`.
+- `GET https://api.drel.app/managed-push/apns-token` → 200 with the keys
+  `schema, token, issuedAt, expiresAt, host, topic, envelopeSchema`:
+  `schema` `drel.apns-provider-token.v1`, `host` `https://api.push.apple.com`,
+  `topic` `com.webbridgekit.superapp`, lifetime 3600 s, the token a JWT in
+  three parts. `POST` to the same path → 405. The token's value was not
+  printed or saved (it was passed to curl through a mode-600 header file
+  that was deleted afterwards).
+- **Apple accepts that token.** One `curl --http2` request with it to
+  `api.push.apple.com/3/device/<random 64-hex token>` →
+  `400 {"reason":"BadDeviceToken"}`: the bearer token was honoured and
+  nothing was delivered, since the device token is fake. The same request
+  without a bearer token → `403 {"reason":"MissingProviderToken"}`.
+- **The Go relay in token mode, for real.** Built from `Server/native` at
+  `191776c`, started with `DREL_APNS_TOKEN_URL` and no `APNS_*` value.
+  `/health` → `{"apnsDelivery":"token","apnsReady":true,"status":"ok","version":"2026.12.31-go-apns-token"}`.
+  A pairing ticket, a registration with a random 32-byte public key and a
+  fake device token, then two pushes: both answered 502 `APNs delivery
+  failed`, and the relay logged `APNs 400 Bad Request: {"reason":"BadDeviceToken"}`
+  twice — the relay fetched the live token, Apple honoured it, and the only
+  thing wrong was the fake device token. The second push reused the token.
+  The relay was stopped and its directory removed afterwards.
+- Not verified yet: delivery to a physical iPhone with a gateway deployed
+  from the new template (needs build 188 paired with such a gateway), and a
+  Go relay deployed outside a development machine.

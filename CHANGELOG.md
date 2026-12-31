@@ -20,6 +20,20 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- The "where it goes" figure is now a click-to-play animation instead of a
+  sequence diagram: one row of stations (your script or your AI assistant →
+  your Worker → Apple → your iPhone), a token tag that Drel hands the Worker
+  and that rides with the message to Apple, and a second journey for
+  publishing an app through MCP and downloading it from the Worker. Drel sits
+  below the Worker, marked "issues tokens only". The self-hosted page shows
+  it under the one-click button in English and Chinese; the Worker's own
+  pairing page shows it below the pairing form from the two files the Worker
+  carries; the pairing page after the authorization loads the site's copy.
+  The developer-facing key-and-trust diagram ("Where every key lives") is
+  redrawn for the private Cloudflare gateway.
+  — Scope: `Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 - A private Cloudflare gateway delivers to Apple itself. The official API
   hands it the hourly APNs provider token (`GET /managed-push/apns-token`,
   minted once per 50 minutes for the whole fleet); the gateway seals the

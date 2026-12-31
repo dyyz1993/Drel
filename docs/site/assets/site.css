@@ -430,6 +430,11 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
   height: auto;
   border-radius: 6px;
 }
+/* The animated "where it goes" figure: the component brings its own padding,
+   and its return arc must not be clipped by the figure's scroll box. */
+.docs-figure.cf-flow { overflow: visible; }
+.docs-figure.cf-flow .flow { padding: 0; }
+.docs-figure.cf-flow noscript p { margin: 0; font-size: 14px; }
 .docs-figure figcaption {
   margin-top: 12px;
   padding-top: 12px;
