@@ -376,6 +376,61 @@ with the pairing's reader token`, covers the whole path with
   the client change that follows, and the Go relay gets the same contract in
   its own change.
 
+## The Go relay stores the same content (2026-12-31, ADR-0008)
+
+`cd Server/native && go test -count=1 -race ./...` (Go 1.25.0): `ok
+drel-selfhosted 1.766s`. Apple is an `httptest` stub that records every
+request and answers the statuses a test queues; nothing reaches the network.
+
+- `TestStoredContentIsSealedReferencedAndFetched`, with a 4096-byte content
+  limit and an 11000-byte total: a phone pairs with a real X25519 identity
+  and the registration answers a reader token. A markdown push with
+  `content` sends Apple a notification that keeps its title and body, has no
+  `markdown`, and carries a `contentRef` (22-character id, `path`, `kind`).
+  `GET /api/v1/content/{id}?reader=` answers the envelope `no-store`; opened
+  in the test with the phone's private key — a routine written from the
+  contract, not the relay's — it yields the markdown that was sent, its
+  `sha256` and length equal to the reference, and a lifetime of 30 days.
+- The fetch refuses no token, a malformed token, the device key and an
+  unknown token with 401, and an unknown or malformed id with 404. A second
+  paired phone's reader token gets 404 for the first phone's content, and a
+  push from the second phone naming that reference gets 404.
+- A `package` is stored and returned with `entry` `index.html`;
+  `POST /self-hosted/content` stores without notifying anyone, and a later
+  push with that reference carries it. Refused with 400: an unknown kind, a
+  field that is not the kind's, a missing text, a package that is not zip
+  data, an `entry` with `..`, two content fields, `content` beside
+  `contentRef`, a reference beside a `drelEnvelope`, and a Bark-surface POST
+  with content (which would have dropped it). Over the limit: 413. `JSON
+  null` counts as absent.
+- A notification Apple answers 410 leaves no content behind (the fetch is
+  404). The total cap evicts the oldest first: `[404, 404, 404, 404, 200,
+  200]` over six stored contents. `POST /unregister` deletes the device's
+  content and its reader token stops working. A registration without a
+  reader token — a phone paired before this release — gets 409 with "pair
+  the phone again" for a push with content and for `/self-hosted/content`.
+- `TestStoredContentSurvivesARestartAndCollects`: a second store over the
+  same directory serves what the first wrote; an envelope file without an
+  index entry is removed at startup and an entry without its file is dropped;
+  the first fetch is recorded; at the next write content older than the
+  retention and content fetched more than a week ago are deleted from the
+  index and the disk, and fresh content is kept.
+- `TestContentLimitsClampWhatTheEnvironmentSays`: defaults are 64 MiB, 1
+  GiB, 30 and 7 days; a value below the floor falls back to the default and
+  one above the ceiling is clamped; the environment is read with surrounding
+  space tolerated and a non-number ignored.
+- `TestContentEnvelopeInteroperatesWithNode`: an envelope sealed by the
+  relay opens in Node's WebCrypto with the documented algorithm (the one the
+  Cloudflare gateway and the Node sender use), and one sealed there with a
+  30-day lifetime opens with the relay's phone-side routine — both ways,
+  byte for byte. The test skips where `node` is not installed.
+- Mutation check, each restored afterwards: a notification without its
+  `contentRef`, a fetch that ignores the owning device, a fetch that accepts
+  an unknown reader, HKDF without the `|` separators, and a refused
+  notification that keeps its content each fail the suite.
+- Not verified here: a deployed Go relay storing real content, and a phone
+  fetching and rendering it. The app does not read `contentRef` yet.
+
 ## The template's wrangler build (2026-12-31, hotfix after #198)
 
 Found by running `wrangler dev` on main `f79b0a6`: the custom build

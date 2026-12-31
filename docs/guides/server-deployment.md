@@ -116,6 +116,7 @@ ssh nas 'chmod 600 /etc/drel/drel.env'
 | `APNS_KEY_PATH` | 社区钥匙 `AuthKey_4M53447M36.p8` 放这台机器上的路径；自己的 build 用自己的 `.p8` | 同上 |
 | `DREL_APNS_TOKEN_URL` | 不想在这台机器上放 `.p8` 时，改为 `https://api.drel.app/managed-push/apns-token`，上面三行 `APNS_*` 都可以不填；中继每小时向 Drel 取一次 APNs 令牌后直连 Apple（ADR-0007），只对官方 App 有效 | 二选一 |
 | `DREL_SELF_HOSTED_PUBLIC_BASE_URL` | `https://hub.yourdomain.com` | ✅ |
+| `DREL_CONTENT_*` | 长内容（ADR-0008）的上限与保留期：单条 `DREL_CONTENT_MAX_BYTES` 默认 64 MiB、总量 `DREL_CONTENT_MAX_TOTAL_BYTES` 默认 1 GiB、取走前 `DREL_CONTENT_RETENTION_DAYS` 30 天、取走后 `DREL_CONTENT_FETCHED_RETENTION_DAYS` 7 天。内存小的机器把单条上限调低，封一条 64 MiB 的包峰值要几百 MB | 选填 |
 
 ### 3.4 启动（systemd）
 

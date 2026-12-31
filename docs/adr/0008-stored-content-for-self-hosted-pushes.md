@@ -45,7 +45,9 @@ their own envelope.
 
 **The phone fetches on open.** When the user opens a message that carries a
 `contentRef`, Drel calls `GET /api/v1/content/{id}?reader=…` with the
-pairing's reader token (the one that already reads the app catalog), decrypts
+pairing's reader token (the Cloudflare gateway's is the one that already
+reads the app catalog; the Go relay has none and issues one with each
+registration), decrypts
 the envelope with the device's private key — the code that opens
 notifications opens this too — keeps the result in Application Support, and
 renders it: markdown and HTML in the detail view's web view, a package from

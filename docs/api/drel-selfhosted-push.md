@@ -191,7 +191,7 @@ Content-Type: application/json
 返回 `{ "contentRef": { … } }`；把同样的对象放进自己封的 `PushPayload` 再 `POST /push`。
 引用只能给同一台设备用。
 
-取内容要配对时发给手机的读取令牌（就是读应用目录 `/api/v1/html-apps?reader=` 的那个）：
+取内容要配对时发给手机的读取令牌：Cloudflare 私有网关的就是读应用目录 `/api/v1/html-apps?reader=` 的那个；Go 中继的在 `POST /self-hosted/register` 的响应里（`reader`），升级前配对的手机要重新配对一次，在那之前给这台设备推长内容会得到 `409`。
 
 ```http
 GET /api/v1/content/{id}?reader=<读取令牌>

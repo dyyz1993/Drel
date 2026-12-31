@@ -63,6 +63,19 @@ Each release line carries three pieces of evidence:
   — Scope: `Gateway` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
+- The Go relay stores long push content under the same contract. `POST /push`
+  takes `content` or a `contentRef` this device owns, `POST /self-hosted/content`
+  stores for a sender who seals the notification themselves, and
+  `GET /api/v1/content/{id}?reader=` serves the sealed envelope. The reader
+  token is issued with each registration; a phone paired before this release
+  has none, and a push with content for it is refused with `409` until it
+  pairs again. Limits and retention are `DREL_CONTENT_*` settings (64 MiB per
+  content, 1 GiB in all, 30 days until fetched, 7 days after); the envelopes
+  live under `DREL_DATA_DIR/content` and survive a restart. `serverVersion`
+  is `2026.12.31-go-stored-content`.
+  — Scope: `Server` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 ### Fixed
 
 - The private Cloudflare gateway's wrangler build, broken since the

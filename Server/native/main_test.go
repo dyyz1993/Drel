@@ -120,7 +120,11 @@ func newEndToEndServer(t *testing.T) (*server, *capturedAPNS) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &server{cfg: c, store: st, apns: newAPNSWithClient(c, key, apnsStub.Client(), apnsStub.URL), gateway: gw}, captured
+	cs, err := newContentStore(t.TempDir(), c.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &server{cfg: c, store: st, apns: newAPNSWithClient(c, key, apnsStub.Client(), apnsStub.URL), gateway: gw, content: cs}, captured
 }
 
 func jsonRequest(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
