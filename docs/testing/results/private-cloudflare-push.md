@@ -428,8 +428,9 @@ request and answers the statuses a test queues; nothing reaches the network.
   `contentRef`, a fetch that ignores the owning device, a fetch that accepts
   an unknown reader, HKDF without the `|` separators, and a refused
   notification that keeps its content each fail the suite.
-- Not verified here: a deployed Go relay storing real content, and a phone
-  fetching and rendering it. The app does not read `contentRef` yet.
+- Not verified here: a deployed Go relay storing real content for a real
+  phone. The app's side is recorded in `stored-content-app.md`, whose
+  simulator gate runs this relay locally.
 
 ## The template's wrangler build (2026-12-31, hotfix after #198)
 

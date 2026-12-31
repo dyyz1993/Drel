@@ -58,8 +58,7 @@ Each release line carries three pieces of evidence:
   the gateway keeps at most 200 MiB; retention and both limits are settings
   (`DREL_CONTENT_*`). Deleting a pairing deletes its content, and a
   notification Apple refuses takes its content with it. The official
-  service is unchanged; the Go relay and the app follow in their own
-  changes, and the app of this release does not open `contentRef` yet.
+  service is unchanged; the Go relay and the app are the next two changes.
   — Scope: `Gateway` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
@@ -75,6 +74,25 @@ Each release line carries three pieces of evidence:
   is `2026.12.31-go-stored-content`.
   — Scope: `Server` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The app opens stored content. A message that carries a `contentRef` keeps
+  the reference with it; opening it fetches `GET /api/v1/content/{id}?reader=…`
+  from the configured self-hosted gateway with this phone's reader token
+  (kept in the configuration since the Go relay issues it with the
+  registration; riding in the catalog path for a Cloudflare private
+  gateway), opens the envelope with the phone's key, checks the id, kind,
+  length and SHA-256 against what the notification announced, and keeps the
+  result under Application Support, so the message opens offline from then
+  on. Markdown and HTML render in the detail page's web view; a package is
+  unpacked into its own directory under the rules a published offline app
+  follows — at most 256 entries and 64 MiB, no absolute paths, `..` or
+  symlinks, the catalog's file types — and opens from there behind a button,
+  with no bridge to the app. A message that cannot be fetched yet says it
+  needs a connection and offers to retry; one the gateway no longer has says
+  so. What the phone keeps follows its messages: a deleted message takes its
+  content with it, and at most 256 MiB are kept, the oldest first.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [stored content in the app](docs/testing/results/stored-content-app.md)
 
 ### Fixed
 

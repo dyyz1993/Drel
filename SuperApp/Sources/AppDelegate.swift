@@ -342,6 +342,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         // per visit (plain URLSession fetched fresh every time).
         ImageCache.default.diskStorage.config.expiration = .days(30)
 
+        // Stored push content (ADR-0008) is kept until its message is
+        // deleted; the store is bounded on its own.
+        #if !DREL_CONTAINER_ONLY
+        DrelStoredContent.followMessages()
+        #endif
+
         let duration = Date().timeIntervalSince(start)
         Log.info("App launch took \(String(format: "%.3f", duration))s", category: .performance)
 
@@ -349,6 +355,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         registerNotificationFixtureIfRequested()
         registerBridgePermissionFixtureIfRequested()
         seedDataTemplateInboxFixtureIfRequested()
+        seedStoredContentInboxIfRequested()
         showPWAAppCenterIfRequested(); ScreenshotAnnotationDebugLaunch.presentIfRequested()
         if ProcessInfo.processInfo.arguments.contains("--reset-default-startup-app") {
             UserDefaults.standard.removeObject(forKey: SettingsPreferenceKeys.defaultStartupAppID)

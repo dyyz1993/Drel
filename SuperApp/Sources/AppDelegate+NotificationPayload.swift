@@ -15,7 +15,9 @@ extension AppDelegate {
     ) -> MessagePayload {
         NotificationPayloadMapper.makePayload(
             identifier: identifier,
-            userInfo: userInfo,
+            // A stored-content reference is an object; the mapper keeps
+            // strings, so it travels on as JSON (ADR-0008).
+            userInfo: DrelStoredContent.flattening(userInfo),
             fallbacks: NotificationPayloadMapper.ContentFallbacks(
                 title: content.title,
                 body: content.body,

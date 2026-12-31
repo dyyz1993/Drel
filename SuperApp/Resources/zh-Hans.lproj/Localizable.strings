@@ -302,6 +302,22 @@
 "message.detail.revision" = "状态版本";
 "message.detail.qr_code" = "二维码";
 "message.detail.copy_qr_value" = "复制二维码内容";
+
+/* Stored push content (ADR-0008): the text waits on the gateway */
+"message.stored.kind.markdown" = "Markdown 文档";
+"message.stored.kind.html" = "网页";
+"message.stored.kind.package" = "应用包";
+"message.stored.loading" = "正在从你的网关载入…";
+"message.stored.offline" = "需要联网查看：这条内容还没有下载到本机。";
+"message.stored.gone" = "网关上已经没有这条内容：它被清理了，或者已过期。";
+"message.stored.unauthorized" = "网关没有认出这台设备，请重新配对后再试。";
+"message.stored.invalid" = "内容无法校验或解密，没有显示。";
+"message.stored.package_rejected" = "应用包不符合要求（路径、数量、大小或文件类型），没有安装。";
+"message.stored.no_gateway" = "没有可用的自托管网关，取不回这条内容。";
+"message.stored.ready.package" = "已下载到本机，可以离线打开。";
+"message.stored.open_package" = "打开应用包";
+"message.stored.retry" = "重试";
+"message.stored.page.close" = "关闭";
 "message.action.pending" = "待确认";
 "message.action.approved" = "已通过";
 "message.action.rejected" = "已拒绝";
