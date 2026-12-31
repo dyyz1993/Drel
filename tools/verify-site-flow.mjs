@@ -48,9 +48,14 @@ const read = () => page.ev(`(() => [...document.querySelectorAll(${JSON.stringif
 })))()`);
 const stations = () => page.ev(
   `[...document.querySelectorAll(${JSON.stringify(`${PLAYER} .flow-track .station .name`)})].map(n => n.textContent.trim()).join(' | ')`);
-// The tabs that carry aria-selected, and the tabs whose background differs from every other's.
+// The tabs that carry aria-selected, and the tabs whose background is painted
+// (an unselected tab's `background: none` computes to fully transparent).
 const selected = tabs => tabs.flatMap((t, i) => t.selected === 'true' ? [i] : []);
-const drawn = tabs => tabs.flatMap((t, i) => tabs.every((o, j) => j === i || o.background !== t.background) ? [i] : []);
+const alpha = background => {
+  const match = /^rgba?\(([^)]+)\)$/.exec(background), parts = match ? match[1].split(/[,\s/]+/).filter(Boolean) : [];
+  return !match ? 1 : parts.length === 4 ? Number(parts[3]) : 1;
+};
+const painted = tabs => tabs.flatMap((t, i) => alpha(t.background) > 0 ? [i] : []);
 const described = tabs => `aria-selected=[${tabs.map(t => t.selected).join(', ')}], background=[${tabs.map(t => t.background).join(', ')}]`;
 const choose = async k => {
   await page.ev(`document.querySelector(${JSON.stringify(PLAYER)}).scrollIntoView({ block: 'center' })`);
@@ -69,21 +74,21 @@ try {
     const first = await read();
     check(first.length >= 2, 'the player offers at least two stories', first.map(t => t.text).join(' / '));
     check(selected(first).join() === '0', 'on load the first story is the selected tab', described(first));
-    check(drawn(first).join() === '0', 'on load the highlight is drawn on the first tab', described(first));
+    check(painted(first).join() === '0', 'on load the highlight is drawn on the first tab', described(first));
     const firstStations = await stations();
     await page.shot(`flow-${width}-story-0`);
     for (let k = 1; k < first.length; k++) {
       await choose(k);
       const tabs = await read();
       check(selected(tabs).join() === String(k), `「${tabs[k].text}」chosen: only that tab is selected`, described(tabs));
-      check(drawn(tabs).join() === String(k), `「${tabs[k].text}」chosen: the highlight is drawn on it`, described(tabs));
+      check(painted(tabs).join() === String(k), `「${tabs[k].text}」chosen: the highlight is drawn on it`, described(tabs));
       info(`the stage reads: ${await stations()}`);
       await page.shot(`flow-${width}-story-${k}`);
     }
     await choose(0);
     const back = await read();
     check(selected(back).join() === '0', 'back on the first story: only that tab is selected', described(back));
-    check(drawn(back).join() === '0', 'back on the first story: the highlight is drawn on it', described(back));
+    check(painted(back).join() === '0', 'back on the first story: the highlight is drawn on it', described(back));
     const backStations = await stations();
     check(backStations === firstStations, 'back on the first story: its stations are shown again', backStations);
     // The page's language toggle changes the lang of the nearest [lang] ancestor.
