@@ -18,6 +18,8 @@ final class DrelStoredContentTests: XCTestCase {
         super.setUp()
         defaults = UserDefaults.standard
         SelfHostedPushConfiguration.remove()
+        StubProtocol.handler = nil
+        StubProtocol.script = nil
     }
 
     override func tearDown() {
@@ -384,11 +386,55 @@ final class DrelStoredContentTests: XCTestCase {
 
     // MARK: - Loader
 
+    /// What a gateway on the wire does when `StubProtocol.script` is set:
+    /// hands over one chunk at a time and gives up once the phone stops
+    /// loading. The reader can slow it only by stopping, as with a socket, so
+    /// what was sent says when the reader gave up.
+    private final class StreamScript {
+        let chunk: Data
+        let chunks: Int
+        /// nil: every chunk arrives. Otherwise the connection drops
+        /// instead of the chunk at this index.
+        let dropsAt: Int?
+        private let lock = NSLock()
+        private var delivered = 0
+        private var stopped = false
+        var deliveredBytes: Int {
+            lock.lock(); defer { lock.unlock() }
+            return delivered * chunk.count
+        }
+        var isStopped: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return stopped
+        }
+        init(chunk: Data, chunks: Int, dropsAt: Int? = nil) {
+            self.chunk = chunk
+            self.chunks = chunks
+            self.dropsAt = dropsAt
+        }
+        fileprivate func note() {
+            lock.lock(); defer { lock.unlock() }
+            delivered += 1
+        }
+        fileprivate func noteStopped() {
+            lock.lock(); defer { lock.unlock() }
+            stopped = true
+        }
+    }
+
     private final class StubProtocol: URLProtocol {
         nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+        nonisolated(unsafe) static var script: StreamScript?
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
+            if let script = Self.script {
+                client?.urlProtocol(
+                    self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    cacheStoragePolicy: .notAllowed)
+                deliver(script, index: 0)
+                return
+            }
             guard let handler = Self.handler else { return }
             do {
                 let (response, data) = try handler(request)
@@ -399,7 +445,22 @@ final class DrelStoredContentTests: XCTestCase {
                 client?.urlProtocol(self, didFailWithError: error)
             }
         }
-        override func stopLoading() {}
+        /// One chunk every 20 ms: 400 MiB takes eight seconds when nothing
+        /// stops it, and giving up lands within a chunk of the limit.
+        private func deliver(_ script: StreamScript, index: Int) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + (index == 0 ? 0 : 0.02)) { [weak self] in
+                guard let self, !script.isStopped else { return }
+                if index == script.dropsAt {
+                    self.client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                    return
+                }
+                guard index < script.chunks else { self.client?.urlProtocolDidFinishLoading(self); return }
+                script.note()
+                self.client?.urlProtocol(self, didLoad: script.chunk)
+                self.deliver(script, index: index + 1)
+            }
+        }
+        override func stopLoading() { Self.script?.noteStopped() }
     }
 
     private func stubSession() -> URLSession {
@@ -471,6 +532,58 @@ final class DrelStoredContentTests: XCTestCase {
         guard case .failure(let noGateway) = none else { return XCTFail("expected noGateway, got \(none)") }
         XCTAssertEqual(noGateway, .noGateway)
         XCTAssertNil(asked.url)
+    }
+
+    // MARK: - Loader size limit
+
+    private func failure(of result: Result<DrelStoredContent.Content, DrelStoredContentLoader.Failure>) -> DrelStoredContentLoader.Failure? {
+        if case .failure(let failure) = result { return failure }
+        return nil
+    }
+
+    func testLoaderStopsReadingOnceTheAnswerPassesTheLimit() async throws {
+        let sealed = try sealedMarkdown("# x")
+        let gateway = DrelStoredContentLoader.Gateway(baseURL: try XCTUnwrap(URL(string: "https://push.example.test")), readerToken: String(repeating: "r", count: 43))
+        let mib = 1024 * 1024
+        let limit = 8 * mib
+        // 1 MiB at a time, 400 of them, no Content-Length.
+        let script = StreamScript(chunk: Data(repeating: 0x41, count: mib), chunks: 400)
+        StubProtocol.script = script
+        let result = await DrelStoredContentLoader.load(
+            sealed.reference, store: store(), session: stubSession(), gateway: gateway, privateKey: sealed.privateKey, maxBytes: limit)
+        XCTAssertEqual(failure(of: result), .tooLarge)
+        // The chunk that crosses the line is the last one the gateway gets out.
+        XCTAssertLessThanOrEqual(script.deliveredBytes, limit + mib, "the gateway sent \(script.deliveredBytes) bytes for a limit of \(limit)")
+        for _ in 0..<100 where !script.isStopped {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(script.isStopped, "the request is let go, not left running")
+    }
+
+    func testLoaderTakesAnAnswerExactlyAtTheLimitAndNoByteMore() async throws {
+        let sealed = try sealedMarkdown("# x")
+        let gateway = DrelStoredContentLoader.Gateway(baseURL: try XCTUnwrap(URL(string: "https://push.example.test")), readerToken: String(repeating: "r", count: 43))
+        let body = try answer(sealed)
+        StubProtocol.handler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+        let atLimit = await DrelStoredContentLoader.load(
+            sealed.reference, store: store(), session: stubSession(), gateway: gateway, privateKey: sealed.privateKey, maxBytes: body.count)
+        XCTAssertEqual(try atLimit.get(), .markdown("# x"))
+        let oneLess = await DrelStoredContentLoader.load(
+            sealed.reference, store: store(), session: stubSession(), gateway: gateway, privateKey: sealed.privateKey, maxBytes: body.count - 1)
+        XCTAssertEqual(failure(of: oneLess), .tooLarge)
+    }
+
+    func testLoaderSaysOfflineWhenTheConnectionDropsWhileReading() async throws {
+        let sealed = try sealedMarkdown("# x")
+        let gateway = DrelStoredContentLoader.Gateway(baseURL: try XCTUnwrap(URL(string: "https://push.example.test")), readerToken: String(repeating: "r", count: 43))
+        let script = StreamScript(chunk: Data(repeating: 0x41, count: 16 * 1024), chunks: 400, dropsAt: 3)
+        StubProtocol.script = script
+        let result = await DrelStoredContentLoader.load(
+            sealed.reference, store: store(), session: stubSession(), gateway: gateway, privateKey: sealed.privateKey, maxBytes: 8 * 1024 * 1024)
+        XCTAssertEqual(failure(of: result), .offline)
+        XCTAssertEqual(script.deliveredBytes, 3 * 16 * 1024)
     }
 
     private final class RequestBox {
