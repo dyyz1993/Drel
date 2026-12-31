@@ -71,7 +71,7 @@ Associated Domains 能力。
 ## 参考
 
 - 解析器：`Sources/Runtime/DrelExternalAppLink.swift`（纯函数，有单测）。
-- 处理器：`SuperApp/Sources/AppDelegate.swift` `handleDrelExternalURL`。
+- 处理器：`SuperApp/Sources/Application/AppDelegate+ExternalLinks.swift` `handleDrelExternalURL`。
 - 回归测试：`SuperAppUITests/DeepVerificationTests/`
   `testExternalAppLinkOpensRegisteredAppImmersive` /
   `testExternalAppLinkFailsClosedForUnregisteredApp`。

@@ -121,7 +121,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         XCTAssertTrue(phoneHomeButton.waitForExistence(timeout: 4), "Demo 页应提供「添加到主屏幕」入口")
         // 加号图标是页内 SVG，不会出现在无障碍 label 里；由
         // flow-01-demo-phone-home-entry 截图人工/视觉验收。
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-01-demo-phone-home-entry")
 
         phoneHomeButton.tap()
@@ -131,7 +130,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         let openEntry = app.buttons["打开 Safari 入口页"]
         XCTAssertTrue(openEntry.waitForExistence(timeout: 4))
         XCTAssertTrue(openEntry.isHittable, "半屏弹窗下主按钮应完整可见可点")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-01-guide-popup-open")
 
         app.buttons["关闭引导"].tap()
@@ -154,7 +152,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         XCTAssertTrue(once.waitForExistence(timeout: 3), "面板应有「允许一次」")
         XCTAssertTrue(always.exists, "面板应有「始终允许」")
         XCTAssertTrue(once.frame.minY < always.frame.minY, "「允许一次」必须排在「始终允许」前面")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-02-prompt-order-and-colors")
 
         once.tap()
@@ -166,7 +163,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         locationButton.tap()
         XCTAssertTrue(element("pwa.permission.prompt").waitForExistence(timeout: 6),
                       "「允许一次」后再次调用必须重新弹出授权面板")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-02-second-call-reprompts")
         app.buttons["取消"].tap()
         XCTAssertFalse(element("pwa.permission.prompt").waitForExistence(timeout: 2))
@@ -178,7 +174,6 @@ final class PWAPermissionFlowTests: XCTestCase {
                       "没有「始终允许」授权时权限中心应保持空状态")
         XCTAssertFalse(element("pwa-permission.capability.location").exists, "允许一次不应进入授权列表")
         XCTAssertEqual(app.buttons.matching(identifier: "pwa-permission.revokeAll").count, 0)
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-02-center-empty-after-once")
     }
 
@@ -208,14 +203,12 @@ final class PWAPermissionFlowTests: XCTestCase {
         let locationRow = element("pwa-permission.capability.location")
         XCTAssertTrue(locationRow.waitForExistence(timeout: 4), "始终允许的授权应出现在权限中心列表")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '始终允许'")).firstMatch.exists)
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-03-center-lists-always-grant")
 
         let revoke = app.buttons["pwa-permission.revoke.location"]
         XCTAssertTrue(revoke.waitForExistence(timeout: 3), "授权行应有撤销按钮")
         revoke.tap()
         XCTAssertTrue(element("pwa-permission.revokeConfirm").waitForExistence(timeout: 4), "撤销应弹确认面板")
-        Thread.sleep(forTimeInterval: 0.2)
         attach("flow-03-revoke-confirm-panel")
         app.buttons["pwa-permission.revokeConfirm.cancel"].tap()
         XCTAssertTrue(locationRow.exists, "点取消不应撤销")
@@ -224,7 +217,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         XCTAssertTrue(element("pwa-permission.revokeConfirm").waitForExistence(timeout: 4))
         app.buttons["pwa-permission.revokeConfirm.confirm"].tap()
         XCTAssertTrue(element("pwa-permission.emptyState").waitForExistence(timeout: 4), "撤销后权限中心应回到空状态")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-03-center-empty-after-revoke")
 
         // 撤销后再次调用回到授权面板。
@@ -238,7 +230,6 @@ final class PWAPermissionFlowTests: XCTestCase {
                 loc.tap()
                 XCTAssertTrue(element("pwa.permission.prompt").waitForExistence(timeout: 6),
                               "撤销授权后再次调用应重新弹面板")
-                Thread.sleep(forTimeInterval: 0.4)
                 attach("flow-03-reprompt-after-revoke")
             }
         }
@@ -294,7 +285,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         XCTAssertFalse(element("pwa.permission.prompt").waitForExistence(timeout: 3),
                        "「始终允许」必须活过重启：冷启动后不得再弹授权面板")
         XCTAssertTrue(result.waitForExistence(timeout: 10), "重启后应直接返回坐标")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-05-always-grant-survives-relaunch")
 
         // 权限中心同样仍应列出该授权（账本持久化的第二重证据）
@@ -302,7 +292,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         openPermissionCenter()
         XCTAssertTrue(element("pwa-permission.capability.location").waitForExistence(timeout: 4),
                       "重启后权限中心仍应列出「始终允许」授权")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-05-center-still-lists-grant-after-relaunch")
     }
 
@@ -323,7 +312,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         XCTAssertTrue(element("pwa-permission.emptyState").waitForExistence(timeout: 4),
                       "没有始终允许授权时页面保持空状态")
         XCTAssertEqual(app.tabBars.count, 0, "权限与能力页必须全屏，不带底部 tab")
-        Thread.sleep(forTimeInterval: 0.4)
         attach("flow-04-prompt-entry-opens-fullscreen-center")
 
         // 模态全屏呈现时本页是导航根页面：必须有左上角关闭按钮，否则用户
@@ -336,7 +324,6 @@ final class PWAPermissionFlowTests: XCTestCase {
         XCTAssertTrue(app.webViews.buttons["获取当前位置"].waitForExistence(timeout: 8)
                       || element("pwaHome.app.com.webbridgekit.fixture.permissions").waitForExistence(timeout: 8),
                       "关闭后应回到调用方")
-        Thread.sleep(forTimeInterval: 0.3)
         attach("flow-04-closed-back-to-caller")
     }
 }

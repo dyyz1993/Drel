@@ -53,7 +53,8 @@ extension ControllersShowcaseViewController: UITableViewDataSource, UITableViewD
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch Section(rawValue: section)! {
+        guard let kind = Section(rawValue: section) else { return 0 }
+        switch kind {
         case .overview: return 1
         case .controllers: return controllers.count
         case .actions: return 2
@@ -61,7 +62,8 @@ extension ControllersShowcaseViewController: UITableViewDataSource, UITableViewD
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch Section(rawValue: section)! {
+        guard let kind = Section(rawValue: section) else { return nil }
+        switch kind {
         case .overview: return "Overview"
         case .controllers: return "Common Controllers"
         case .actions: return "Actions"
@@ -69,7 +71,8 @@ extension ControllersShowcaseViewController: UITableViewDataSource, UITableViewD
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch Section(rawValue: indexPath.section)! {
+        guard let kind = Section(rawValue: indexPath.section) else { return UITableViewCell() }
+        switch kind {
         case .overview:
             let cell = tableView.dequeueReusableCell(withIdentifier: "ControllerCell", for: indexPath) as! ControllerCell
             cell.configure(name: "Controllers Module", description: "Reusable view controllers for common UI patterns.")

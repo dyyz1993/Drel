@@ -81,8 +81,9 @@ final class ScreenshotAnnotationMarkerBadgeView: UIView {
 
     override func draw(_ rect: CGRect) {
         accessibilityLabel = L10n.tr("annotation.note.badge", index)
+        guard let context = UIGraphicsGetCurrentContext() else { return }
         ScreenshotAnnotationMarkers.draw(index, at: CGPoint(x: bounds.midX, y: bounds.midY),
                                          diameter: ScreenshotAnnotation.markerDiameter,
-                                         selected: false, in: UIGraphicsGetCurrentContext()!)
+                                         selected: false, in: context)
     }
 }

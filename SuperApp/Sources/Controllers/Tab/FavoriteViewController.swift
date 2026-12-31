@@ -35,6 +35,7 @@ class FavoriteViewController: BaseViewController<FavoriteViewModel> {
     }()
 
     private let loadingView = LoadingView()
+    private let refreshControl = UIRefreshControl()
 
     // MARK: - Properties
 
@@ -104,7 +105,6 @@ class FavoriteViewController: BaseViewController<FavoriteViewModel> {
 
     private func setupGestures() {
         // 下拉刷新
-        let refreshControl = UIRefreshControl()
         refreshControl.addTarget(self, action: #selector(refreshData), for: .valueChanged)
         tableView.refreshControl = refreshControl
 
@@ -116,7 +116,7 @@ class FavoriteViewController: BaseViewController<FavoriteViewModel> {
     // MARK: - Bind ViewModel
 
     override func bindViewModel() {
-        let refresh = tableView.refreshControl!.rx.controlEvent(.valueChanged)
+        let refresh = refreshControl.rx.controlEvent(.valueChanged)
             .map { _ in () }
             .asDriver(onErrorJustReturn: ())
 

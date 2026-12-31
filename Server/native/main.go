@@ -4,11 +4,9 @@ package main
 
 import (
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
@@ -23,9 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,344 +63,6 @@ type config struct {
 	GatewayPrivateKey string
 	AdminAPIKey       string
 	Content           contentLimits
-}
-
-type registration struct {
-	DeviceToken         string `json:"deviceToken"`
-	DeviceKey           string `json:"deviceKey"`
-	EncryptionPublicKey string `json:"encryptionPublicKey"`
-	Platform            string `json:"platform,omitempty"`
-	AppVersion          string `json:"appVersion,omitempty"`
-	// SourceChannel is assigned by this relay from its own public URL. It is
-	// never accepted from a sender and exists only for Drel's local inbox view.
-	SourceChannel string `json:"sourceChannel,omitempty"`
-	// Reader fetches this device's stored content (ADR-0008). Issued at
-	// registration and shown to the phone nowhere but the registration answer.
-	Reader string `json:"reader,omitempty"`
-}
-
-type pairing struct{ Expiry time.Time }
-type rateBucket struct {
-	Started time.Time
-	Count   int
-}
-
-type store struct {
-	mu            sync.Mutex
-	registrations map[string]registration
-	pairings      map[string]pairing
-	rates         map[string]rateBucket
-	dataFile      string
-}
-
-func newStore(dataDir string) (*store, error) {
-	if err := os.MkdirAll(dataDir, 0700); err != nil {
-		return nil, err
-	}
-	s := &store{registrations: map[string]registration{}, pairings: map[string]pairing{}, rates: map[string]rateBucket{}, dataFile: filepath.Join(dataDir, "drel-registrations.json")}
-	if data, err := os.ReadFile(s.dataFile); err == nil {
-		if err := json.Unmarshal(data, &s.registrations); err != nil {
-			return nil, fmt.Errorf("read registrations: %w", err)
-		}
-	}
-	return s, nil
-}
-
-type gatewaySigner struct {
-	id         string
-	name       string
-	baseURL    string
-	keyID      string
-	privateKey ed25519.PrivateKey
-	publicKey  ed25519.PublicKey
-}
-
-type gatewayStore struct {
-	mu        sync.Mutex
-	manifests map[string]map[string]any
-	dataFile  string
-	signer    *gatewaySigner
-}
-
-func newGatewayStore(dataDir string, c config) (*gatewayStore, error) {
-	if err := os.MkdirAll(dataDir, 0700); err != nil {
-		return nil, err
-	}
-	gs := &gatewayStore{
-		manifests: map[string]map[string]any{},
-		dataFile:  filepath.Join(dataDir, "html-apps.json"),
-	}
-	if data, err := os.ReadFile(gs.dataFile); err == nil {
-		var list []map[string]any
-		if err := json.Unmarshal(data, &list); err == nil {
-			for _, item := range list {
-				if id, ok := item["appId"].(string); ok && id != "" {
-					gs.manifests[id] = item
-				}
-			}
-		}
-	}
-	if c.GatewayKeyID != "" && c.GatewayPrivateKey != "" {
-		seed, err := base64.RawURLEncoding.DecodeString(c.GatewayPrivateKey)
-		if err == nil && len(seed) == 32 {
-			priv := ed25519.NewKeyFromSeed(seed)
-			pub := priv.Public().(ed25519.PublicKey)
-			baseURL := c.GatewayPublicURL
-			if baseURL == "" {
-				baseURL = c.PublicURL
-			}
-			gs.signer = &gatewaySigner{
-				id:         c.GatewayID,
-				name:       c.GatewayName,
-				baseURL:    baseURL,
-				keyID:      c.GatewayKeyID,
-				privateKey: priv,
-				publicKey:  pub,
-			}
-		} else {
-			log.Printf("gateway private key invalid: must be 32-byte Base64URL seed")
-		}
-	}
-	return gs, nil
-}
-
-func (gs *gatewayStore) signLocked(m map[string]any) (map[string]any, error) {
-	if gs.signer == nil {
-		return nil, errors.New("gateway signing key is not configured")
-	}
-	unsigned := make(map[string]any, len(m))
-	for k, v := range m {
-		// The phone rebuilds the signed payload from its decoded model, which
-		// has no "authorization" field; signing it broke verification there.
-		if k != "signature" && k != "authorization" {
-			unsigned[k] = v
-		}
-	}
-	// json.Marshal on map[string]any deterministically sorts keys in lexicographical order.
-	canonical, err := json.Marshal(unsigned)
-	if err != nil {
-		return nil, fmt.Errorf("canonical json: %w", err)
-	}
-	sig := ed25519.Sign(gs.signer.privateKey, canonical)
-	sigValue := base64.RawURLEncoding.EncodeToString(sig)
-
-	signed := make(map[string]any, len(unsigned)+1)
-	for k, v := range unsigned {
-		signed[k] = v
-	}
-	// Serve the authorization block alongside the signed document; it is read
-	// by the OAuth layer and is intentionally outside the signature.
-	if auth, ok := m["authorization"]; ok {
-		signed["authorization"] = auth
-	}
-	signed["signature"] = map[string]any{
-		"algorithm": "ed25519",
-		"keyId":     gs.signer.keyID,
-		"value":     sigValue,
-	}
-	return signed, nil
-}
-
-func (gs *gatewayStore) save(m map[string]any) (map[string]any, error) {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	appID, _ := m["appId"].(string)
-	if appID == "" {
-		return nil, errors.New("appId is required")
-	}
-	name, _ := m["name"].(string)
-	if name == "" {
-		return nil, errors.New("name is required")
-	}
-	startURL, _ := m["startURL"].(string)
-	if startURL == "" {
-		return nil, errors.New("startURL is required")
-	}
-
-	signed, err := gs.signLocked(m)
-	if err != nil {
-		return nil, err
-	}
-
-	previous := gs.manifests[appID]
-	// Persist the unsigned document (consistent with Swift storage)
-	unsigned := make(map[string]any, len(signed))
-	for k, v := range signed {
-		if k != "signature" {
-			unsigned[k] = v
-		}
-	}
-	gs.manifests[appID] = unsigned
-	if err := gs.persistLocked(); err != nil {
-		gs.manifests[appID] = previous
-		return nil, err
-	}
-	return signed, nil
-}
-
-func (gs *gatewayStore) persistLocked() error {
-	list := make([]map[string]any, 0, len(gs.manifests))
-	keys := make([]string, 0, len(gs.manifests))
-	for k := range gs.manifests {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		list = append(list, gs.manifests[k])
-	}
-	data, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(gs.dataFile, data, 0600)
-}
-
-func (gs *gatewayStore) list() ([]map[string]any, error) {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	keys := make([]string, 0, len(gs.manifests))
-	for k := range gs.manifests {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	res := make([]map[string]any, 0, len(keys))
-	for _, k := range keys {
-		item := gs.manifests[k]
-		if gs.signer != nil {
-			signed, err := gs.signLocked(item)
-			if err != nil {
-				return nil, err
-			}
-			res = append(res, signed)
-		} else {
-			res = append(res, item)
-		}
-	}
-	return res, nil
-}
-
-func (gs *gatewayStore) get(appID string) (map[string]any, bool, error) {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	item, ok := gs.manifests[appID]
-	if !ok {
-		return nil, false, nil
-	}
-	if gs.signer != nil {
-		signed, err := gs.signLocked(item)
-		if err != nil {
-			return nil, true, err
-		}
-		return signed, true, nil
-	}
-	return item, true, nil
-}
-
-func (gs *gatewayStore) remove(appID string) bool {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	if _, ok := gs.manifests[appID]; !ok {
-		return false
-	}
-	delete(gs.manifests, appID)
-	_ = gs.persistLocked()
-	return true
-}
-
-func (s *store) saveLocked() error {
-	data, err := json.Marshal(s.registrations)
-	if err != nil {
-		return err
-	}
-	tmp := s.dataFile + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.dataFile)
-}
-
-func (s *store) issue(ip string) (string, time.Time, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for digest, ticket := range s.pairings {
-		if !ticket.Expiry.After(now) {
-			delete(s.pairings, digest)
-		}
-	}
-	bucket := s.rates[ip]
-	if bucket.Started.IsZero() || now.Sub(bucket.Started) >= time.Minute {
-		bucket = rateBucket{Started: now}
-	}
-	if bucket.Count >= 6 {
-		return "", time.Time{}, errors.New("pairing requests are rate limited; try again shortly")
-	}
-	bucket.Count++
-	s.rates[ip] = bucket
-	if len(s.pairings) >= 256 {
-		return "", time.Time{}, errors.New("too many outstanding pairing tickets; try again shortly")
-	}
-	raw := make([]byte, 24)
-	if _, err := rand.Read(raw); err != nil {
-		return "", time.Time{}, err
-	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
-	expiry := now.Add(10 * time.Minute)
-	s.pairings[digestToken(token)] = pairing{Expiry: expiry}
-	return token, expiry, nil
-}
-
-func (s *store) consume(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	digest := digestToken(token)
-	ticket, ok := s.pairings[digest]
-	delete(s.pairings, digest)
-	return ok && ticket.Expiry.After(time.Now())
-}
-
-func (s *store) register(r registration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.registrations[r.DeviceKey] = r
-	return s.saveLocked()
-}
-func (s *store) recipient(key string) (registration, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.registrations[key]
-	return r, ok
-}
-
-// recipientByReader finds the registration a reader token belongs to.
-func (s *store) recipientByReader(reader string) (registration, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, r := range s.registrations {
-		if r.Reader != "" && subtle.ConstantTimeCompare([]byte(r.Reader), []byte(reader)) == 1 {
-			return r, true
-		}
-	}
-	return registration{}, false
-}
-func (s *store) unregister(deviceToken, key string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.registrations[key]
-	if !ok || r.DeviceToken != deviceToken {
-		return false, nil
-	}
-	delete(s.registrations, key)
-	return true, s.saveLocked()
-}
-func digestToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return fmt.Sprintf("%x", sum[:])
 }
 
 type envelope struct {
@@ -1211,6 +869,10 @@ func (s *server) htmlApps(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		signed, err := s.gateway.save(payload)
+		if errors.Is(err, errManifestPersistence) {
+			writeError(w, http.StatusInternalServerError, errManifestPersistence.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -1246,7 +908,12 @@ func (s *server) htmlAppDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "Invalid or missing API key")
 			return
 		}
-		if !s.gateway.remove(appID) {
+		removed, err := s.gateway.remove(appID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "manifest could not be removed")
+			return
+		}
+		if !removed {
 			writeError(w, http.StatusNotFound, "HTML app manifest not found: "+appID)
 			return
 		}
@@ -1529,9 +1196,9 @@ func (s *server) servePairingPage(w http.ResponseWriter, r *http.Request) {
 	configurationURL := "drel://self-hosted-push?server=" + url.QueryEscape(s.cfg.PublicURL) + "&token=" + token
 	if r.URL.Query().Get("format") == "json" {
 		writeJSON(w, 200, map[string]any{
-			"schema":          "drel.self-hosted-pairing.v1",
-			"pairingToken":    token,
-			"expiresAt":       expiry.UTC().Format(time.RFC3339),
+			"schema":           "drel.self-hosted-pairing.v1",
+			"pairingToken":     token,
+			"expiresAt":        expiry.UTC().Format(time.RFC3339),
 			"configurationURL": configurationURL,
 		})
 		return
