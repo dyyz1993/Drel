@@ -187,12 +187,14 @@
       copy = COPY[languageOf(owner)];
       story = copy.stories[storyIndex];
       root.querySelector(".stories").setAttribute("aria-label", copy.tabsLabel);
-      tabs.forEach((t, k) => { t.textContent = copy.stories[k].name; t.setAttribute("aria-selected", String(k === storyIndex)); });
+      tabs.forEach((t, k) => { t.textContent = copy.stories[k].name; });
       drelName.textContent = copy.drel.name; drelTag.textContent = copy.drel.tag; drelBubble.innerHTML = copy.drel.bubble;
       root.querySelector("summary").textContent = copy.details;
     }
     function loadStory(i) {
       storyIndex = i; story = copy.stories[i];
+      // 胶囊高亮只认 aria-selected（flow.css）：换了故事，选中态要跟着换
+      tabs.forEach((t, k) => t.setAttribute("aria-selected", String(k === i)));
       root.classList.remove("playing");
       setState("idle");
       track.innerHTML = stationHTML(story);
