@@ -375,3 +375,42 @@ with the pairing's reader token`, covers the whole path with
   fetching and rendering it. The app does not read `contentRef` yet; that is
   the client change that follows, and the Go relay gets the same contract in
   its own change.
+
+## The template's wrangler build (2026-12-31, hotfix after #198)
+
+Found by running `wrangler dev` on main `f79b0a6`: the custom build
+(`build.command` in `infra/cloudflare/drel-private/wrangler.jsonc`, added
+by #198 to copy the figure's `flow.js` and `flow.css` into `public/`) said
+`../../docs/site/assets/…` — two directories up from the template, which
+is `infra/docs`, not the site. Every `wrangler dev`, `wrangler deploy` and
+Deploy button run stopped at the copy ("No such file or directory"). The
+drel.app one-click route was not affected: its snapshot carries the figure
+by its own module (`drel-deploy/bootstrap.js`).
+
+- `node --test test/*.test.js` in `infra/cloudflare/drel-private` (Node
+  24): **11/11** — the ten gateway cases and the new
+  `test/build.test.js`, which runs `build.command` from the template
+  directory and checks `public/flow.js` and `public/flow.css` exist and
+  equal the site's, and `public/qr.js` exists. Bad sample first: with the
+  command as #198 wrote it the test fails on the same `cp` errors.
+- `npx wrangler deploy --dry-run --outdir …`: exit 0, custom build runs,
+  `Total Upload: 66.32 KiB / gzip: 19.97 KiB`.
+- `npx wrangler dev --local --port 8799` with a throwaway
+  `PAIRING_SECRET`: `/health` `{"status":"ok","relay":"managed-encrypted"}`
+  (with `DREL_MANAGED_RELAY=1`), `/flow.js` `200 text/javascript` 26729
+  bytes, `/flow.css` `200 text/css` 12447, `/qr.js` `200` 56694.
+- Against that local gateway, the stored-content round trip a self-hoster
+  can run without a phone (`live-stored-content.mjs`, kept with the
+  rollout evidence): **12 passed, 0 failed** — descriptor
+  `contentPath=/api/v1/content/{id}`, `contentMaxBytes=8388608`; pairing,
+  gateway document with a 43-character reader, registration;
+  `POST /self-hosted/content` → `contentRef` (22-char id, 4155 bytes);
+  `GET` → `drel.content.v1`, opened with the device's key to the markdown
+  sent, `bytes` and `sha256` equal to the reference; another device's
+  reader 404, a made-up reader 401, no reader 401, unknown id 404; a push
+  reported `502` through the managed relay stand-in rather than "sent".
+- CI: the Repository Conventions job now runs
+  `node --test test/*.test.js` in the template directory, so the gateway's
+  own tests and its build run on every pull request.
+- Not verified: a Deploy button run on Cloudflare's own build environment
+  (same command, same working directory by its documentation — inferred).

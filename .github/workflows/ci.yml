@@ -827,6 +827,14 @@ jobs:
           npm ci --prefix infra/cloudflare/drel-private --no-fund --no-audit
           node --test infra/cloudflare/drel-deploy/provision.test.mjs
 
+      # The private gateway itself — its routes in workerd, and the build
+      # wrangler runs from the template directory. That build was broken by
+      # #198 on 2026-12-31 and nothing in CI ran it: `wrangler dev` and the
+      # Deploy button failed at a copy until a local run noticed.
+      - name: Private gateway (workerd, no account)
+        run: node --test test/*.test.js
+        working-directory: infra/cloudflare/drel-private
+
       # The lab page is loaded from the site, so its behaviour is checked by
       # running its real script against a scripted host: no browser needed.
       - name: SDK Lab page behaviour (Node, no browser)
