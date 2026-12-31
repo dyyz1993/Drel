@@ -85,12 +85,12 @@ extension AppDelegate {
         registerNotificationFixtureIfRequested()
         registerBridgePermissionFixtureIfRequested()
         seedDataTemplateInboxFixtureIfRequested()
+        seedStoredContentInboxIfRequested()
         showPWAAppCenterIfRequested(); ScreenshotAnnotationDebugLaunch.presentIfRequested()
         if ProcessInfo.processInfo.arguments.contains("--reset-default-startup-app") {
             UserDefaults.standard.removeObject(forKey: SettingsPreferenceKeys.defaultStartupAppID)
         }
         #endif
-        seedStoredContentInboxIfRequested()
 
         #if DEBUG
         // Dev-loop hook: the production launch flow never re-registers an
