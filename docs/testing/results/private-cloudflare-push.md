@@ -510,8 +510,23 @@ chosen the stage showed it, and the highlight stayed on the first tab.
     highlight; it was corrected on the same branch. That run had also gone
     green on a failing check, because `tee` gave the step its own exit
     status; the step runs under `pipefail` now.
-- Not verified: the Safari engine, the cloud browser (none of its sessions
-  would launch), and the live pages after the deployment.
+- The cloud browser launched instances again at 12:34 UTC; the same check,
+  from the development Mac, read **11 passed, 2 failed** on the unfixed
+  site — the runner's readings, line for line.
+- Live after the deployment (run 52968477725, from `d7e43db`, the head of
+  the pull request, whose tree is main `b816e84`'s): `/assets/flow.js` is
+  26845 bytes, byte-identical to the file on main, with the fix in it and
+  no trace of the old line. Through the cloud browser against drel.app:
+  **13 passed, 0 failed** at 430 and 1280 px — `aria-selected=[false,
+  true]` with「Publish an app」chosen, the second tab painted.
+- A gateway's own pairing page does not take it from the site. The second
+  gateway's `/flow.js`, fetched on 2026-12-31 after the deployment, is
+  26729 bytes, byte-identical to the file before the fix: a gateway keeps
+  the copy it was deployed with. The site's deployment rebuilt the snapshot
+  the one-click route uploads, so a gateway deployed from now on carries
+  the fixed file (by how the snapshot is built — not deployed again to
+  see).
+- Not verified: the Safari engine.
 
 ## Stored content, live (2026-12-31)
 
