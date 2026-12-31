@@ -1,4 +1,4 @@
-export function pairingPage(setup = "") {
+export function pairingPage(setup = "", viaRelay = false) {
   const nonce = crypto.randomUUID();
   return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,7 +35,7 @@ ${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤
 <small>请使用密码管理器保存此密钥。以后可在上方 Worker 地址重新生成配对码。不要分享或放进 MCP 客户端。</small>
 <textarea readonly rows="2" aria-label="配对密钥" id="owner"></textarea></details>` : ""}
 <form ${setup ? "hidden" : ""}>
-<p>核对上方域名，输入部署时设置的配对密钥。配对后，设备令牌和公钥将注册到 Drel 官方加密转发服务。</p>
+<p>核对上方域名，输入部署时设置的配对密钥。配对后，设备令牌和公钥${viaRelay ? "将注册到 Drel 官方加密转发服务" : "只保存在这个 Worker 里；通知由它加密后直达 Apple，Drel 官方服务不接触消息"}。</p>
 <label>配对密钥 · PAIRING_SECRET<input type="password" autocomplete="off" required minlength="32" maxlength="128"></label>
 <button>生成一次性配对码</button>
 </form>
@@ -143,7 +143,7 @@ async function publishSample(publisher){
 function connected(ticket){
   clearCode();
   find("#title").textContent="iPhone 已配对";
-  info.textContent="已通过官方加密转发服务注册。";
+  info.textContent=${JSON.stringify(viaRelay ? "已通过官方加密转发服务注册。" : "已在本 Worker 注册，通知直达 Apple。")};
   find("#endpoints").value=["/push","/api/v1/events/pull","/api/v1/events/wait"]
     .map(path=>base+path).join("\\n");
   find("#token").value=ticket.waitToken;

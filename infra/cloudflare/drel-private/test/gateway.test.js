@@ -24,10 +24,14 @@ function decrypt(encoded) {
   return JSON.parse(Buffer.concat([decipher.update(data.subarray(12, -16)), decipher.final()]));
 }
 
-function setup(t, outboundService, pairingSecret = secret) {
+// The relay binding keeps a gateway on managed delivery; without it the
+// gateway delivers to APNs itself (ADR-0007), which is the default.
+const relay = { DREL_MANAGED_RELAY: "1" };
+
+function setup(t, outboundService, pairingSecret = secret, extra = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [cfg.main, "src/envelope.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
-    compatibilityFlags: cfg.compatibility_flags, bindings: { PAIRING_SECRET: pairingSecret },
+    modules: [cfg.main, "src/envelope.js", "src/apns.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
+    compatibilityFlags: cfg.compatibility_flags, bindings: { PAIRING_SECRET: pairingSecret, ...extra },
     durableObjects: { GATEWAY: { className: "PrivateGateway", useSQLite: true } },
     outboundService
   }));
@@ -67,7 +71,7 @@ test("private pairing, encrypted delivery, isolated long poll and revoke", async
         return Response.json({ removed: true });
       default: throw Error("Unknown upstream");
     }
-  });
+  }, secret, relay);
   const pair = "/self-hosted/pairings";
   const register = "/self-hosted/register";
   const wait = "/api/v1/events/wait";
@@ -139,7 +143,7 @@ test("replacement invalidates a ticket and a relay redirect fails closed", async
   const call = setup(t, async req => {
     calls.push(req.url);
     return Response.redirect("https://example.org/", 307);
-  });
+  }, secret, relay);
   const pair = () => call("/self-hosted/pairings", null, secret).then(r => r.json());
   const stale = await pair();
   const current = await pair();
@@ -168,7 +172,7 @@ test("one pairing publishes, verifies, installs, updates and revokes a private o
     assert.deepEqual(Object.keys(body), ["drelEnvelope"]);
     notifications.push(decrypt(body.drelEnvelope));
     return Response.json({ code: 200 }, { status: failDelivery ? 503 : 200 });
-  });
+  }, secret, relay);
   const get = (path, token) => call(path, undefined, token, "GET");
   const mcp = (token, method, params) => call("/mcp", { jsonrpc: "2.0", id: 1, method, params }, token);
   const gateway = "/api/v1/gateway";
@@ -291,7 +295,7 @@ test("paired sample uses the publisher, retries a failed notification and preser
     assert.match(request.url, /\/deliveries\//);
     assert.equal(decrypt(JSON.parse(text).drelEnvelope).title, "出发清单");
     return Response.json({ code: 200 }, { status: ++sent === 1 ? 503 : 200 });
-  });
+  }, secret, relay);
   const path = "/self-hosted/sample";
   const ticket = await (await call("/self-hosted/pairings", null, secret)).json();
   const { publishToken, waitToken, pairingToken } = ticket;
@@ -323,4 +327,135 @@ test("paired sample uses the publisher, retries a failed notification and preser
   assert.equal((await (await sample()).json()).result.isError, true);
   assert.equal((await catalog())[0].cache.version, "2");
   assert.equal(sent, 3);
+});
+
+const { opaqueAPNsPayload, deliveryFailure, providerToken } = await import("../src/apns.js");
+const { opaqueAPNsPayload: officialPayload } = await import("../../drel-api-proxy/src/managed-push.js");
+const faucet = "https://api.drel.app/managed-push/apns-token";
+const grantBody = (token, now) => ({ schema: "drel.apns-provider-token.v1", token, topic: "com.webbridgekit.superapp",
+  host: "https://api.push.apple.com", issuedAt: now, expiresAt: now + 3600 });
+
+test("the APNs request a private gateway sends is the official service's, field for field", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const envelope = Buffer.from(JSON.stringify({ schema: "drel.push-envelope.v1", messageID: "parity-message",
+    createdAt: now, expiresAt: now + 300, ephemeralPublicKey: Buffer.alloc(32, 7).toString("base64url"),
+    ciphertext: Buffer.alloc(28, 9).toString("base64url") })).toString("base64url");
+  assert.deepEqual(opaqueAPNsPayload(envelope, "parity-message"), officialPayload(envelope));
+});
+
+test("the token grant is refreshed with ten minutes left and kept while the service is down", async () => {
+  const now = 1_000_000;
+  const grant = grantBody("h.c.s", now);
+  let calls = 0;
+  const service = (status, body) => async () => { calls++; return Response.json(body, { status }); };
+  // Fresh enough: no request at all.
+  assert.equal(await providerToken({}, grant, { now: now + 100, fetchImpl: service(200, grantBody("h.c.s2", now)) }), grant);
+  assert.equal(calls, 0);
+  // Ten minutes left: one request, the new grant.
+  assert.equal((await providerToken({}, grant, { now: now + 3600 - 500, fetchImpl: service(200, grantBody("h.c.s2", now)) })).token, "h.c.s2");
+  assert.equal(calls, 1);
+  // The service is down: the current grant carries on until its last minute, then nothing.
+  assert.equal(await providerToken({}, grant, { now: now + 3600 - 500, fetchImpl: service(503, {}) }), grant);
+  assert.equal(await providerToken({}, grant, { now: now + 3600 - 30, fetchImpl: service(503, {}) }), null);
+  assert.equal(await providerToken({}, undefined, { now, fetchImpl: service(503, {}) }), null);
+  // An answer that is not a usable grant is refused: another host, already expired, not a JWT.
+  for (const bad of [{ ...grant, host: "https://evil.example" }, { ...grant, expiresAt: now + 30 }, { ...grant, token: "no" }]) {
+    assert.equal(await providerToken({}, undefined, { now, fetchImpl: service(200, bad) }), null);
+  }
+  // Apple's answers, as a sender sees them.
+  assert.deepEqual(deliveryFailure(410), [410, "APNs no longer accepts this device token; pair the device again"]);
+  assert.equal(deliveryFailure(400)[0], 410);
+  assert.equal(deliveryFailure(429)[0], 429);
+  assert.equal(deliveryFailure(403)[0], 502);
+  assert.equal(deliveryFailure(503)[0], 502);
+});
+
+test("a gateway on direct delivery reaches Apple itself and never contacts the official relay", async t => {
+  const upstream = [];
+  const apples = [];
+  let faucetCalls = 0;
+  let faucetDown = false;
+  const appleAnswers = [200, 200, 403, 200, 410, 429, 200];
+  const call = setup(t, async request => {
+    const url = new URL(request.url);
+    if (url.href === faucet) {
+      upstream.push("token service");
+      faucetCalls++;
+      return faucetDown ? new Response(null, { status: 503 }) : Response.json(grantBody("header.claims." + faucetCalls, Math.floor(Date.now() / 1000)));
+    }
+    // Anything else leaving this Worker must be the request to Apple.
+    assert.equal(url.origin, "https://api.push.apple.com");
+    upstream.push("APNs");
+    const raw = await request.text();
+    apples.push({ headers: [...request.headers], body: JSON.parse(raw), raw });
+    return new Response(null, { status: appleAnswers.shift() });
+  });
+  const get = path => call(path, undefined, undefined, "GET");
+  assert.equal((await (await get("/health")).json()).relay, "apns-direct");
+  const descriptor = await (await get("/.well-known/drel-push.json")).json();
+  assert.equal(descriptor.delivery, "apns-direct");
+  assert.equal(descriptor.relay, faucet);
+  assert.match(await (await get("/self-hosted/pair")).text(), /只保存在这个 Worker 里/);
+  const { pairingToken, waitToken } = await call("/self-hosted/pairings", null, secret).then(r => r.json());
+  assert.equal((await call("/self-hosted/register", { deviceKey, deviceToken, encryptionPublicKey, pairingToken })).status, 200);
+  // Registering touched nothing upstream: the device token lives here only.
+  assert.deepEqual(upstream, []);
+  const message = { deviceKey, title: "直达", body: "不经官方" };
+  const first = await call("/push", message);
+  assert.equal(first.status, 200, await first.text());
+  // One token fetch, then one request to Apple carrying it.
+  assert.deepEqual(upstream, ["token service", "APNs"]);
+  const sent = apples[0];
+  assert.equal(sent.headers.find(([k]) => k === "authorization")[1], "bearer header.claims.1");
+  assert.equal(sent.headers.find(([k]) => k === "apns-topic")[1], "com.webbridgekit.superapp");
+  assert.equal(sent.headers.find(([k]) => k === "apns-push-type")[1], "alert");
+  assert.equal(sent.headers.find(([k]) => k === "apns-priority")[1], "10");
+  assert.equal(sent.body.aps.alert.title, "加密消息");
+  assert.equal(sent.body.aps["mutable-content"], 1);
+  assert.equal(sent.body.title, "");
+  assert.equal(sent.body.body, "");
+  assert.equal(sent.body.messageId, JSON.parse(Buffer.from(sent.body.drelEnvelope, "base64url")).messageID);
+  assert.doesNotMatch(sent.raw, /直达|不经官方|deviceKey|pairingToken|waitToken/);
+  const plain = decrypt(sent.body.drelEnvelope);
+  assert.equal(plain.title, "直达");
+  assert.equal(plain.body, "不经官方");
+  assert.equal(plain.drelSourceChannel, "drel.selfhosted." + origin);
+  // The next message reuses the token.
+  assert.equal((await call("/push", message)).status, 200);
+  assert.equal(faucetCalls, 1);
+  // Apple stops honouring the token: one refresh, then the message goes out.
+  assert.equal((await call("/push", message)).status, 200);
+  assert.equal(faucetCalls, 2);
+  assert.equal(apples.at(-1).headers.find(([k]) => k === "authorization")[1], "bearer header.claims.2");
+  // Apple's other answers reach the sender as status codes, never as bodies.
+  const gone = await call("/push", message);
+  assert.equal(gone.status, 410);
+  assert.match(await gone.text(), /pair the device again/);
+  assert.equal((await call("/push", message)).status, 429);
+  // The token service is down and the cached token is still good: delivery carries on.
+  faucetDown = true;
+  assert.equal((await call("/push", message)).status, 200);
+  // Receipts and revocation work as on managed delivery, and nothing goes upstream for them.
+  assert.equal((await (await call("/api/v1/events/pull", null, waitToken)).json()).status, "accepted");
+  assert.equal((await call("/unregister", { key: deviceKey, deviceToken })).status, 200);
+  assert.equal((await call("/push", message)).status, 404);
+  assert.equal(upstream.filter(x => x === "APNs").length, 7);
+  assert.equal(upstream.length, 9);
+});
+
+test("publishing an offline app on direct delivery notifies through Apple alone", async t => {
+  const apples = [];
+  const call = setup(t, async request => {
+    const url = new URL(request.url);
+    if (url.href === faucet) return Response.json(grantBody("h.c.s", Math.floor(Date.now() / 1000)));
+    assert.equal(url.origin, "https://api.push.apple.com");
+    apples.push(decrypt(JSON.parse(await request.text()).drelEnvelope));
+    return new Response(null, { status: 200 });
+  });
+  const { pairingToken, publishToken } = await call("/self-hosted/pairings", null, secret).then(r => r.json());
+  assert.equal((await call("/self-hosted/register", { deviceKey, deviceToken, encryptionPublicKey, pairingToken })).status, 200);
+  const sample = await call("/self-hosted/sample", null, publishToken);
+  assert.equal((await sample.json()).result.structuredContent.notification, "accepted");
+  assert.equal(apples.length, 1);
+  assert.equal(apples[0].title, "出发清单");
 });

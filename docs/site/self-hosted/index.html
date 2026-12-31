@@ -83,7 +83,7 @@
           <button id="cf-language" type="button" hidden>中文</button>
         </div>
         <h1 id="cf-title" data-zh="扫码连接推送与应用">One scan for push and apps.</h1>
-        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待，Drel 官方转发加密通知到 Apple。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Drel forwards encrypted notifications to Apple.</p>
+        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待。通知由你的 Worker 加密后直达 Apple，Drel 官方只按小时发放 APNs 令牌，不接触消息。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Your Worker sends the encrypted notification to Apple itself; Drel only issues its hourly APNs token and never sees a message.</p>
         <form id="cf-authorize" method="post" action="/deploy/start" hidden>
           <button class="button primary" type="submit" data-zh="授权 Cloudflare 并部署 ↗">Authorize Cloudflare and deploy ↗</button>
           <p data-zh="请选择一个账户。Drel 会临时使用 Workers 写入权限创建一个新网关，必要时开通随机的 workers.dev 子域名。部署完成后请求撤销授权。扫码确认即可连接。">Choose one account. Drel temporarily uses Workers write access to create a new gateway and register a random workers.dev subdomain if needed. Drel requests revocation after deployment. Scan the QR code to pair.</p>

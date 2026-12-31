@@ -66,7 +66,7 @@ entry point; the detailed path below covers builds, proxies, and verification.
 |---|---|---|---|---|
 | **Go 二进制 + systemd** | Go 1.23，静态链接，**推送+网关一体** | 任何机器 | < 20 MB | **推荐**。6 MB 单文件，零依赖，含 CORS |
 | **Go 二进制 + Docker** | 同上 | 想用 Compose 管理 | < 20 MB | scratch 镜像，零依赖 |
-| **Cloudflare Worker** | Workers + Durable Objects | 不想有服务器 | 边缘 | 私有推送网关，使用官方加密转发 |
+| **Cloudflare Worker** | Workers + Durable Objects | 不想有服务器 | 边缘 | 私有推送网关，通知由你的 Worker 直达 Apple（官方只发 APNs 令牌） |
 
 > **2026-10-23 起，Go 二进制同时提供推送与网关**（`/api/v1/gateway` 与
 > `/api/v1/html-apps` 已内置，Ed25519 签名与 Swift 端字节级兼容，已经
@@ -146,6 +146,13 @@ bash tools/prepare-drel-deployment.sh both --domain push.example.com
 `APNS_ENVIRONMENT=production`、`APNS_KEY_ID=4M53447M36`、
 `APNS_TEAM_ID=B45VZCNYU3`。完整用途、吊销/轮换顺序和安全边界见
 [社区钥匙说明](../../Server/community-apns/README.md)。
+
+**不放 `.p8` 的做法（Go 中继）**：`DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token`
+一行代替上面四行的 `APNS_*` 配置。中继每小时向 Drel 取一次 APNs 令牌，
+然后自己直连 Apple；消息、收件人和设备令牌都不经过 Drel（ADR-0007）。
+Drel 暂时不可达时，中继继续用手里的令牌直到它到期前一分钟。只对官方
+App 有效；自己的 build 仍要用自己的 `.p8`。`/health` 的 `apnsDelivery`
+会写明 `"token"` 还是 `"key"`。
 
 ### 2.2 准备
 

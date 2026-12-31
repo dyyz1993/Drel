@@ -14,6 +14,16 @@ a Durable Object and signs an opaque APNs request with the Drel-operated
 credential. The Worker never accepts `title`, `body`, URL, or other plaintext
 fields at that endpoint.
 
+`GET /managed-push/apns-token` is the one exception to the rule that delivery
+passes through this Worker (ADR-0007). It hands a private gateway the APNs
+provider token — the same one this Worker sends with — together with its issue
+and expiry time, the APNs host and the topic, so the gateway can deliver to
+APNs itself. The registry keeps one token per 50 minutes for the whole fleet
+and signs at most that often; a gateway that delivers on its own never sends
+this service a message, a recipient or a device token. The endpoint needs no
+credential: its token grants what the published community key already grants
+(`Server/community-apns/README.md`).
+
 ## Secret boundary
 
 Store these **only as Cloudflare Worker secrets**, never in Git, GitHub Actions

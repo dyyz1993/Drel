@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,7 +37,7 @@ const (
 	// 2026-12-14: POST /<key> takes a form or JSON body; add the MCP surface
 	// (/mcp, /mcp/<key>) with the Bark-shaped `notify` tool.
 	// 2026-12-25: POST /push/<key> reads as the Bark surface (key in the path).
-	serverVersion = "2026.12.25-go"
+	serverVersion = "2026.12.31-go-apns-token"
 )
 
 // qrcode-generator 1.4.4 (MIT) renders the pairing code client-side without
@@ -55,6 +56,7 @@ type config struct {
 	APNSKey           string
 	APNSTopic         string
 	APNSEnv           string
+	APNSTokenURL      string
 	GatewayID         string
 	GatewayName       string
 	GatewayPublicURL  string
@@ -785,12 +787,38 @@ type apns struct {
 	key      *ecdsa.PrivateKey
 	client   *http.Client
 	token    string
-	issued   time.Time
+	issued   time.Time // key mode: when the provider token was signed
+	expires  time.Time // token mode: when the fetched token stops working
+	tokenURL string    // set: Drel hands out the provider token, this host holds no .p8 (ADR-0007)
+	topic    string
 	endpoint string
 	mu       sync.Mutex
 }
 
+// What Drel's token service hands out: the APNs provider token the official
+// service itself sends with, valid for one hour.
+type tokenGrant struct {
+	Schema    string `json:"schema"`
+	Token     string `json:"token"`
+	IssuedAt  int64  `json:"issuedAt"`
+	ExpiresAt int64  `json:"expiresAt"`
+	Host      string `json:"host"`
+	Topic     string `json:"topic"`
+}
+
+var (
+	jwtPattern   = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
+	topicPattern = regexp.MustCompile(`^[A-Za-z0-9.-]{3,128}$`)
+)
+
 func newAPNS(c config) (*apns, error) {
+	if c.APNSTokenURL != "" {
+		// No .p8 on this host: the provider token comes from Drel, so no
+		// redirect is followed on the way there either.
+		client := &http.Client{Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		return newAPNSTokenWithClient(c, client, ""), nil
+	}
 	if c.APNSKeyID == "" || c.APNSTeamID == "" || c.APNSKey == "" || c.APNSTopic == "" {
 		return nil, errors.New("APNs is not configured")
 	}
@@ -817,9 +845,24 @@ func newAPNS(c config) (*apns, error) {
 	return newAPNSWithClient(c, key, &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{ForceAttemptHTTP2: true}}, endpoint), nil
 }
 func newAPNSWithClient(c config, key *ecdsa.PrivateKey, client *http.Client, endpoint string) *apns {
-	return &apns{cfg: c, key: key, client: client, endpoint: strings.TrimRight(endpoint, "/")}
+	return &apns{cfg: c, key: key, client: client, topic: c.APNSTopic, endpoint: strings.TrimRight(endpoint, "/")}
+}
+
+// A test points the APNs requests at its own server with endpoint; empty
+// means the grant's host is used.
+func newAPNSTokenWithClient(c config, client *http.Client, endpoint string) *apns {
+	return &apns{cfg: c, client: client, tokenURL: c.APNSTokenURL, topic: c.APNSTopic, endpoint: strings.TrimRight(endpoint, "/")}
 }
 func (a *apns) jwt() (string, error) {
+	return a.bearer(false)
+}
+
+// bearer is the provider token for the next request: signed here from the
+// .p8, or fetched from Drel when this host has no key.
+func (a *apns) bearer(force bool) (string, error) {
+	if a.tokenURL != "" {
+		return a.grant(force)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.token != "" && time.Since(a.issued) < 50*time.Minute {
@@ -840,31 +883,82 @@ func (a *apns) jwt() (string, error) {
 	a.issued = time.Now()
 	return a.token, nil
 }
-func (a *apns) sendPayload(token string, payload map[string]any) error {
-	jwt, err := a.jwt()
-	if err != nil {
-		return err
+
+// grant fetches the fleet-wide provider token from Drel. It is refreshed
+// while ten minutes remain, and when the service is unreachable the current
+// token carries on until a minute before it expires.
+func (a *apns) grant(force bool) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	if !force && a.token != "" && a.expires.Sub(now) > 10*time.Minute {
+		return a.token, nil
 	}
-	encoded, _ := json.Marshal(payload)
-	req, err := http.NewRequest(http.MethodPost, a.endpoint+"/3/device/"+url.PathEscape(token), strings.NewReader(string(encoded)))
+	req, err := http.NewRequest(http.MethodGet, a.tokenURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
-	req.Header.Set("authorization", "bearer "+jwt)
-	req.Header.Set("apns-topic", a.cfg.APNSTopic)
-	req.Header.Set("apns-push-type", "alert")
-	req.Header.Set("apns-priority", "10")
-	req.Header.Set("content-type", "application/json")
+	req.Header.Set("accept", "application/json")
 	resp, err := a.client.Do(req)
-	if err != nil {
-		return err
+	if err == nil {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+		var g tokenGrant
+		if resp.StatusCode == http.StatusOK && json.Unmarshal(body, &g) == nil &&
+			g.Schema == "drel.apns-provider-token.v1" && jwtPattern.MatchString(g.Token) &&
+			g.Host == "https://api.push.apple.com" && topicPattern.MatchString(g.Topic) &&
+			g.ExpiresAt > now.Unix()+60 && g.ExpiresAt-g.IssuedAt <= 3600 {
+			a.token, a.expires, a.topic = g.Token, time.Unix(g.ExpiresAt, 0), g.Topic
+			if a.endpoint == "" {
+				a.endpoint = g.Host
+			}
+			return a.token, nil
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("APNs %s: %s", resp.Status, strings.TrimSpace(string(b)))
+	if a.token != "" && a.expires.Sub(now) > time.Minute {
+		return a.token, nil
 	}
-	return nil
+	return "", errors.New("APNs provider token unavailable")
+}
+func (a *apns) sendPayload(token string, payload map[string]any) error {
+	encoded, _ := json.Marshal(payload)
+	for attempt := 0; ; attempt++ {
+		jwt, err := a.bearer(attempt > 0)
+		if err != nil {
+			return err
+		}
+		a.mu.Lock()
+		endpoint, topic := a.endpoint, a.topic
+		a.mu.Unlock()
+		if endpoint == "" {
+			return errors.New("APNs endpoint unknown")
+		}
+		req, err := http.NewRequest(http.MethodPost, endpoint+"/3/device/"+url.PathEscape(token), strings.NewReader(string(encoded)))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("authorization", "bearer "+jwt)
+		req.Header.Set("apns-topic", topic)
+		req.Header.Set("apns-push-type", "alert")
+		req.Header.Set("apns-priority", "10")
+		req.Header.Set("content-type", "application/json")
+		resp, err := a.client.Do(req)
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode == http.StatusForbidden && a.tokenURL != "" && attempt == 0 {
+			// Apple no longer honours that token: fetch a fresh one once and send again.
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
+			resp.Body.Close()
+			continue
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			return fmt.Errorf("APNs %s: %s", resp.Status, strings.TrimSpace(string(b)))
+		}
+		return nil
+	}
 }
 
 func (a *apns) sendEnvelope(token, opaque, messageID, sourceChannel string) error {
@@ -993,10 +1087,17 @@ type server struct {
 }
 
 func (s *server) health(w http.ResponseWriter, _ *http.Request) {
+	delivery := "none"
+	if s.apns != nil && s.apns.tokenURL != "" {
+		delivery = "token"
+	} else if s.apns != nil {
+		delivery = "key"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":    "ok",
-		"version":   serverVersion,
-		"apnsReady": s.apns != nil,
+		"status":       "ok",
+		"version":      serverVersion,
+		"apnsReady":    s.apns != nil,
+		"apnsDelivery": delivery,
 	})
 }
 func (s *server) descriptor(w http.ResponseWriter, _ *http.Request) {
@@ -1442,6 +1543,7 @@ func loadConfig() config {
 		APNSKey:           os.Getenv("APNS_KEY_PATH"),
 		APNSTopic:         env("APNS_TOPIC", "com.webbridgekit.superapp"),
 		APNSEnv:           env("APNS_ENVIRONMENT", "production"),
+		APNSTokenURL:      strings.TrimRight(os.Getenv("DREL_APNS_TOKEN_URL"), "/"),
 		GatewayID:         env("GATEWAY_ID", "drel-gateway"),
 		GatewayName:       env("GATEWAY_NAME", "Drel Gateway"),
 		GatewayPublicURL:  strings.TrimRight(env("GATEWAY_PUBLIC_BASE_URL", ""), "/"),

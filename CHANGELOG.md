@@ -18,6 +18,21 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+### Added
+
+- A private Cloudflare gateway delivers to Apple itself. The official API
+  hands it the hourly APNs provider token (`GET /managed-push/apns-token`,
+  minted once per 50 minutes for the whole fleet); the gateway seals the
+  message in the owner's Worker, keeps the device token there, and sends the
+  envelope straight to APNs. A message, a recipient or a device token no
+  longer reaches `api.drel.app`. Gateways deployed before this keep
+  forwarding through the official relay; `DREL_MANAGED_RELAY=1` asks for
+  that on purpose (ADR-0007). The Go relay takes the same route with
+  `DREL_APNS_TOKEN_URL` set and no `.p8` on the host; its `/health` now
+  says `apnsDelivery: "token"` or `"key"`.
+  — Scope: `Gateway, Server, Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 ### Fixed
 
 - The one-click Cloudflare deployment fixes the two faults that stopped it on
