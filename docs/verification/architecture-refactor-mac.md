@@ -58,6 +58,26 @@ Drel 的 `framework-revision.txt` 锁定上表 SDK。重构后，AppDelegate 从
 
 **交接快照时间为 2026-12-30 03:17 UTC，未持续跟踪。** [SDK 必需检查](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/86/checks) 通过 5/7，CoreA 排队，SwiftLint 未获托管机而被取消。[Drel 必需检查](https://github.com/dyyz1993/Drel/pull/187/checks) 通过 4/5，Release Purity 排队。这些是停止轮询前的记录。独立运行与分支保护分开统计，本地验证不会自动更新 GitHub 检查。
 
+### 2026-12-31 复核
+
+本机在隔离目录运行 `bash tools/verify-refactor-mac.sh prepare`，三份检出均干净，两个 SDK 副本都符合 Drel 的版本锁定。另将脚本中的七个 SHA 逐一与对应 PR 的当前提交比对，全部一致。`prepare` 自身只检出两份基线对应的三个目录。
+
+以下结果来自 GitHub 托管 Mac 已完成的 `verify-revision` 作业（x86_64，Xcode 26.6，iOS SDK 26.5）。按各作业日志的测试组分别求和，SDK 每次 20 组，Drel 每次 2 组。保留上面的首次结果，重跑单列。
+
+| 固定版本及日志 | 尝试 | 通过 | 失败 | 跳过 | 重点用例组 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [SDK #86](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/52632431690/job/162945300121) | 2 | 4208 | 1 | 3 | CoreTests 281 通过，原布局用例仍失败 |
+| [SDK #89](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/52660008124/job/162965682016) | 1 | 4208 | 0 | 3 | CoreTests 282 通过 |
+| [SDK #87](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/52653244271/job/162943377948) | 1 | 4211 | 0 | 3 | WebSocketTests 143 通过 |
+| [SDK #88](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/52653569350/job/162944471779) | 1 | 4212 | 0 | 3 | WebSocketTests 143 通过 |
+| [SDK #90](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/52660699292/job/162968035414) | 1 | 4213 | 0 | 3 | WebSocketTests 145 通过 |
+| [Drel #187](https://github.com/dyyz1993/Drel/actions/runs/52632497358/job/162965040843) | 2 | 351 | 0 | 1 | 单元 340 通过，冒烟 11 通过 |
+| [Drel #189](https://github.com/dyyz1993/Drel/actions/runs/52660145901/job/162966148436) | 1 | 351 | 0 | 1 | 单元 340 通过，冒烟 11 通过 |
+
+#86 与 #89 的 UtilsTests 分别为 257 和 256 项，具体差异未验。#187 原提交重跑也能通过，单次绿灯不足以证明 #189 消除了时序波动。跨分支组合、当前主线和本机完整 `all` 均未由上表覆盖。
+
+将 #187 与 Drel `main` 的 `cb5dedb` 试合时，`Server/native/main.go` 和 `SuperApp/Sources/AppDelegate.swift` 有冲突。迁移注册存储时保留 `Reader` 和 `recipientByReader`，迁移启动逻辑时保留 `DrelStoredContent.followMessages()` 和 `seedStoredContentInboxIfRequested()`。合并后需针对新提交另跑长内容和渠道隔离回归。
+
 ## 3. 复验后续 5 份修复
 
 `all` 仅跑集成基线。以下命令每次验证一份草稿的完整工程，**不会自动把 5 份改动合到一起**。时间有限时先跑前两行，分别对应集成首轮的两个失败。若只需跑某个基线，使用 `bash tools/verify-refactor-mac.sh 86` 或 `bash tools/verify-refactor-mac.sh 187`。
