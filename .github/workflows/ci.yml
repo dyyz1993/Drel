@@ -892,6 +892,22 @@ jobs:
       - name: Push discovery and dispatch regression
         run: node --test infra/cloudflare/drel-api-proxy/test/official-push.test.js
 
+      # The "where it goes" figure is on the self-hosted page and on every
+      # gateway's pairing page. On 2026-12-31 its story tabs changed the stage
+      # and kept the highlight on the first tab, and nothing read the page.
+      # This serves the site built above and has the runner's Chrome choose
+      # every story, return to the first and switch the language.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: The figure's story tabs follow the chosen story (Chrome, on the built site)
+        run: |
+          python3 tools/serve-drel-site.py --port 8788 &
+          for _ in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8788/self-hosted/ && break; sleep 0.5; done
+          curl -s -o /dev/null -w "preview %{http_code}\n" http://127.0.0.1:8788/self-hosted/
+          BROWSER=local CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)" \
+            node tools/verify-site-flow.mjs http://127.0.0.1:8788/self-hosted/ 430
+
       - name: Upload site staging output
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

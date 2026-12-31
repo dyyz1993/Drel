@@ -542,6 +542,7 @@ job 与 `tools/run-release-gate.sh` 上。改了文档、CHANGELOG、官网或�
 | `python3 tools/verify-repo-hygiene.py` | 单文件 ≤20MB、无凭证形态（APNs `.p8`、admin key）、必需文件齐全 | `Summary: all checks passed.` | 每次提交前；CI 跑 `--check-history` |
 | `python3 tools/verify-drel-site.py --dir build/drel-site-staging` | 官网链接可达、每个 demo 目录四件套齐全、离线包 SHA-256 与实际字节一致、`_headers` MIME 规则覆盖 | `Summary: all checks passed.` | 改官网、改 demo、改构建脚本之后 |
 | `python3 tools/serve-drel-site.py --port 8788` | 本地预览官网，**复现 Cloudflare Pages 的 `_headers` 规则**（manifest MIME、不可变缓存） | 页面 200 且 manifest 为 `application/manifest+json` | 本地验收官网；**不要**用 `python3 -m http.server` 预览，它不解析 `_headers`，会导致离线包装不上 |
+| `node tools/verify-site-flow.mjs <页面 URL> [宽度]` | 「数据怎么流」动画的故事胶囊：依次选每个故事、回到第一个、切一次语言后，带 `aria-selected` 的标签和涂了色的高亮都必须是被选的那个（2026-12-31 线上出现过「舞台换了、高亮停在第一个」） | `Summary: N passed, 0 failed` | 改 `docs/site/assets/flow.js`、`/self-hosted/` 之后。默认走极云浏览器（`tools/cloud-browser.mjs`；本机预览要监听 `0.0.0.0` 并用局域网 IP），CI 的 Repository Conventions 用 `BROWSER=local` 在 runner 的 Chrome 里对构建出的官网跑；**本机不起 Chrome** |
 
 **规范细则见 [docs/CONTRIBUTING_GUIDE.md](docs/CONTRIBUTING_GUIDE.md)**：规范 → 检查脚本 → 强制点 的完整对照表，
 以及发版流程（版本号 → CHANGELOG → 提交 → 门禁 → TestFlight → tag）。
