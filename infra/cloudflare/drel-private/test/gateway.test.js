@@ -30,7 +30,7 @@ const relay = { DREL_MANAGED_RELAY: "1" };
 
 function setup(t, outboundService, pairingSecret = secret, extra = {}) {
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [cfg.main, "src/envelope.js", "src/apns.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
+    modules: [cfg.main, "src/envelope.js", "src/apns.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js", "src/content.js"].map(path => ({ type: "ESModule", path })), compatibilityDate: cfg.compatibility_date,
     compatibilityFlags: cfg.compatibility_flags, bindings: { PAIRING_SECRET: pairingSecret, ...extra },
     durableObjects: { GATEWAY: { className: "PrivateGateway", useSQLite: true } },
     outboundService
@@ -458,4 +458,138 @@ test("publishing an offline app on direct delivery notifies through Apple alone"
   assert.equal((await sample.json()).result.structuredContent.notification, "accepted");
   assert.equal(apples.length, 1);
   assert.equal(apples[0].title, "出发清单");
+});
+
+test("long content is stored sealed, referenced in the notification and fetched with the pairing's reader token", async t => {
+  const apples = [];
+  const appleAnswers = [200, 200, 200, 410, 200, 200, 200];
+  const call = setup(t, async request => {
+    const url = new URL(request.url);
+    if (url.href === faucet) return Response.json(grantBody("h.c.s", Math.floor(Date.now() / 1000)));
+    assert.equal(url.origin, "https://api.push.apple.com");
+    apples.push(decrypt(JSON.parse(await request.text()).drelEnvelope));
+    return new Response(null, { status: appleAnswers.shift() });
+  }, secret, { DREL_CONTENT_MAX_BYTES: 4096, DREL_CONTENT_MAX_TOTAL_BYTES: 11000 });
+  const get = path => call(path, undefined, undefined, "GET");
+  const { pairingToken, waitToken } = await call("/self-hosted/pairings", null, secret).then(r => r.json());
+  // The reader token rides in the gateway document the phone validates before confirming.
+  const gateway = await (await call("/api/v1/gateway", null, pairingToken, "GET")).json();
+  const reader = new URL(gateway.manifestPath, origin).searchParams.get("reader");
+  assert.match(reader, /^[\w-]{43}$/);
+  assert.equal((await call("/self-hosted/register", { deviceKey, deviceToken, encryptionPublicKey, pairingToken })).status, 200);
+  assert.equal((await (await get("/.well-known/drel-push.json")).json()).contentMaxBytes, 4096);
+
+  const markdown = "# 周报\n\n这一段比一条通知能装下的要长。".repeat(3);
+  const pushed = await call("/push", { deviceKey, title: "本周周报", body: "点开查看", content: { kind: "markdown", markdown } });
+  assert.equal(pushed.status, 200, await pushed.text());
+  assert.equal(apples.length, 1);
+  const sent = apples[0];
+  assert.equal(sent.title, "本周周报");
+  assert.equal(sent.body, "点开查看");
+  assert.equal(sent.markdown, undefined, "the long text must not ride in the notification");
+  const ref = sent.contentRef;
+  assert.match(ref.id, /^[\w-]{22}$/);
+  assert.equal(ref.path, "/api/v1/content/" + ref.id);
+  assert.equal(ref.kind, "markdown");
+  const plain = JSON.stringify({ schema: "drel.content.v1", kind: "markdown", markdown, messageId: ref.id });
+  assert.equal(ref.bytes, Buffer.byteLength(plain));
+  assert.equal(ref.sha256, createHash("sha256").update(plain).digest("hex"));
+
+  // Fetched with the reader token, opened with the device's private key — the
+  // same algorithm that opens notifications.
+  const fetched = await get(ref.path + "?reader=" + reader);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get("cache-control"), "no-store");
+  const body = await fetched.json();
+  assert.deepEqual(Object.keys(body).sort(), ["envelope", "id", "schema"]);
+  assert.equal(body.schema, "drel.content.v1");
+  assert.equal(body.id, ref.id);
+  const opened = decrypt(body.envelope);
+  assert.equal(opened.kind, "markdown");
+  assert.equal(opened.markdown, markdown);
+  assert.equal(opened.messageId, ref.id);
+  const envelope = JSON.parse(Buffer.from(body.envelope, "base64url"));
+  assert.equal(envelope.expiresAt - envelope.createdAt, 30 * 86400, "kept for the retention period, not an hour");
+  // Only the pairing's reader token, on the pairing's origin.
+  assert.equal((await get(ref.path)).status, 401);
+  assert.equal((await get(ref.path + "?reader=" + deviceKey)).status, 401);
+  assert.equal((await get(ref.path + "?reader=" + waitToken)).status, 401);
+  assert.equal((await get("/api/v1/content/" + "x".repeat(22) + "?reader=" + reader)).status, 404);
+  assert.equal((await get("/api/v1/content/not-an-id?reader=" + reader)).status, 404);
+
+  // A package is stored the same way; its entries are checked by the phone.
+  const pkg = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0, 1, 2, 3]).toString("base64");
+  const packaged = await call("/push", { deviceKey, title: "小工具", body: "打开", content: { kind: "package", package: pkg } });
+  assert.equal(packaged.status, 200, await packaged.text());
+  const packageRef = apples.at(-1).contentRef;
+  assert.equal(packageRef.kind, "package");
+  const packageBody = await (await get(packageRef.path + "?reader=" + reader)).json();
+  assert.deepEqual(decrypt(packageBody.envelope), { schema: "drel.content.v1", kind: "package", package: pkg, entry: "index.html", messageId: packageRef.id });
+
+  // A sender who seals the notification themselves stores the content first
+  // and puts the reference inside their own envelope; the gateway checks that
+  // it belongs to this device.
+  const stored = await call("/self-hosted/content", { deviceKey, content: { kind: "html", html: "<!doctype html><p>报告</p>" } });
+  const storedBody = await stored.json();
+  assert.equal(stored.status, 200, JSON.stringify(storedBody));
+  assert.equal(storedBody.schema, "drel.content.v1");
+  const storedRef = storedBody.contentRef;
+  assert.equal(storedRef.kind, "html");
+  assert.equal(apples.length, 2, "storing alone notifies nobody");
+  const byReference = await call("/push", { deviceKey, title: "报告", body: "打开", contentRef: storedRef.id });
+  assert.equal(byReference.status, 200, await byReference.text());
+  assert.deepEqual(apples.at(-1).contentRef, storedRef);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", contentRef: "z".repeat(22) })).status, 404);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "markdown", markdown: "a" }, contentRef: storedRef.id })).status, 400);
+  // Without a device key there is nothing to look up: the same 404 as /push.
+  assert.equal((await call("/self-hosted/content", { content: { kind: "html", html: "<p>x</p>" } })).status, 404);
+
+  // Another device's reader token, or another device's push, cannot reach
+  // this device's content.
+  const other = await call("/self-hosted/pairings", null, secret).then(r => r.json());
+  const otherKey = crypto.randomUUID();
+  // The reader token rides in the gateway document; the ticket is spent by the
+  // registration that follows.
+  const otherGateway = await (await call("/api/v1/gateway", null, other.pairingToken, "GET")).json();
+  assert.equal((await call("/self-hosted/register", { deviceKey: otherKey, deviceToken: "cd".repeat(32), encryptionPublicKey, pairingToken: other.pairingToken })).status, 200);
+  const otherReader = new URL(otherGateway.manifestPath, origin).searchParams.get("reader");
+  assert.match(otherReader, /^[\w-]{43}$/);
+  assert.notEqual(otherReader, reader);
+  assert.equal((await get(ref.path + "?reader=" + otherReader)).status, 404, "another device's reader token must not fetch it");
+  assert.equal((await call("/push", { deviceKey: otherKey, title: "x", body: "y", contentRef: storedRef.id })).status, 404);
+
+  // Limits and shapes.
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "markdown", markdown: "长".repeat(2000) } })).status, 413);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "pdf", pdf: "x" } })).status, 400);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "package", package: Buffer.from("not a zip").toString("base64") } })).status, 400);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "package", package: pkg, entry: "../secret.html" } })).status, 400);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "markdown", markdown: "a", html: "b" } })).status, 400);
+  assert.equal(apples.length, 3);
+
+  // A notification Apple did not take leaves no content behind.
+  const orphan = await call("/push", { deviceKey, title: "x", body: "y", content: { kind: "markdown", markdown: "不会送达" } });
+  assert.equal(orphan.status, 410);
+  assert.equal((await get(apples.at(-1).contentRef.path + "?reader=" + reader)).status, 404);
+
+  // The total cap evicts the oldest first. Each of these envelopes is 4023
+  // bytes, so an 11000-byte cap holds two and never three: the three small
+  // ones stored above go first, then the first of these.
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await call("/push", { deviceKey, title: "cap " + i, body: "b", content: { kind: "markdown", markdown: "a".repeat(2000) + i } });
+    assert.equal(r.status, 200, await r.text());
+    ids.push(apples.at(-1).contentRef.id);
+  }
+  assert.equal(apples.length, 7);
+  const remaining = await Promise.all([ref.id, packageRef.id, storedRef.id, ...ids].map(async id =>
+    (await get("/api/v1/content/" + id + "?reader=" + reader)).status));
+  assert.deepEqual(remaining, [404, 404, 404, 404, 200, 200]);
+
+  // Revoking the pairing deletes its content: a new pairing with the same key
+  // cannot reference it.
+  assert.equal((await call("/unregister", { key: deviceKey, deviceToken })).status, 200);
+  assert.equal((await get("/api/v1/content/" + ids.at(-1) + "?reader=" + reader)).status, 401);
+  const again = await call("/self-hosted/pairings", null, secret).then(r => r.json());
+  assert.equal((await call("/self-hosted/register", { deviceKey, deviceToken, encryptionPublicKey, pairingToken: again.pairingToken })).status, 200);
+  assert.equal((await call("/push", { deviceKey, title: "x", body: "y", contentRef: ids.at(-1) })).status, 404);
 });

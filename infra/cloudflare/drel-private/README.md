@@ -84,7 +84,27 @@ curl -sS "$GATEWAY/push" -H 'Content-Type: application/json' \
 - 等待支持 1–60 秒整数，默认 60。每台设备只允许一个未完成的等待，重复请求返回 409。令牌不正确返回 401，撤销时返回 410。仅返回等待期间该设备下一次成功转发的 `{"status":"accepted"}` 或 `{"status":"timeout"}`。APNs 接收不代表 iPhone 已显示、用户已读或身份验证成功。不会返回验证码、消息内容或历史事件。网关更新、断线可能中断等待，客户端需自行决定是否重新等待。
 - 支持 JSON 的 `POST /push`、`POST /<deviceKey>` 和 `POST /push/<deviceKey>`。普通消息支持 title、body、url。兼容基础 `GET /<deviceKey>/<标题>/<正文>`，URL 会留在请求记录中，敏感内容请避免使用 GET。推送地址有发送权限，请妥善保管。
 - 私有 Worker 会接触普通消息明文，使用设备公钥封装后再转发。若需对私有 Worker 也隐藏内容，请在发送端使用 [Drel 加密示例](https://github.com/dyyz1993/Drel/blob/main/Server/examples/drel-encrypt-and-push.mjs) 并通过独立可信渠道核对设备公钥。给该通道发信时在加密前的 payload 内包含 `drelSourceChannel`，值为 `drel.selfhosted.` 加小写网关 origin。已封装的 drelEnvelope 原样转发，最大 3200 个 base64url 字符。过长返回 413。
-- Apple 可见加密信封、消息标识、时序及大小等元数据；Drel 官方服务看不到任何一条消息，它每小时只见网关来取一次令牌。请勿将敏感信息写入 messageID。网关不保存消息历史。默认关闭 Workers Observability，仍须保护账户权限和客户端日志。
+- Apple 可见加密信封、消息标识、时序及大小等元数据；Drel 官方服务看不到任何一条消息，它每小时只见网关来取一次令牌。请勿将敏感信息写入 messageID。网关不保存通知历史；只有下文的「长内容」会存下，存的是封给手机的密文。默认关闭 Workers Observability，仍须保护账户权限和客户端日志。
+
+## 推送长内容：Markdown、网页或应用包
+
+一条通知最多 4 KB。更长的内容随 `content` 一起推给你的 Worker：Worker 用手机公钥把它封起来存下，通知里只带一个引用，Drel 打开这条消息时再从你的 Worker 取。
+
+```sh
+curl -sS "$GATEWAY/push" -H 'Content-Type: application/json' \
+  --data "{\"deviceKey\":\"$DEVICE_KEY\",\"title\":\"本周周报\",\"body\":\"点开查看\",\"content\":{\"kind\":\"markdown\",\"markdown\":\"# 周报\\n\\n正文……\"}}"
+```
+
+| `kind` | 字段 | 打开后 |
+| --- | --- | --- |
+| `markdown` | `markdown` | 详情页渲染 Markdown |
+| `html` | `html` | 详情页渲染网页 |
+| `package` | `package`（base64 的 zip，含 `index.html` 和相对路径资源），可选 `entry` | 解包后从包内加载 |
+
+- 单条上限默认 8 MiB（`DREL_CONTENT_MAX_BYTES`）。这是 Cloudflare 的边界：Worker 一个 isolate 只有 128 MB 内存，要同时放下请求、解码和封装后的副本。取走前保留 30 天、取走后 7 天，网关里总量默认 200 MiB，超了最旧的先删（`DREL_CONTENT_*`，见 `.dev.vars.example`）。免费版整个账户只有 5 GB 存储，一个 Worker 1 GB。
+- 自己在发送端封装通知的，先 `POST /self-hosted/content`（同样的 `deviceKey` 与 `content`）拿到 `contentRef`，放进自己封的 payload 再推送。引用只能给同一台设备用。
+- 手机用配对时的读取令牌（就是读应用目录的那个）调 `GET /api/v1/content/{id}?reader=…` 取回信封，用打开通知的同一套算法解开，存到本地后断网也能重看。还没取到就断网的消息会提示需要联网。撤销配对会一起删掉这台设备的内容。
+- 隐私边界：内容随请求明文到达 Worker（它要替你封装），落盘只有密文；读取要令牌；Apple 只看到引用。包内文件的检查（路径、数量、解压后大小、文件类型）由 Drel 完成。接口细节见[自托管推送 API](../../../docs/api/drel-selfhosted-push.md)。
 
 ## 独立验证
 

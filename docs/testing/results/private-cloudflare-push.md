@@ -329,3 +329,49 @@ readings were taken from a Mac on a direct connection in China.
 - Not verified yet: delivery to a physical iPhone with a gateway deployed
   from the new template (needs build 188 paired with such a gateway), and a
   Go relay deployed outside a development machine.
+
+## Stored content (2026-12-31, ADR-0008)
+
+The same workerd setup as above (Node 25.2.1 on this run); the token service
+and Apple are stand-ins, nothing reaches the network. One test,
+`long content is stored sealed, referenced in the notification and fetched
+with the pairing's reader token`, covers the whole path with
+`DREL_CONTENT_MAX_BYTES=4096` and `DREL_CONTENT_MAX_TOTAL_BYTES=11000`.
+
+- `node --test test/gateway.test.js` in `infra/cloudflare/drel-private`: 10/10.
+- A markdown push with `content` stores the text sealed to the device's key
+  and sends Apple a notification that decrypts to the title and body only —
+  no `markdown` field — plus a `contentRef` whose `bytes` and `sha256` match
+  the plaintext the test builds itself. The envelope fetched with
+  `GET /api/v1/content/{id}?reader=` decrypts, with the device's X25519
+  private key, to the markdown that was sent, and its lifetime is the
+  retention period (30 days), not an hour. The response is `no-store`.
+- The fetch needs the pairing's reader token: no token, the device key and
+  the wait token each get 401; an unknown id and a malformed id get 404. A
+  second paired device's reader token gets 404 for the first device's
+  content, and a push from the second device naming the first device's
+  `contentRef` gets 404.
+- A `package` is stored and returned the same way, `entry` defaulting to
+  `index.html`; `POST /self-hosted/content` returns a reference without
+  notifying anyone, and a later `/push` with that `contentRef` carries it.
+  Shapes that are refused with 400: an unknown kind, a package that is not
+  zip data, an `entry` with `..`, two content fields, `content` and
+  `contentRef` together. A text over the limit gets 413.
+- A notification Apple refuses (410) leaves no content behind: the fetch
+  answers 404.
+- The total cap evicts the oldest first: three stored envelopes, then three
+  of 4023 bytes each under an 11000-byte cap, leave the last two fetchable
+  (200) and the other four gone (404).
+- `POST /unregister` deletes the device's content: the old reader token is
+  401, and a new pairing of the same key cannot reference it (404).
+- Mutation check, each restored afterwards: the notification without its
+  `contentRef` fails the test; a fetch that ignores the owning device fails
+  it (200 instead of 404 for the other device); a fetch that accepts any
+  reader fails it (200 instead of 401).
+- `node tools/test-private-relay.mjs`: exit 0, the byte table unchanged.
+- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 5/5, with
+  `content.js` in the uploaded snapshot.
+- Not verified here: a deployed gateway storing real content, and the phone
+  fetching and rendering it. The app does not read `contentRef` yet; that is
+  the client change that follows, and the Go relay gets the same contract in
+  its own change.
