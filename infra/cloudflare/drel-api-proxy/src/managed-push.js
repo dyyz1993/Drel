@@ -3,6 +3,10 @@ const pairingTTLSeconds = 10 * 60;
 const maxOutstandingPairings = 256;
 const maxEnvelopeBytes = 3200;
 const apnsProductionBaseURL = "https://api.push.apple.com";
+// Apple honours a provider token for one hour. The registry rotates the one
+// token it hands out before that, so a private gateway never receives a token
+// that is about to expire.
+const providerTokenLifetime = 50 * 60;
 
 let cachedSigner;
 
@@ -15,6 +19,18 @@ function json(value, status = 200) {
 
 function failure(status, message) {
   return json({ code: status, message }, status);
+}
+
+// The issue time is the only claim a provider token carries; reading it back
+// keeps the registry's rotation honest even when the signing isolate hands
+// back a token it had cached for a while.
+function tokenIssuedAt(token, now) {
+  try {
+    const claims = JSON.parse(new TextDecoder().decode(base64URLDecode(token.split(".")[1])));
+    return Number.isSafeInteger(claims.iat) ? claims.iat : now;
+  } catch {
+    return now;
+  }
 }
 
 function base64URLEncode(bytes) {
@@ -177,6 +193,7 @@ export function managedDescriptor(request) {
     deliveryPath: "/managed-push/deliveries/{deviceKey}",
     unregisterPath: "/managed-push/unregister",
     healthPath: "/managed-push/health",
+    tokenPath: "/managed-push/apns-token",
     envelopeSchema: "drel.push-envelope.v1"
   };
 }
@@ -249,6 +266,10 @@ export class ManagedPushRegistry {
     }
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === "/managed-push/apns-token") {
+      if (request.method !== "GET") return failure(405, "Use GET for the APNs provider token");
+      return this.providerToken();
+    }
     if (path === "/managed-push/pairings" && request.method === "POST") return this.issuePairing(request);
     if (path === "/managed-push/register" && request.method === "POST") return this.register(request);
     if (path === "/managed-push/unregister" && request.method === "POST") return this.unregister(request);
@@ -257,6 +278,32 @@ export class ManagedPushRegistry {
     const delivery = path.match(/^\/managed-push\/deliveries\/([A-Za-z0-9_-]+)$/);
     if (delivery && request.method === "POST") return this.deliver(delivery[1], request);
     return failure(404, "Managed encrypted push route not found");
+  }
+
+  // A private gateway that delivers to APNs itself needs a provider token,
+  // and APNs limits how often one key may present a fresh token: a fleet of
+  // gateways each signing on its own would spend that budget for everyone,
+  // the official service included. So the key stays here and every gateway
+  // is handed the same token, minted at most once per rotation. The token
+  // lets its holder do what the published community key already lets anyone
+  // do — reach devices whose APNs token they know — and nothing more.
+  async providerToken() {
+    const now = Math.floor(Date.now() / 1000);
+    let record = await this.state.storage.get("apnsProviderToken");
+    if (!record || typeof record.token !== "string" || now - record.issuedAt >= providerTokenLifetime) {
+      const token = await apnsJWT(this.env);
+      record = { token, issuedAt: tokenIssuedAt(token, now) };
+      await this.state.storage.put("apnsProviderToken", record);
+    }
+    return json({
+      schema: "drel.apns-provider-token.v1",
+      token: record.token,
+      issuedAt: record.issuedAt,
+      expiresAt: record.issuedAt + 3600,
+      host: apnsProductionBaseURL,
+      topic: this.env.APNS_TOPIC,
+      envelopeSchema: "drel.push-envelope.v1"
+    });
   }
 
   async issuePairing(request) {

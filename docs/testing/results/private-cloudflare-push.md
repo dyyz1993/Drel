@@ -156,3 +156,13 @@ Run on the maintainer's account after PR #185 reached drel.app.
   pairing secrets are in the maintainer's private directory, not here.
   Still not verified: scanning that pairing QR code with a physical iPhone,
   which needs build 188.
+
+## APNs provider token for private gateways (2026-12-31, ADR-0007)
+
+- `node --test test/managed-push.test.js` in `infra/cloudflare/drel-api-proxy`
+  (Node 24.22.3): 4/4. The new case hands two callers the same token after one
+  signing, rotates once the stored token is 50 minutes old and records the
+  token's own issue time, refuses POST (405) and a missing key (503); with the
+  service disabled the new path answers 404 like every other managed path.
+- Not verified here: delivery with that token against Apple. That belongs to
+  the private gateway's direct mode and is recorded with it.

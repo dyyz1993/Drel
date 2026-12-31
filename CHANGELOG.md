@@ -18,6 +18,15 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+### Added
+
+- The official API hands a private gateway its hourly APNs provider token
+  (`GET /managed-push/apns-token`), minted once per 50 minutes for the whole
+  fleet, so a gateway can deliver to Apple itself instead of forwarding each
+  message through `api.drel.app` (ADR-0007).
+  — Scope: `Server` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 ### Fixed
 
 - The one-click Cloudflare deployment fixes the two faults that stopped it on
