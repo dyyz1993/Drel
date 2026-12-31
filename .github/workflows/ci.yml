@@ -870,6 +870,9 @@ jobs:
       - name: UI test retry tool (Python, no Xcode)
         run: python3 tools/test-ci-test-retry.py
 
+      - name: Simulator service ports (stubbed lsof and curl)
+        run: python3 scripts/tests/test_services.py
+
       # A test run that cannot reach the simulator is stopped, so the retry
       # gets its turn inside the job's time; these cases pin when it is stopped.
       - name: Simulator watchdog tool (Bash, no Xcode)
