@@ -81,6 +81,9 @@ chunks. The free plan holds 1 GB per object and 5 GB per account, which is
 why the total is capped and why content that was fetched is deleted after a
 week. Cleanup runs on every write.
 
+The phone bounds its own copy the same way: a deleted message takes its
+content with it, and at most 256 MiB are kept, the oldest first.
+
 ### Package rules
 
 A package is unpacked into a directory of its own under Application Support:
@@ -117,6 +120,9 @@ view loads `index.html` from that directory and may read nothing outside it.
 - `docs/api/drel-selfhosted-push.md` (the contract, section 长内容)
 - `infra/cloudflare/drel-private/src/content.js` (store, seal, fetch, cleanup)
 - `infra/cloudflare/drel-private/src/index.js` (`/push`, `/self-hosted/content`, `/api/v1/content/{id}`)
-- `Server/native/content_store.go`
+- `Server/native/content_store.go` (the Go relay's store, seal, fetch, cleanup)
+- `SuperApp/Sources/Push/DrelStoredContent.swift` (reference, open, verify, unpack, cache)
+- `SuperApp/Sources/Push/DrelStoredContentLoader.swift` (fetch from the gateway)
+- `SuperApp/Sources/Controllers/Message/MessageDetailViewController+StoredContent.swift` (what opens)
 - `NotificationServiceExtension/PushCrypto.swift`, `SuperApp/Sources/Push/` (envelope opening, unchanged crypto)
 - `docs/adr/0003-drel-selfhosted-direct-encrypted-push.md`, `docs/adr/0007-shared-apns-provider-token-for-private-gateways.md`

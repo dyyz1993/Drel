@@ -52,6 +52,10 @@ struct SelfHostedPushConfiguration: Codable, Equatable {
   let requiresPairingToken: Bool?
 
   var appGatewayID: String?
+  /// Fetches this device's stored push content (ADR-0008) from a Go relay,
+  /// which issues it with the registration; a Cloudflare private gateway has
+  /// none here, its reader token rides in the app catalog path.
+  var readerToken: String?
 
   static let storageKey = "drel.selfhosted-push.configuration.v1"
 

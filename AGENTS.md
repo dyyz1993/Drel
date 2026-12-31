@@ -218,6 +218,7 @@ UI-related development and verification must default to the iOS Simulator:
   migrating the work to a real device.
 
 - 真机 PUA 出现 `Timed out while enabling automation mode` 且 8100 拒绝连接时，先检查手机解锁与「设置 → 开发者 → 启用 UI 自动化」，不要反复启动 Runner。
+- **XCUITest 里的 App 收不到 `simctl push` 的前台投递**（2026-12-31 再次实证，`verify-drel-activation-simulator.sh` 的注释早已写过）：`xcodebuild test` 每次重装 App，重装后 `simctl push` 只进通知中心、不触发 `willPresent`，UI 测试等 120 秒一条也到不了。要验「通知 → 收件箱 → 详情」，用 DEBUG-only 的启动参数种子钩子（`--seed-stored-content-inbox=<json>`，走 `willPresent` 同一个 `makeMessagePayload`，见 `tools/verify-drel-stored-content-simulator.sh`），别把 `simctl push` 和 `xcodebuild test` 串在一起；测试进程和宿主脚本之间用模拟器剪贴板传标记（测试写 `UIPasteboard`，脚本轮询 `simctl pbpaste`）。两个配套坑：剪贴板在 App 重装后仍在，脚本开跑前必须先清空（`printf '' | xcrun simctl pbcopy <udid>`），否则上一轮留下的标记会在第一轮轮询就把中继停掉；收件箱固定从「未读」分段开始（`inbox.displayMode`，不持久化），消息全读完后未读列表为空，找已读消息前要先点「最近」。
 
 ### Automation First, Device Assist Last（自动化自测优先，真机协助兜底）
 
