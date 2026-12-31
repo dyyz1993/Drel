@@ -69,7 +69,9 @@ enum DrelStoredContentLoader {
 
     /// Returns what is cached; otherwise fetches, opens and keeps it. The
     /// reader token travels in the query string, so the request follows no
-    /// redirect.
+    /// redirect. The answer is read as it comes and abandoned at `maxBytes`,
+    /// so a gateway that sends more than a content can be never has the
+    /// phone hold it.
     static func load(
         _ reference: DrelStoredContent.Reference,
         store: DrelStoredContent.Store = DrelStoredContent.Store(),
@@ -87,26 +89,42 @@ enum DrelStoredContentLoader {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let data: Data
+        let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (bytes, response) = try await session.bytes(for: request)
         } catch {
             return .failure(.offline)
         }
-        guard let http = response as? HTTPURLResponse else { return .failure(.invalidContent) }
-        switch http.statusCode {
-        case 200:
-            break
-        case 401, 403:
-            return .failure(.unauthorized)
-        case 404, 410:
-            return .failure(.gone)
-        default:
+        guard let http = response as? HTTPURLResponse else {
+            bytes.task.cancel()
             return .failure(.invalidContent)
         }
-        guard data.count <= maxResponseBytes,
-              let answer = try? JSONDecoder().decode(Answer.self, from: data),
+        let refusal: Failure?
+        switch http.statusCode {
+        case 200:
+            refusal = nil
+        case 401, 403:
+            refusal = .unauthorized
+        case 404, 410:
+            refusal = .gone
+        default:
+            refusal = .invalidContent
+        }
+        if let refusal {
+            // Nothing here is worth reading; the gateway is not left sending it.
+            bytes.task.cancel()
+            return .failure(refusal)
+        }
+        let data: Data
+        do {
+            data = try await Self.read(bytes, maxBytes: maxBytes)
+        } catch let failure as Failure {
+            return .failure(failure)
+        } catch {
+            return .failure(.offline)
+        }
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: data),
               answer.schema == DrelStoredContent.schema, answer.id == reference.id else {
             return .failure(.invalidContent)
         }
@@ -127,5 +145,21 @@ enum DrelStoredContentLoader {
         } catch {
             return .failure(.invalidContent)
         }
+    }
+
+    /// The whole answer when it is no larger than `maxBytes`; tooLarge as
+    /// soon as one more byte arrives, with the request cancelled so the
+    /// gateway is not left sending. Anything else that stops the reading
+    /// before the end is thrown.
+    private static func read(_ bytes: URLSession.AsyncBytes, maxBytes: Int) async throws -> Data {
+        var data = Data()
+        for try await byte in bytes {
+            if data.count == maxBytes {
+                bytes.task.cancel()
+                throw Failure.tooLarge
+            }
+            data.append(byte)
+        }
+        return data
     }
 }
