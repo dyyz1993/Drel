@@ -430,6 +430,17 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
   height: auto;
   border-radius: 6px;
 }
+/* A diagram that opens full size: the link covers the whole image, so on a
+   phone the whole scrollable width of it is tappable. */
+.docs-figure a.figure-open {
+  display: block;
+  min-width: 720px;
+  cursor: zoom-in;
+}
+.docs-figure .figure-hint { display: none; }
+@media (max-width: 900px) {
+  .docs-figure .figure-hint { display: inline; }
+}
 .docs-figure figcaption {
   margin-top: 12px;
   padding-top: 12px;

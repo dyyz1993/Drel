@@ -20,6 +20,19 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
+- The key-and-trust sequence diagram now shows the private Cloudflare gateway:
+  the phone pairs with the owner's own Worker, the Worker fetches an hourly
+  APNs token from Drel, messages travel from the Worker straight to Apple, and
+  offline apps are stored and served by the same Worker. The self-hosted page
+  shows it under the one-click button; the Worker's own pairing page shows it
+  below the pairing form from the copy the Worker carries; and the pairing
+  page after the authorization shows it — served by the deployed Worker
+  itself, so the page loads nothing from drel.app for it. On a phone the
+  diagram keeps its width inside a scrollable figure, so it opens full size
+  when tapped and the caption says so.
+  — Scope: `Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 - A private Cloudflare gateway delivers to Apple itself. The official API
   hands it the hourly APNs provider token (`GET /managed-push/apns-token`,
   minted once per 50 minutes for the whole fleet); the gateway seals the

@@ -87,11 +87,54 @@ test("site origin, state, browser session and callback isolation", async () => {
   assert.match(cb.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   const html = await cb.text();
   assert.ok(!html.includes("unused") && !html.includes("beacon.min.js"));
+  // The callback page is served by drel.app, so its diagram is the site asset.
+  assert.ok(html.includes("https://drel.app/assets/diagrams/key-trust-sequence.svg"));
   for (const [, code] of html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)) new Function(code);
   const { finish } = await flow();
   const unexpected = () => assert.fail("unexpected grant exchange");
   assert.equal((await handler(finish("wrong"), unexpected)).status, 400);
   assert.equal((await handler(finish(undefined, ""), unexpected)).status, 400);
+});
+
+test("the pairing page puts the QR code in its own image and link, not in the diagram's", async () => {
+  // The flow figure comes before the QR code in the document, so a page script
+  // that takes the first img or a of the page would draw the QR code over the
+  // diagram and leave the QR slot empty.
+  const page = await pairingPage("", false).text();
+  const script = [...page.matchAll(/<script(?: [^>]*)?>([^]*?)<\/script>/g)].map(([, code]) => code).filter(code => code.trim()).join("\n");
+  assert.ok(page.indexOf('id="flow"') < page.indexOf('id="scan"'));
+  const node = () => ({ hidden: false, attrs: {}, textContent: "", value: "", disabled: false,
+    setAttribute(name, value) { this.attrs[name] = value; }, removeAttribute(name) { delete this.attrs[name]; }, reset() {} });
+  const nodes = new Map();
+  const find = selector => { if (!nodes.has(selector)) nodes.set(selector, node()); return nodes.get(selector); };
+  const flowImg = node(), flowLink = node(), qrImg = node(), qrLink = node();
+  const scan = find("#scan");
+  scan.querySelector = selector => ({ img: qrImg, a: qrLink }[selector] || find("#scan textarea"));
+  find("form").querySelector = () => node();
+  // What document.querySelector returns when it is given a bare tag.
+  const document = { querySelector: selector => ({ img: flowImg, a: flowLink }[selector] || find(selector)) };
+  const origin = "https://drel-example.workers.dev";
+  const configurationURL = "drel://self-hosted-push?server=" + origin + "&token=ticket";
+  const calls = [];
+  const info = find("#info");
+  await runInNewContext(script + '\ncreateCode("s".repeat(43));', {
+    document, URL, Date, AbortSignal, setTimeout: () => 0,
+    location: { origin, reload() {} }, navigator: {},
+    qrcode: () => ({ addData() {}, make() {}, createDataURL: () => "data:image/gif;base64,QR" }),
+    async fetch(path) {
+      calls.push(path);
+      if (path.endsWith("/self-hosted/pairings")) return { ok: true, status: 200, json: async () => ({ configurationURL, expiresAt: new Date(Date.now() + 60000).toISOString(), waitToken: "w" }) };
+      return { ok: true, status: 200, json: async () => ({ status: "waiting" }) };
+    }
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(qrImg.src, "data:image/gif;base64,QR");
+  assert.equal(qrLink.href, configurationURL);
+  assert.equal(flowImg.src, undefined);
+  assert.equal(flowLink.href, undefined);
+  assert.equal(scan.hidden, false);
+  assert.deepEqual(calls, [origin + "/self-hosted/pairings", origin + "/self-hosted/pairing-status"]);
+  assert.match(info.textContent, /等待扫码/);
 });
 
 test("multiple accounts stop before writing, API errors revoke access and partial installs stay recoverable", async () => {
@@ -137,6 +180,10 @@ test("the exact uploaded modules run in workerd and create a QR ticket for the d
   assert.equal((await check.json()).deployment, result.deployment);
   const qr = await mf.dispatchFetch(result.origin + "/qr.js");
   assert.equal(await qr.text(), snapshot.qr);
+  // The pairing page's diagram comes from the deployed Worker itself.
+  const diagram = await mf.dispatchFetch(result.origin + "/sequence.svg");
+  assert.equal(diagram.headers.get("content-type"), "image/svg+xml");
+  assert.equal(await diagram.text(), snapshot.sequence);
   const other = await mf.dispatchFetch(result.origin + "/health", { headers: { origin: "https://example.com" } });
   assert.equal(other.headers.get("access-control-allow-origin"), null);
   for (const [path, origin, expected] of [
@@ -148,6 +195,11 @@ test("the exact uploaded modules run in workerd and create a QR ticket for the d
   const ticket = await mf.dispatchFetch(result.origin + "/self-hosted/pairings", { method: "POST", headers });
   assert.equal(ticket.headers.get("access-control-allow-origin"), site);
   assert.equal(new URL((await ticket.json()).configurationURL).searchParams.get("server"), result.origin);
+  // The Worker's own pairing page shows the figure from its own copy: after
+  // the form, before the QR code, and linked to the full-size SVG.
+  const page = await (await mf.dispatchFetch(result.origin + "/self-hosted/pair")).text();
+  assert.match(page, /<a href="\/sequence\.svg" target="_blank" rel="noopener"><img src="\/sequence\.svg"/);
+  assert.ok(page.indexOf("</form>") < page.indexOf('id="flow"') && page.indexOf('id="flow"') < page.indexOf('id="scan"'));
 });
 
 test("the callback retries the original Worker, verifying its deployment before passing the secret", async () => {

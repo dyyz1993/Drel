@@ -1,6 +1,7 @@
 // Extra entry point only for deployments made by Drel's OAuth client.
 // The QR library is an embedded module, so no assets API token is needed.
 import qr from "./qr-source.js";
+import sequence from "./sequence-source.js";
 import worker from "./index.js";
 export { PrivateGateway } from "./index.js";
 
@@ -10,6 +11,9 @@ export default {
     const path = new URL(request.url).pathname;
     if (path === "/qr.js" && request.method === "GET") {
       return new Response(qr, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
+    }
+    if (path === "/sequence.svg" && request.method === "GET") {
+      return new Response(sequence, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     }
     const probe = path === "/health";
     const pairing = path === "/self-hosted/pairings" || path === "/self-hosted/pairing-status" ||

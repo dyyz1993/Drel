@@ -33,4 +33,7 @@ for (const name of ["index.js", "apps.js", "mcp.js", "sample.js", "pair.js", "en
   modules[name] = readFileSync(new URL("src/" + name, project), "utf8");
 }
 modules["bootstrap.js"] = readFileSync(new URL("../infra/cloudflare/drel-deploy/bootstrap.js", import.meta.url), "utf8");
-writeFileSync(new URL("snapshot.json", build), JSON.stringify({ config, modules, qr }));
+// The sequence diagram the pairing page shows: served by the deployed Worker
+// itself, so the page never loads anything from drel.app.
+const sequence = readFileSync(new URL("../docs/site/assets/diagrams/key-trust-sequence.svg", import.meta.url), "utf8");
+writeFileSync(new URL("snapshot.json", build), JSON.stringify({ config, modules, qr, sequence }));

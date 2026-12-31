@@ -231,3 +231,107 @@ stubs; nothing reaches the network.
 - Not verified here: a deployed Go relay sending with a real token. The
   official token endpoint has to be live first.
 
+## Sequence diagram of the private gateway (2026-12-31)
+
+- `docs/diagrams/key-trust-sequence.mmd` was rewritten for the private
+  gateway from the implementation: pairing with the owner's Worker (nothing
+  reaches Drel), the hourly token request as the only call to Drel, delivery
+  from the Worker straight to Apple, and the app gateway in the same Worker.
+  Rendered with the Mermaid CLI through the local Chrome (the script's
+  documented fallback), 1818 × 2309.
+- The diagram rides in the deploy snapshot (`snapshot.sequence`) as the
+  module `sequence-source.js`, the same way as the QR library, and
+  `bootstrap.js` serves it at `/sequence.svg`.
+- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 6/6 — the
+  uploaded modules answer `/sequence.svg` with `image/svg+xml` and the exact
+  snapshot bytes; the callback page names the site asset, since it is served
+  by drel.app; the Worker's page carries the figure after the form and before
+  the QR slot; and the page script puts the QR code in its own image and link.
+- Not verified here: the figure's look on the live page. A local browser
+  launch was refused by the machine's load guard; CI renders and checks the
+  SVG against its source.
+- The Worker's own pairing page shows the same figure below the pairing form,
+  from the copy the Worker carries (`/sequence.svg`), linked to open full
+  size; the callback page shows it above the form from the site asset.
+- A fault found on the way, never on main: the page script looked the QR
+  image and the pairing link up as the first `img` and the first `a` of the
+  page, and the figure's come first — generating a pairing code would have
+  drawn the QR code over the diagram and written the `drel://` link into the
+  figure's link, leaving the QR slot empty. The script now looks both up
+  inside `#scan`. `provision.test.mjs` runs the page script against a fake
+  document whose bare-tag lookup returns the figure's nodes and asserts the
+  QR data URL and the link reach the QR slot and nothing else (red on the old
+  script: the data URL landed on the wrong image; green now), and reads the
+  page workerd serves for the figure's place and link.
+
+## The same branch on Linux x86_64, and the page as rendered (2026-12-31)
+
+A borrowed 4-core Ubuntu 24.04 machine (Go 1.25.0 and Node 24.22.3 unpacked
+in the home directory), with this branch:
+
+- `node --test test/gateway.test.js` in `drel-private`: 9/9 in workerd.
+- `node --test test/managed-push.test.js` in `drel-api-proxy`: 4/4.
+- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 6/6, after
+  `node tools/build-drel-deploy.mjs` (the test reads the snapshot it writes).
+- `node tools/test-private-relay.mjs`: exit 0.
+- `cd Server/native && go test -count=1 -race ./...`: `ok drel-selfhosted 1.095s`
+  (linux/amd64).
+- `DREL_SKIP_DIAGRAMS=1 bash tools/build-drel-site.sh` and
+  `python3 tools/verify-drel-site.py --dir build/drel-site-staging`: all
+  checks passed.
+- `/self-hosted/` was served with `tools/serve-drel-site.py` and captured in
+  headless Chrome at 1280 and 390 px, in English and Chinese (the language
+  follows `navigator.language`), against the live page as the "before":
+  - 1280 px: the figure sits between the one-click form and the three steps,
+    834 px wide; the caption is in the page's language.
+  - 390 px: the diagram keeps the site's 720 px minimum width inside the
+    figure's own scroll area, as every docs figure does, so the three
+    right-hand participants are reached by swiping. Nothing said so, so the
+    image now opens the full-size SVG in a new tab when tapped and the
+    caption adds that sentence below 900 px. The Worker's pairing page wraps
+    its copy the same way.
+- The Worker's pairing page was driven in that Chrome against the exact
+  uploaded modules: the ten modules of the deploy (the snapshot's eight plus
+  `qr-source.js` and `sequence-source.js`, `bootstrap.js` as the entry) in
+  Miniflare, behind a local HTTP listener on the page's own origin.
+  `/health` → `{"status":"ok","relay":"apns-direct"}`, `/sequence.svg` → 200
+  `image/svg+xml`, 44,028 bytes. Entering the pairing secret and clicking
+  «生成一次性配对码» changed the title to «用 Drel 扫码»; the QR image inside
+  `#scan` held a `data:` image 305 px wide and the link inside `#scan` the
+  `drel://self-hosted-push?server=…` configuration URL, while the figure's
+  image kept `/sequence.svg` (476 px wide at 1280, 350 px at 390) and its
+  link stayed `/sequence.svg`. Captured at 1280 and 390 px.
+- Not verified: the live page after the deployment, and the Worker-served
+  figure on a deployed gateway.
+
+
+## Live after PR #197 was deployed (2026-12-31)
+
+The official Worker went out as run 52876410708 (main `f58d8b5`); these
+readings were taken from a Mac on a direct connection in China.
+
+- `GET https://api.drel.app/health` → `{"status":"ok","version":"2026.12.31-apns-token","apnsReady":true,"servedBy":"edge"}`.
+- `GET https://api.drel.app/managed-push/apns-token` → 200 with the keys
+  `schema, token, issuedAt, expiresAt, host, topic, envelopeSchema`:
+  `schema` `drel.apns-provider-token.v1`, `host` `https://api.push.apple.com`,
+  `topic` `com.webbridgekit.superapp`, lifetime 3600 s, the token a JWT in
+  three parts. `POST` to the same path → 405. The token's value was not
+  printed or saved (it was passed to curl through a mode-600 header file
+  that was deleted afterwards).
+- **Apple accepts that token.** One `curl --http2` request with it to
+  `api.push.apple.com/3/device/<random 64-hex token>` →
+  `400 {"reason":"BadDeviceToken"}`: the bearer token was honoured and
+  nothing was delivered, since the device token is fake. The same request
+  without a bearer token → `403 {"reason":"MissingProviderToken"}`.
+- **The Go relay in token mode, for real.** Built from `Server/native` at
+  `191776c`, started with `DREL_APNS_TOKEN_URL` and no `APNS_*` value.
+  `/health` → `{"apnsDelivery":"token","apnsReady":true,"status":"ok","version":"2026.12.31-go-apns-token"}`.
+  A pairing ticket, a registration with a random 32-byte public key and a
+  fake device token, then two pushes: both answered 502 `APNs delivery
+  failed`, and the relay logged `APNs 400 Bad Request: {"reason":"BadDeviceToken"}`
+  twice — the relay fetched the live token, Apple honoured it, and the only
+  thing wrong was the fake device token. The second push reused the token.
+  The relay was stopped and its directory removed afterwards.
+- Not verified yet: delivery to a physical iPhone with a gateway deployed
+  from the new template (needs build 188 paired with such a gateway), and a
+  Go relay deployed outside a development machine.
