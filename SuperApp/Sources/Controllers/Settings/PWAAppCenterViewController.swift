@@ -416,12 +416,17 @@ final class PWAAppCenterViewController: UIViewController {
             return
         }
 #endif
+        let initialGateway = gatewayRegistry.activeGateway()
         isBootstrappingOfficialGateway = true
         homeViewModel.appState = .loading
         onboardingService.validate(gateway) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBootstrappingOfficialGateway = false
+                guard self.gatewayRegistry.activeGateway() == initialGateway else {
+                    self.reloadApps()
+                    return
+                }
                 switch result {
                 case .success(let report):
                     do {
@@ -622,8 +627,10 @@ final class PWAAppCenterViewController: UIViewController {
                 }
                 // 包更新后重解析绑定的 Web App Manifest，刷新名称/主题/图标元数据，
                 // 否则首页磁贴会一直显示旧图标（离线包 v2→v3 实测发现的缺陷）。
-                let resolved = try await HTMLAppWebManifestAdapter().load(forTrustedParent: manifest)
-                try presentationMetadataStore.set(resolved, for: manifest.appID)
+                if manifest.webManifest != nil {
+                    let resolved = try await HTMLAppWebManifestAdapter().load(forTrustedParent: manifest)
+                    try presentationMetadataStore.set(resolved, for: manifest.appID)
+                }
                 updateHomeApps()
                 HUDService.shared.showSuccess(withStatus: "离线包已准备完成")
             } catch let error as HTMLAppOfflinePackageError {

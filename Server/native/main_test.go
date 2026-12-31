@@ -123,7 +123,11 @@ func newEndToEndServer(t *testing.T) (*server, *capturedAPNS) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &server{cfg: c, store: st, apns: newAPNSWithClient(c, key, apnsStub.Client(), apnsStub.URL), gateway: gw}, captured
+	cs, err := newContentStore(t.TempDir(), c.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &server{cfg: c, store: st, apns: newAPNSWithClient(c, key, apnsStub.Client(), apnsStub.URL), gateway: gw, content: cs}, captured
 }
 
 func jsonRequest(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -949,8 +953,8 @@ func TestGatewayRejectsIncompleteManifests(t *testing.T) {
 	h := s.handler()
 
 	for name, body := range map[string]map[string]any{
-		"missing-appId":   {"schemaVersion": "1", "name": "X", "startURL": "https://x.example.com/"},
-		"missing-name":    {"schemaVersion": "1", "appId": "x.y", "startURL": "https://x.example.com/"},
+		"missing-appId":    {"schemaVersion": "1", "name": "X", "startURL": "https://x.example.com/"},
+		"missing-name":     {"schemaVersion": "1", "appId": "x.y", "startURL": "https://x.example.com/"},
 		"missing-startURL": {"schemaVersion": "1", "appId": "x.y", "name": "X"},
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/html-apps", func() io.Reader {
@@ -1071,5 +1075,125 @@ func TestPairingPageServesQRAndWorksWithRegister(t *testing.T) {
 	reg := jsonRequest(t, h, http.MethodPost, "/self-hosted/register", regBody)
 	if reg.Code != http.StatusOK {
 		t.Fatalf("register with the page ticket returned %d: %s", reg.Code, reg.Body.String())
+	}
+}
+
+// A host with no .p8 fetches the provider token from Drel and talks to Apple
+// itself (ADR-0007): one fetch an hour, one retry when Apple stops honouring
+// the token, and the cached token carries on while Drel is unreachable.
+func TestAPNsTokenFromDrelInsteadOfASignedKey(t *testing.T) {
+	var mu sync.Mutex
+	var apple []string // "bearer <token> <topic>" per request
+	forbidden := 0
+	appleStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		apple = append(apple, r.Header.Get("authorization")+" "+r.Header.Get("apns-topic"))
+		status := http.StatusOK
+		if forbidden > 0 {
+			status, forbidden = http.StatusForbidden, forbidden-1
+		}
+		mu.Unlock()
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(appleStub.Close)
+	now := time.Now().Unix()
+	grant := tokenGrant{Schema: "drel.apns-provider-token.v1", Token: "h.c.one", IssuedAt: now, ExpiresAt: now + 3600,
+		Host: "https://api.push.apple.com", Topic: "com.webbridgekit.superapp"}
+	fetches, tokenStatus := 0, http.StatusOK
+	tokenStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/managed-push/apns-token" {
+			t.Errorf("unexpected token request %s %s", r.Method, r.URL.Path)
+		}
+		mu.Lock()
+		fetches++
+		status, served := tokenStatus, grant
+		mu.Unlock()
+		writeJSON(w, status, served)
+	}))
+	t.Cleanup(tokenStub.Close)
+	seen := func() (int, []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return fetches, append([]string(nil), apple...)
+	}
+	c := config{PublicURL: "https://push.example.test", APNSTopic: "ignored.when.fetched",
+		APNSTokenURL: tokenStub.URL + "/managed-push/apns-token"}
+	a := newAPNSTokenWithClient(c, tokenStub.Client(), appleStub.URL)
+	payload := map[string]any{"drelEnvelope": "opaque"}
+	for i := 0; i < 2; i++ {
+		if err := a.sendPayload("ab", payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two messages, one fetch, the topic from the grant.
+	count, sent := seen()
+	if count != 1 || len(sent) != 2 {
+		t.Fatalf("fetches=%d apple=%q", count, sent)
+	}
+	for _, got := range sent {
+		if got != "bearer h.c.one com.webbridgekit.superapp" {
+			t.Fatalf("Apple saw %q", got)
+		}
+	}
+	if a.endpoint != appleStub.URL {
+		t.Fatalf("endpoint %q", a.endpoint)
+	}
+	// Apple stops honouring the token: one more fetch, then the new token.
+	mu.Lock()
+	grant.Token, forbidden = "h.c.two", 1
+	mu.Unlock()
+	if err := a.sendPayload("ab", payload); err != nil {
+		t.Fatal(err)
+	}
+	count, sent = seen()
+	if count != 2 || sent[2] != "bearer h.c.one com.webbridgekit.superapp" || sent[3] != "bearer h.c.two com.webbridgekit.superapp" {
+		t.Fatalf("after 403: fetches=%d apple=%q", count, sent)
+	}
+	// Drel is down: the cached token carries on until a minute before it expires.
+	mu.Lock()
+	tokenStatus = http.StatusServiceUnavailable
+	mu.Unlock()
+	if got, err := a.grant(true); err != nil || got != "h.c.two" {
+		t.Fatalf("cached grant: %q %v", got, err)
+	}
+	a.mu.Lock()
+	a.expires = time.Now().Add(30 * time.Second)
+	a.mu.Unlock()
+	if _, err := a.grant(true); err == nil {
+		t.Fatal("an expired grant must not be handed out")
+	}
+	// A grant for another host, or not a JWT, is refused outright.
+	mu.Lock()
+	tokenStatus, grant.Host = http.StatusOK, "https://evil.example"
+	mu.Unlock()
+	if _, err := a.grant(true); err == nil {
+		t.Fatal("a grant for another host must be refused")
+	}
+	mu.Lock()
+	grant.Host, grant.Token = "https://api.push.apple.com", "not-a-jwt"
+	mu.Unlock()
+	if _, err := a.grant(true); err == nil {
+		t.Fatal("a grant that is not a JWT must be refused")
+	}
+}
+
+func TestTokenModeNeedsNoKeyAndSignsNothing(t *testing.T) {
+	c := config{APNSTokenURL: "https://api.drel.app/managed-push/apns-token"}
+	a, err := newAPNS(c)
+	if err != nil || a == nil || a.key != nil || a.tokenURL != c.APNSTokenURL {
+		t.Fatalf("token mode must not require a .p8: %v", err)
+	}
+	if _, err := newAPNS(config{APNSKeyID: "KEY", APNSTeamID: "TEAM", APNSTopic: "com.webbridgekit.superapp"}); err == nil {
+		t.Fatal("key mode still requires the key file")
+	}
+	// /health names the mode, so an operator can tell which relay is running.
+	s := &server{cfg: c, apns: a}
+	response := jsonRequest(t, s.handler(), http.MethodGet, "/health", nil)
+	var health map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&health); err != nil {
+		t.Fatal(err)
+	}
+	if health["apnsDelivery"] != "token" || health["apnsReady"] != true {
+		t.Fatalf("token mode health: %#v", health)
 	}
 }

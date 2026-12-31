@@ -12,7 +12,7 @@ struct GatewayValidationReportView: View {
                 .foregroundColor(Color(ThemeTokens.Color.success))
             reportRow(text("gateway.report.host", "主机"), report.host)
             reportRow(text("gateway.report.health", "健康检查"), report.healthEndpoint)
-            reportRow(text("gateway.report.manifest", "应用清单"), report.manifestEndpoint)
+            reportRow(text("gateway.report.manifest", "应用清单"), report.manifestEndpoint.components(separatedBy: "?").first ?? "")
             reportRow(text("gateway.report.key", "公钥 ID"), report.publicKeyID ?? text("gateway.report.debug", "开发模式（无签名）"))
             reportRow(text("gateway.report.apps", "发现应用"), "\(report.applicationCount)")
 

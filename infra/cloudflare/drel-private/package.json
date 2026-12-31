@@ -1,0 +1,33 @@
+{
+  "name": "drel-private",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "miniflare@5.20261217.1": {
+      "ws": "8.23.4"
+    }
+  },
+  "cloudflare": {
+    "bindings": {
+      "PAIRING_SECRET": {
+        "description": "生成并保存 64 位随机十六进制配对密钥（openssl rand -hex 32），仅供此网关管理员生成配对码。不要填写 APNs 密钥。"
+      }
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

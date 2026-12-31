@@ -85,6 +85,7 @@ extension AppDelegate {
         registerNotificationFixtureIfRequested()
         registerBridgePermissionFixtureIfRequested()
         seedDataTemplateInboxFixtureIfRequested()
+        seedStoredContentInboxIfRequested()
         showPWAAppCenterIfRequested(); ScreenshotAnnotationDebugLaunch.presentIfRequested()
         if ProcessInfo.processInfo.arguments.contains("--reset-default-startup-app") {
             UserDefaults.standard.removeObject(forKey: SettingsPreferenceKeys.defaultStartupAppID)
