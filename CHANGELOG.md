@@ -96,6 +96,18 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- Choosing the second story of the "where it goes" figure left the highlight
+  on the first tab: the stage changed, and the selected tab — which the
+  highlight is drawn from — did not. It is set with the story now. The
+  self-hosted page and the one-click callback page take the fix with the
+  site; a gateway's own pairing page carries the copy it was deployed with
+  and takes it at its next deployment. A browser check
+  (`tools/verify-site-flow.mjs`) chooses every story, returns to the first
+  and switches the language, and reads which tab is selected and which one
+  is highlighted.
+  — Scope: `Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 - The private Cloudflare gateway's wrangler build, broken since the
   click-to-play figure landed: the command copies the figure's script and
   stylesheet from the site, and went two directories up from the template

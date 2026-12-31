@@ -470,3 +470,45 @@ by its own module (`drel-deploy/bootstrap.js`).
   own tests and its build run on every pull request.
 - Not verified: a Deploy button run on Cloudflare's own build environment
   (same command, same working directory by its documentation — inferred).
+
+## The figure's story tabs (2026-12-31, fix after #198)
+
+Noticed on the deployed site on 2026-12-31: after the second story was
+chosen the stage showed it, and the highlight stayed on the first tab.
+
+- Cause: the story tabs are a `role="tablist"` and the highlight is drawn by
+  `[aria-selected="true"]` (`flow.css`). `setCopy()` was the only place that
+  set the attribute, and it runs on mount and on a language change; the
+  tab's click handler called `loadStory()`, which changed the story and the
+  stage and left the attribute alone. `loadStory()` sets it now, so every
+  way to a story — a tab, the language switch, the mount — leaves the
+  tablist saying which story is showing.
+- Where it shows: `/self-hosted/` on drel.app and the one-click callback
+  page (it loads the site's copy) take the fix with the site. A gateway's
+  own pairing page loads `/flow.js` from the Worker and carries the copy it
+  was deployed with, so a gateway deployed before this fix keeps the old
+  file until it is deployed again.
+- `tools/verify-site-flow.mjs` loads a page that carries the figure, chooses
+  every story, returns to the first and flips the page's language, and reads
+  which tab carries `aria-selected` and which tab's background is painted;
+  it fails when either is not the chosen tab. It runs through
+  `tools/cloud-browser.mjs`.
+- Measured on GitHub's `ubuntu-latest` runner (run 52963356390, Chrome 159,
+  430 and 1280 px — the cloud browser was not launching instances that hour,
+  `LaunchBrowser` timed out on both of its machines, and the development Mac
+  must not start Chrome):
+  - Before, against drel.app as deployed: **11 passed, 2 failed** — after
+    「Publish an app」 was chosen the stage read "AI assistant | Your Worker |
+    Apple | Your iPhone" and `aria-selected` was `[true, false]`, the first
+    tab painted white.
+  - After, against a preview of the fix: **13 passed, 0 failed** at both
+    widths — `[false, true]`, the second tab painted; back on the first story
+    its stations return; the language switch keeps the chosen story.
+  - The check's first version called every tab whose background differed
+    from all the others highlighted, which with two tabs is both of them. The
+    readings of the first run (52962993381) showed it failing on a correct
+    highlight; it was corrected on the same branch. That run had also gone
+    green on a failing check, because `tee` gave the step its own exit
+    status; the step runs under `pipefail` now.
+- Not verified: the Safari engine, the cloud browser (none of its sessions
+  would launch), and the live pages after the deployment.
