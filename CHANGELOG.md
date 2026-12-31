@@ -47,6 +47,22 @@ Each release line carries three pieces of evidence:
   — Scope: `Gateway, Server, Website` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
+- A private Cloudflare gateway stores long push content. `POST /push` takes
+  an optional `content` — a markdown text, an HTML document or a zip
+  package — seals it to the phone's key, keeps the envelope in the gateway
+  and delivers a notification whose payload carries a `contentRef` instead
+  of the text; the phone will fetch `GET /api/v1/content/{id}` with the
+  pairing's reader token when the message is opened (ADR-0008). A sender
+  who seals the notification themselves stores the content first with
+  `POST /self-hosted/content`. One content is at most 8 MiB by default and
+  the gateway keeps at most 200 MiB; retention and both limits are settings
+  (`DREL_CONTENT_*`). Deleting a pairing deletes its content, and a
+  notification Apple refuses takes its content with it. The official
+  service is unchanged; the Go relay and the app follow in their own
+  changes, and the app of this release does not open `contentRef` yet.
+  — Scope: `Gateway` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
 ### Fixed
 
 - The one-click Cloudflare deployment fixes the two faults that stopped it on

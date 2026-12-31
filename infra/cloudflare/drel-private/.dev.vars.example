@@ -1,2 +1,8 @@
 # Generate a random 32-byte secret (openssl rand -hex 32). Do not use an Apple key.
 PAIRING_SECRET=
+
+# Stored push content (ADR-0008). Optional; these are the defaults.
+# DREL_CONTENT_MAX_BYTES=8388608              one content before sealing (1 KiB - 64 MiB)
+# DREL_CONTENT_RETENTION_DAYS=30              kept until the phone fetches it
+# DREL_CONTENT_FETCHED_RETENTION_DAYS=7       kept after the phone fetched it
+# DREL_CONTENT_MAX_TOTAL_BYTES=209715200      whole gateway, oldest evicted first (1 KiB - 5 GiB)

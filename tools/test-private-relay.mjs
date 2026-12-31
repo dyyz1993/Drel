@@ -38,7 +38,7 @@ globalThis.fetch = async (url, opts) => {
 const secret = crypto.randomUUID();
 const mf = new Miniflare(
     convertV4MiniflareOptions({
-        modules: ["src/index.js", "src/envelope.js", "src/apns.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(
+        modules: ["src/index.js", "src/envelope.js", "src/apns.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js", "src/content.js"].map(
             (path) => ({ path, type: "ESModule" }),
         ),
         compatibilityDate: "2026-08-25",
