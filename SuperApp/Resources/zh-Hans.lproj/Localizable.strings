@@ -313,6 +313,7 @@
 "message.stored.unauthorized" = "网关没有认出这台设备，请重新配对后再试。";
 "message.stored.invalid" = "内容无法校验或解密，没有显示。";
 "message.stored.package_rejected" = "应用包不符合要求（路径、数量、大小或文件类型），没有安装。";
+"message.stored.too_large" = "这条内容太大，设备放不下。";
 "message.stored.no_gateway" = "没有可用的自托管网关，取不回这条内容。";
 "message.stored.ready.package" = "已下载到本机，可以离线打开。";
 "message.stored.open_package" = "打开应用包";
