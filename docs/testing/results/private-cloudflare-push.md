@@ -166,3 +166,46 @@ Run on the maintainer's account after PR #185 reached drel.app.
   service disabled the new path answers 404 like every other managed path.
 - Not verified here: delivery with that token against Apple. That belongs to
   the private gateway's direct mode and is recorded with it.
+
+## Direct delivery from the private gateway (2026-12-31, ADR-0007)
+
+All in workerd through Miniflare (Node 24.22.3), with the token service and
+Apple replaced by a stand-in that records every request and asserts its
+origin; nothing reaches the network.
+
+- `npm test` in `infra/cloudflare/drel-private`: 9/9.
+  - The five existing cases run with `DREL_MANAGED_RELAY=1` and pass
+    unchanged: managed delivery is as it was.
+  - A gateway without the binding registers, pushes and revokes while the
+    stand-in sees, in order, one `GET /managed-push/apns-token` and then
+    only requests to `api.push.apple.com/3/device/<token>` — never a
+    pairings, register, deliveries or unregister call. The first push
+    carries `authorization: bearer <token 1>` and `apns-topic`; the body
+    holds the placeholder alert, `mutable-content: 1`, empty `title` and
+    `body`, the envelope's message id and the envelope, and decrypts (with
+    the device's X25519 private key, in the test) to the title and body that
+    were sent; the raw request contains neither plaintext nor the device
+    key, pairing token or watch token. The second push reuses the token. An
+    answer of 403 from Apple fetches the token once more and sends again
+    with `<token 2>`. Apple's 410 and 429 reach the sender as 410 and 429.
+    With the token service answering 503 and the cached token still valid,
+    delivery carries on. Revocation leaves nothing upstream.
+  - `publish_offline_app` through `/self-hosted/sample` notifies through
+    Apple alone, and the sealed notification decrypts to the sample's name.
+  - The APNs request the gateway builds is compared field by field with the
+    official service's `opaqueAPNsPayload` for the same envelope: equal.
+  - The grant helper, driven with a fixed clock: no request while more than
+    ten minutes remain; one request at ten minutes; a cached grant survives
+    a 503 until its last minute and then yields nothing; a grant for another
+    host, an expired one or a non-JWT is refused.
+  - Mutation check: with the 403 refresh branch disabled, the direct case
+    fails at that push with 502 instead of 200; restored, it passes.
+- `node tools/test-private-relay.mjs` (the real official registry, Apple
+  replaced): still green, now explicitly on managed delivery.
+- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 5/5, with
+  `apns.js` in the uploaded snapshot.
+- Not verified here: delivery with a real provider token to a physical
+  iPhone. It needs the official Worker deployed first (the token endpoint
+  does not exist in production yet) and build 188 paired with a gateway
+  deployed from the new template.
+

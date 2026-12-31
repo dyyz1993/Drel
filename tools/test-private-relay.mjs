@@ -38,12 +38,14 @@ globalThis.fetch = async (url, opts) => {
 const secret = crypto.randomUUID();
 const mf = new Miniflare(
     convertV4MiniflareOptions({
-        modules: ["src/index.js", "src/envelope.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(
+        modules: ["src/index.js", "src/envelope.js", "src/apns.js", "src/pair.js", "src/apps.js", "src/mcp.js", "src/sample.js"].map(
             (path) => ({ path, type: "ESModule" }),
         ),
         compatibilityDate: "2026-08-25",
         compatibilityFlags: ["enable_request_signal"],
-        bindings: { PAIRING_SECRET: secret },
+        // Managed delivery is what this harness exercises; a gateway without
+        // the binding delivers to APNs on its own (ADR-0007).
+        bindings: { PAIRING_SECRET: secret, DREL_MANAGED_RELAY: "1" },
         durableObjects: {
             GATEWAY: { className: "PrivateGateway", useSQLite: true },
         },

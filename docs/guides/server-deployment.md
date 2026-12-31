@@ -12,6 +12,7 @@
 用户 → api.drel.app (Cloudflare Worker, 边缘入口)
           │
           └─ /managed-push/*  → Durable Object 存设备 → Worker Secret 签 APNs JWT → 苹果
+          └─ /managed-push/apns-token → 把同一个 JWT 按小时发给私有网关，它们自己找苹果发
           └─ 其他路径          → Worker 直接承载当前 API 契约
 ```
 

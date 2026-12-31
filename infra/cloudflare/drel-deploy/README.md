@@ -16,6 +16,7 @@
 - 成功和失败都会尝试撤销已取得的令牌。遇到网络中断或撤销提示，请在 Cloudflare 检查授权并手动撤销。上传结果不明时先查看账户下新增的 Worker。若仅路由启用失败，保留密钥，启用对应 workers.dev 地址后点「重新检查网关」。配对码过期或被替换时点「重新生成配对码」。两种情况都会复核原网关的部署标识，均不会重跑 OAuth 或新建实例。关闭页面后需直接访问 Worker 并输入保存的密钥。丢失密钥时在该 Worker 更新 PAIRING_SECRET。删除不再需要的实例前先备份应用。
 - 部署失败时页面按原因提示：`permissions` 是授权缺少权限，`accounts` 是授权了多个账户，`upload`、`enable`、`subdomain` 是对应那一步没有成功。其余故障（连接中断、超时、无法解析的响应）在 Functions 日志里有一行 `drel deploy stopped at <阶段>: <错误类型>`，响应里同时带 `stage`；日志和响应都不含错误原文和任何凭据。
 - 这条路由运行在 workerd 里，不在 Node 里。workerd 只在开了 `fetch_redirect_error` 兼容标志时才接受 `fetch` 的 `redirect: "error"`，否则请求发出前就抛 TypeError；2026-12-30 线上第二次失败正是如此（换令牌第一步即中断，页面显示「无法确认部署结果」）。代码统一用 `redirect: "manual"`：3xx 在 `response.ok` 下同样算失败，令牌不会被转发到跳转目标，因此不依赖该标志。改动这段逻辑后要跑下面的本地验证，其中有一条用生产兼容日期、不带任何标志，在 workerd 里跑完整条路由。
+- 部署出的网关默认直连 Apple：消息在你的 Worker 里加密后直接发给 APNs，Drel 官方服务只按小时发放 APNs 令牌（`GET /managed-push/apns-token`，全舰队共用一个），不接触消息、收件人或设备令牌（ADR-0007）。要回到经官方转发的模式，给 Worker 加变量 `DREL_MANAGED_RELAY=1`。
 - 配对后点「发布示例并发送通知」可体验[离线清单](../drel-private/README.md)。OAuth 模板只对 drel.app 放行健康检查、配对、配对进度及固定示例的跨域调用。授权依据仍是本机的独立发布令牌。通用 MCP 接口未放开跨域权限。
 
 ## 本地验证

@@ -66,7 +66,7 @@ entry point; the detailed path below covers builds, proxies, and verification.
 |---|---|---|---|---|
 | **Go 二进制 + systemd** | Go 1.23，静态链接，**推送+网关一体** | 任何机器 | < 20 MB | **推荐**。6 MB 单文件，零依赖，含 CORS |
 | **Go 二进制 + Docker** | 同上 | 想用 Compose 管理 | < 20 MB | scratch 镜像，零依赖 |
-| **Cloudflare Worker** | Workers + Durable Objects | 不想有服务器 | 边缘 | 私有推送网关，使用官方加密转发 |
+| **Cloudflare Worker** | Workers + Durable Objects | 不想有服务器 | 边缘 | 私有推送网关，通知由你的 Worker 直达 Apple（官方只发 APNs 令牌） |
 
 > **2026-10-23 起，Go 二进制同时提供推送与网关**（`/api/v1/gateway` 与
 > `/api/v1/html-apps` 已内置，Ed25519 签名与 Swift 端字节级兼容，已经

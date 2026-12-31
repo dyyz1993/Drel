@@ -20,11 +20,15 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
-- The official API hands a private gateway its hourly APNs provider token
-  (`GET /managed-push/apns-token`), minted once per 50 minutes for the whole
-  fleet, so a gateway can deliver to Apple itself instead of forwarding each
-  message through `api.drel.app` (ADR-0007).
-  — Scope: `Server` — Verified: `server-test` —
+- A private Cloudflare gateway delivers to Apple itself. The official API
+  hands it the hourly APNs provider token (`GET /managed-push/apns-token`,
+  minted once per 50 minutes for the whole fleet); the gateway seals the
+  message in the owner's Worker, keeps the device token there, and sends the
+  envelope straight to APNs. A message, a recipient or a device token no
+  longer reaches `api.drel.app`. Gateways deployed before this keep
+  forwarding through the official relay; `DREL_MANAGED_RELAY=1` asks for
+  that on purpose (ADR-0007).
+  — Scope: `Gateway, Server, Website` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
 ### Fixed
