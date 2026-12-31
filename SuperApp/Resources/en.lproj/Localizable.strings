@@ -302,6 +302,22 @@
 "message.detail.revision" = "Revision";
 "message.detail.qr_code" = "QR Code";
 "message.detail.copy_qr_value" = "Copy QR Value";
+
+/* Stored push content (ADR-0008): the text waits on the gateway */
+"message.stored.kind.markdown" = "Markdown document";
+"message.stored.kind.html" = "Web page";
+"message.stored.kind.package" = "App package";
+"message.stored.loading" = "Loading from your gateway…";
+"message.stored.offline" = "Needs a connection: this content has not been downloaded yet.";
+"message.stored.gone" = "The gateway no longer has this content: it was cleaned up or has expired.";
+"message.stored.unauthorized" = "The gateway did not recognise this phone. Pair again and retry.";
+"message.stored.invalid" = "The content could not be verified or opened, so it was not shown.";
+"message.stored.package_rejected" = "The package broke its rules (paths, count, size or file types) and was not installed.";
+"message.stored.no_gateway" = "No self-hosted gateway is available to fetch this content.";
+"message.stored.ready.package" = "Downloaded to this phone; opens offline.";
+"message.stored.open_package" = "Open package";
+"message.stored.retry" = "Retry";
+"message.stored.page.close" = "Close";
 "message.action.pending" = "Pending confirmation";
 "message.action.approved" = "Approved";
 "message.action.rejected" = "Rejected";
