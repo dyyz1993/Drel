@@ -80,6 +80,7 @@ extension MessageDetailViewController {
         case .unauthorized: return L10n.tr("message.stored.unauthorized")
         case .invalidContent: return L10n.tr("message.stored.invalid")
         case .packageRejected: return L10n.tr("message.stored.package_rejected")
+        case .tooLarge: return L10n.tr("message.stored.too_large")
         }
     }
 }

@@ -17,6 +17,8 @@ enum DrelStoredContentLoader {
         case invalidContent
         /// The package broke the rules a published offline app follows.
         case packageRejected
+        /// The gateway's answer is larger than a content can be.
+        case tooLarge
     }
 
     struct Gateway: Equatable {
@@ -74,6 +76,7 @@ enum DrelStoredContentLoader {
         session: URLSession = PrivateAppPairing.session,
         gateway configured: Gateway? = nil,
         privateKey: Data? = nil,
+        maxBytes: Int = maxResponseBytes,
         now: Date = Date()
     ) async -> Result<DrelStoredContent.Content, Failure> {
         if let cached = store.cached(reference) { return .success(cached) }
