@@ -87,6 +87,17 @@ Drel 的 `framework-revision.txt` 锁定上表 SDK。重构后，AppDelegate 从
 - 叠在 Drel 集成分支上的新草稿：#188（Bridge 文档，头 `a0ad2c5`）、#208（长内容下载边读边限额）；SDK 侧：#91（localPeer，基于 main）、#92（WebSocket 握手完成后才报已连接）。
 - 新头的托管验证在写这段时都还在排队，结果以各 PR 的评论为准。
 
+### 2027-01-01 结果：两条集成分支都已合入各自的 main
+
+| PR | 合并提交 | 合并前的验证 | 备注 |
+| --- | --- | --- | --- |
+| [SDK #86](https://github.com/dyyz1993/WebBridgeKit-Framework/pull/86) | `ec253a4` | [run 53008063098](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/53008063098) 第 2 次尝试：20 组，4214 通过 / 0 失败 / 3 跳过；本机 SwiftLint 22 → 19 条警告、0 错误，Design Lint 两个脚本 rc=0 | PR 上的 SwiftLint、Design Lint 排不到运行器，CoreB / Handlers / Modules 由全量验证覆盖 |
+| [Drel #187](https://github.com/dyyz1993/Drel/pull/187) | `4592dd7` | [run 53018516789](https://github.com/dyyz1993/Drel/actions/runs/53018516789)：单元 357 通过 / 0 失败 / 1 跳过，冒烟 11 通过 / 0 失败；合进最新 main 后的 `fcaca2a` 相对被验证提交只多 `ci.yml` 8 行，Repository Conventions 在其上通过 | 以管理员方式合并，依据见 PR 评论 |
+
+两次合并都保留了合并提交，回滚各回退一个提交。#87–#90、#145–#184 这些来源 PR 已随集成分支进入 main；目标分支不是 main 的那些已手动关闭、分支保留。
+
+写这段时还在跑的：#189（`bd49a5b`）、#208 的托管验证；SDK #92 的红灯与绿灯；SDK #91 在新 main 上的全量验证（[run 53037784871](https://github.com/dyyz1993/WebBridgeKit-Framework/actions/runs/53037784871)，首轮基于旧 main 的 run 53009591255 与旧 main 基线逐用例相同，只有它自己的端到端用例和一个无关的截图用例是新的失败）。
+
 ## 3. 复验后续 5 份修复
 
 `all` 仅跑集成基线。以下命令每次验证一份草稿的完整工程，**不会自动把 5 份改动合到一起**。时间有限时先跑前两行，分别对应集成首轮的两个失败。若只需跑某个基线，使用 `bash tools/verify-refactor-mac.sh 86` 或 `bash tools/verify-refactor-mac.sh 187`。
