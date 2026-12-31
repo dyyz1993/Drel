@@ -58,6 +58,19 @@ APNS_KEY_PATH=/etc/drel-selfhosted/secrets/AuthKey_4M53447M36.p8
 `Server/docker-compose.self-hosted-native.yml` default to these values.
 The step-by-step guide is `docs/guides/deployment.md`, 方案 A.
 
+**No `.p8` on the host at all:** set `DREL_APNS_TOKEN_URL` instead of the five
+variables above and the relay fetches the hourly provider token from Drel
+(ADR-0007), one request an hour, and talks to Apple itself:
+
+```sh
+DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token
+```
+
+That token is only good for the stock App's topic, so it does not help with
+your own build. `/health` reports `apnsDelivery: "token"` in this mode
+(`"key"` when the host signs with a `.p8`). While Drel is unreachable the
+relay keeps using its current token until a minute before it expires.
+
 Running your own build of the app (`tools/rebrand-drel-selfhosted.sh`)?
 That bundle ID belongs to your team, so this key cannot sign for it. Create
 your own APNs key instead.
