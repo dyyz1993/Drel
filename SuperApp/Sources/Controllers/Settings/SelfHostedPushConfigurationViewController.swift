@@ -3,9 +3,7 @@ import RxSwift
 import UIKit
 import WebBridgeKit
 
-/// Optional self-hosted encrypted push setup. This is deliberately separate
-/// from HTML-app gateway management: it configures only a direct APNs relay
-/// chosen by the user and grants it no native web capabilities.
+/// One explicit confirmation for a paired push channel and its optional signed catalog.
 final class SelfHostedPushConfigurationViewController: UIViewController {
     private let statusLabel = UILabel()
     private let configureButton = UIButton(type: .system)
@@ -106,6 +104,24 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
 
     @objc private func removeTapped() {
         guard let configuration = SelfHostedPushConfiguration.load() else { return }
+        guard configuration.appGatewayID != nil else {
+            removePairing(configuration)
+            return
+        }
+        let alert = UIAlertController(
+            title: "移除私有推送和应用网关？",
+            message: "撤销成功后，服务器会删除此设备的应用目录和资源包，已有发布令牌失效。请先备份应用源码。此操作不会删除手机已下载的文件。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "移除", style: .destructive) { [weak self] _ in
+            self?.removePairing(configuration)
+        })
+        present(alert, animated: true)
+    }
+
+    private func removePairing(_ configuration: SelfHostedPushConfiguration) {
+        guard SelfHostedPushConfiguration.load() == configuration else { return }
         removeButton.isEnabled = false
         PushNotificationManager.shared.revokeSelfHostedPush(configuration) { [weak self] result in
             // Local key removal is unconditional: a server that is offline
@@ -114,6 +130,11 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
             SelfHostedPushCrypto.discardIdentity()
             SelfHostedPushConfiguration.remove()
             DispatchQueue.main.async {
+                do {
+                    try PrivateAppPairing.removeGateway(for: configuration)
+                } catch {
+                    self?.showError("无法移除应用网关，请在应用中心手动移除。")
+                }
                 self?.removeButton.isEnabled = true
                 self?.refresh()
                 if case .failure = result {
@@ -126,6 +147,12 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
     @objc private func resetAddressTapped() {
         guard let configuration = SelfHostedPushConfiguration.load() else { return }
         let serverURL = configuration.serverURL
+        // Owner-protected Workers cannot issue new tickets from a bare URL.
+        // Never revoke a working registration before the user can re-pair.
+        if configuration.requiresPairingToken == true {
+            showError("请先在私有服务页面生成新配置码，再移除当前通道并扫码导入新地址。")
+            return
+        }
         resetAddressButton.isEnabled = false
         PushNotificationManager.shared.revokeSelfHostedPush(configuration) { [weak self] _ in
             // A new identity and capability address are created after the old
@@ -159,23 +186,71 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
     }
 
     private func activate(_ payload: String) {
-        PushNotificationManager.shared.activateSelfHostedPush(importPayload: payload) { [weak self] result in
-            DispatchQueue.main.async {
-                switch result {
-                case .ready:
-                    self?.refresh()
-                    // 一码双绑：推送配对成功即视为「绑定了这个服务」。同一台
-                    // 服务器的网关描述符（/api/v1/gateway）顺带入库，用户不必
-                    // 再到网关管理里重复导入一次。只入库不切换活动网关——
-                    // 避免首页应用目录突然从官方切到自建的空清单。
-                    if let configuration = SelfHostedPushConfiguration.load() {
-                        self?.importGatewayDescriptor(for: configuration.serverURL)
+        let pairing = PrivateAppPairing()
+        PushNotificationManager.shared.activateSelfHostedPush(
+            importPayload: payload,
+            confirmPrivateAPI: { [weak self] descriptor, connect in
+                pairing.prepare(payload: payload, descriptor: descriptor) { result in
+                    DispatchQueue.main.async {
+                        switch result {
+                        case .failure:
+                            self?.showError("应用网关未通过验证。请检查域名、签名公钥和配对码有效期。")
+                        case .success(let summary):
+                            self?.confirmPairing(descriptor, summary: summary, connect: connect)
+                        }
                     }
-                case .denied: self?.showError("请在系统设置中允许通知后再连接自托管服务器。")
-                case .failed(let message): self?.showError(message)
+                }
+            },
+            completion: { [weak self] result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .ready(let registered):
+                        self?.refresh()
+                        if registered.appGatewayID != nil {
+                            do {
+                                try pairing.activate(for: registered)
+                                HUDService.shared.showSuccess(withStatus: "已启用私有推送和离线应用网关")
+                            } catch {
+                                self?.showError("推送已连接，应用网关未保存。请重新生成配对码再试。")
+                            }
+                            return
+                        }
+                        if registered.requiresPairingToken == true {
+                            HUDService.shared.showSuccess(withStatus: "已配对，请在推送通道中选择新地址")
+                            return
+                        }
+                        // 一码双绑：推送配对成功即视为「绑定了这个服务」。同一台
+                        // 服务器的网关描述符（/api/v1/gateway）顺带入库，用户不必
+                        // 再到网关管理里重复导入一次。只入库不切换活动网关——
+                        // 避免首页应用目录突然从官方切到自建的空清单。
+                        if let configuration = SelfHostedPushConfiguration.load() {
+                            self?.importGatewayDescriptor(for: configuration.serverURL)
+                        }
+                    case .denied: self?.showError("请在系统设置中允许通知后再连接自托管服务器。")
+                    case .failed(let message): self?.showError(message)
+                    }
                 }
             }
-        }
+        )
+    }
+
+    private func confirmPairing(_ descriptor: SelfHostedPushDescriptor, summary: String, connect: @escaping () -> Void) {
+        let paths = [descriptor.registrationPath, descriptor.pullPath, descriptor.waitPath]
+            .compactMap { $0 }.joined(separator: "\n")
+        let alert = UIAlertController(
+            title: summary.isEmpty ? "确认导入私有推送 API" : "确认启用私有推送和应用网关",
+            message: """
+            已通过健康检查，请核对地址
+            \(descriptor.publicBaseURL)
+            \(paths)
+            \(summary)
+            配对会将设备令牌和加密公钥交给此服务。Drel 私有 Cloudflare 模板使用官方加密转发。
+            """,
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "确认配对", style: .default) { _ in connect() })
+        present(alert, animated: true)
     }
 
     /// 拉取 `{server}/api/v1/gateway` 描述符并存入网关注册表（不激活）。
@@ -202,57 +277,6 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
                 }
             }
         }.resume()
-    }
-
-    private func statusText(for configuration: SelfHostedPushConfiguration) -> String {
-        let serverURL = configuration.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        switch configuration.resolvedRelayKind {
-        case .selfHostedDirect:
-            return "已连接：\(configuration.name)\n\(serverURL)\n直接推送地址：\(serverURL)/\(configuration.deviceKey)\n高隐私发送：先从 /self-hosted/recipients/<deviceKey> 获取公开密钥，再向 /push 发送 drelEnvelope。"
-        case .managedEncrypted:
-            let recipient = absoluteEndpoint(
-                configuration.recipientPath, configuration: configuration) ?? "（服务未提供）"
-            let delivery = absoluteEndpoint(
-                configuration.deliveryPath, configuration: configuration) ?? "（服务未提供）"
-            return "已连接：\(configuration.name)\n\(serverURL)\n托管加密推送：发送端先从 \(recipient) 获取本机公开密钥，再仅向 \(delivery) 发送 drelEnvelope。正文仅在本机解密。"
-        }
-    }
-
-    private func developerConfiguration(
-        for configuration: SelfHostedPushConfiguration,
-        serverURL: String
-    ) -> [String: String] {
-        var payload: [String: String] = [
-            "server": serverURL,
-            "deviceKey": configuration.deviceKey,
-            "mode": configuration.resolvedRelayKind.rawValue,
-            "envelopeSchema": configuration.envelopeSchema ?? SelfHostedPushCrypto.schema
-        ]
-        switch configuration.resolvedRelayKind {
-        case .selfHostedDirect:
-            payload["directPushURL"] = "\(serverURL)/\(configuration.deviceKey)"
-            payload["recipientEndpoint"] = "\(serverURL)/self-hosted/recipients/\(configuration.deviceKey)"
-            payload["pushEndpoint"] = "\(serverURL)/push"
-        case .managedEncrypted:
-            if let recipient = absoluteEndpoint(configuration.recipientPath, configuration: configuration) {
-                payload["recipientEndpoint"] = recipient
-            }
-            if let delivery = absoluteEndpoint(configuration.deliveryPath, configuration: configuration) {
-                payload["deliveryEndpoint"] = delivery
-            }
-        }
-        return payload
-    }
-
-    private func absoluteEndpoint(
-        _ path: String?, configuration: SelfHostedPushConfiguration
-    ) -> String? {
-        guard let path else { return nil }
-        let resolvedPath = path.replacingOccurrences(of: "{deviceKey}", with: configuration.deviceKey)
-        return try? SelfHostedPushConfiguration.endpointURL(
-            serverURL: configuration.serverURL,
-            path: resolvedPath
-        ).absoluteString
     }
 
     private func showError(_ message: String) {

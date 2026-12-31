@@ -66,7 +66,7 @@ entry point; the detailed path below covers builds, proxies, and verification.
 |---|---|---|---|---|
 | **Go 二进制 + systemd** | Go 1.23，静态链接，**推送+网关一体** | 任何机器 | < 20 MB | **推荐**。6 MB 单文件，零依赖，含 CORS |
 | **Go 二进制 + Docker** | 同上 | 想用 Compose 管理 | < 20 MB | scratch 镜像，零依赖 |
-| **Cloudflare Worker** | Workers + Durable Objects | 不想有服务器 | 边缘 | 只能做推送，**不能做网关** |
+| **Cloudflare Worker** | Workers + Durable Objects | 不想有服务器 | 边缘 | 私有推送网关，通知由你的 Worker 直达 Apple（官方只发 APNs 令牌） |
 
 > **2026-10-23 起，Go 二进制同时提供推送与网关**（`/api/v1/gateway` 与
 > `/api/v1/html-apps` 已内置，Ed25519 签名与 Swift 端字节级兼容，已经
@@ -81,22 +81,13 @@ bash tools/prepare-drel-deployment.sh both --domain push.example.com
 它会：生成 Ed25519 签名密钥（**这是私钥**）→ 生成带 TODO 标记的环境变量文件 →
 打印该形态的部署命令和验证命令。填完 TODO 再部署。
 
-### 关于 Cloudflare
+### Cloudflare 私有推送和应用网关
 
-**可以，但只能部署推送那一半。** 仓库里 `infra/cloudflare/drel-api-proxy/` 是一个
-真实运行的 Worker，它用 Durable Object 存设备注册表，用 Worker Secret 里的
-`.p8` 直接签 APNs JWT——**这是一条已在生产运行的"完全在 CF 上跑推送"的路径**。
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private)
 
-但网关**不能**放在 CF 上：它需要 Ed25519 私钥做长期签名，且要持久化应用清单，
-这两件事 Worker 的运行模型都不适合。
+使用 [独立模板](../../infra/cloudflare/drel-private/README.md) 在自己的 Workers Free 账户创建推送网关。首次配对会自动向官方注册加密转发通道，无需分发 APNs 私钥。私有 Worker 处理推送和最长 60 秒的投递状态等待，官方只负责设备注册及密文转发。模板自动创建 Ed25519 签名身份和设备专属目录。用新版 Drel 扫一次码，确认切换推送通道和应用网关。将配对完成页显示的 MCP 配置导入可信客户端，就能用 `publish_offline_app` 发布网页包。用户点击通知确认安装后可断网访问。每包上限 1 MiB，文件保存在用户的 SQLite Durable Object。请先保留源码备份，解除配对会清除该设备的服务端应用。
 
-所以在 CF 上是：
-
-```
-Cloudflare Worker（推送）+ 任意服务器（网关）
-```
-
-这个组合就是上面的**方案 C2 分机部署**，只是推送那一半托管在 CF。
+官方服务位于 `infra/cloudflare/drel-api-proxy/`，它的生产配置绑定了官方域名和数据库。请使用上面的私有模板进行部署。
 
 ---
 
@@ -155,6 +146,13 @@ Cloudflare Worker（推送）+ 任意服务器（网关）
 `APNS_ENVIRONMENT=production`、`APNS_KEY_ID=4M53447M36`、
 `APNS_TEAM_ID=B45VZCNYU3`。完整用途、吊销/轮换顺序和安全边界见
 [社区钥匙说明](../../Server/community-apns/README.md)。
+
+**不放 `.p8` 的做法（Go 中继）**：`DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token`
+一行代替上面四行的 `APNS_*` 配置。中继每小时向 Drel 取一次 APNs 令牌，
+然后自己直连 Apple；消息、收件人和设备令牌都不经过 Drel（ADR-0007）。
+Drel 暂时不可达时，中继继续用手里的令牌直到它到期前一分钟。只对官方
+App 有效；自己的 build 仍要用自己的 `.p8`。`/health` 的 `apnsDelivery`
+会写明 `"token"` 还是 `"key"`。
 
 ### 2.2 准备
 
@@ -597,6 +595,8 @@ bash tools/verify-node-admin-local.sh   # 本地验证
 
 ### 4.3 变体 C3 · 全部托管在 Cloudflare Worker
 
+下面说明完整的官方 Worker 实现。个人部署请优先使用上面的 [独立私有模板](../../infra/cloudflare/drel-private/README.md)，它使用 MCP 管理应用，无需配置以下管理密钥。
+
 **2026-10-23 起，Worker 也实现了网关路由**，所以"推送 + 应用市场"可以整套跑在
 Cloudflare 上，不需要任何服务器：
 
@@ -765,3 +765,24 @@ Worker 会拒绝所有配对和投递请求。
 - [自部署网关导入](self-hosted-gateway-import.md) — 客户端导入细节
 - [Server/README](../../Server/README.md) — 推送服务端自身的部署细节
 - [Drel 技能包](https://drel.app/skills/drel-app-development/) — 让 AI 帮你部署
+
+### 拉取与等待
+
+| 功能 | 官方通道（开启试用后） | 私有 CF 通道 |
+|---|---|---|
+| 立即拉取最近投递状态 `POST /api/v1/events/pull` | 同一 APNs 设备令牌每天 30 次，UTC 零点重置 | 不设此日限额 |
+| 等待下一次投递 `POST /api/v1/events/wait` | 不提供 | 最长 60 秒 |
+
+两者只报告 APNs 是否接受推送，不返回正文或验证码。拉取没有新事件也消耗一次试用额度。第 31 次返回 HTTP 429。需要更多次数请[部署私有网关](../../infra/cloudflare/drel-private/README.md)，需要帮助请联系 [support@drel.app](mailto:support@drel.app)。请勿通过邮件发送推送地址、令牌或验证码。
+
+### 私有 CF 转发的流量核算
+
+在仓库根目录运行 `npm ci --prefix infra/cloudflare/drel-private` 和 `node tools/test-private-relay.mjs`。脚本使用本地 workerd、官方 managed-push 实现、临时签名密钥和模拟 Apple 响应，不使用生产凭据。下表是主机名为 private.example.com、标题为 sample、设备标识为 UUID 的样本，每项为 JSON 正文字节数。
+
+| 正文 | 调用方 → 私有 | 私有 → 官方 | 官方 → APNs | 官方 → 私有 | 私有 → 调用方 |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 179 | 790 | 995 | 69 | 41 |
+| 500 | 579 | 1502 | 1707 | 69 | 41 |
+| 1000 | 1079 | 2390 | 2595 | 69 | 41 |
+
+500 字节样本每百万条成功推送，官方双向约 3.28 GB、私有双向约 2.19 GB。双方统计均计入彼此之间的同一段传输。未包含 HTTP 头、TLS、设备配对、错误、重试、内部绑定和等待请求。正式账号以 Cloudflare 的请求、CPU、Durable Object 时长及存储计量为准。一次成功投递通常在两边各产生一次 Worker 请求及一次 DO 调用，官方逻辑还会读取设备和维护每分钟发送次数。一次等待只占用私有侧资源。

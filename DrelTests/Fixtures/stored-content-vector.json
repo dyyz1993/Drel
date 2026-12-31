@@ -1,0 +1,13 @@
+{
+  "note": "Test vector for DrelStoredContentTests, sealed by infra/cloudflare/drel-private/src/envelope.js (the Cloudflare gateway seal). The key was generated for this file alone and guards nothing.",
+  "privateKey": "II24Di-4m69pbJkucnRlZhN-x49fNrqqD33rZZgpGFs",
+  "publicKey": "aOTmzOTcmn692TMuSNORTsXVqgzr_2oH24_TrXwnQw4",
+  "plain": "{\"schema\":\"drel.content.v1\",\"kind\":\"markdown\",\"markdown\":\"# 周报\\n\\n这一段来自 Node 用 envelope.js 封好的测试向量。\\n\\n- 保留中文与换行\\n\",\"messageId\":\"abcdefghijklmnopqrstuv\"}",
+  "reference": {
+    "id": "abcdefghijklmnopqrstuv",
+    "kind": "markdown",
+    "bytes": 199,
+    "sha256": "d349f28c0c888de2ab0d8984634cc55de8551a1f8b44da51658b606f1ad9441e"
+  },
+  "envelope": "eyJzY2hlbWEiOiJkcmVsLnB1c2gtZW52ZWxvcGUudjEiLCJtZXNzYWdlSUQiOiJhYmNkZWZnaGlqa2xtbm9wcXJzdHV2IiwiY3JlYXRlZEF0IjoxNzk4Njk2MDYwLCJleHBpcmVzQXQiOjIxMTQwNTYwNjAsImVwaGVtZXJhbFB1YmxpY0tleSI6InFzR2hPMWp5ZHQ3aVBaUGI0M1RJRUkxUWdkM0hxdll1MkZUUFlYVHlYUnMiLCJjaXBoZXJ0ZXh0IjoiRFN0Tlg2dzJYcmJEODhyZndrY3dxMHdjLS1vQ1RJNWtoSjRfcmdrTXJNRng4c2djcDRySUE0NDM2MGh5NmhiSHl0dWVoNHlrdkp3NS1yYUNPbzc3S1I1eE1pNkFKRWxEN1lDdE5ldjBLcGpjWFRlNDJwTzYyaVJjc2ZnUU1jdnpzZkpMTE5lSm9zU0R3bjBOLVROd3JBbjdZUWNEMGxqU0FqTVJMZVprcVdieDJNV3ZqR2NHQm1SSDc3MU5yLUt4LTllZnlDT005SEtOaW1rbXg5S3pQQWdqV3BrOW12aXJweXFkal9uZ1Z2VkZnU0RuR3I1YS1TenNPaXhGOWlyQzA2dkZTcnBycE9XWUdRZjVacDRVLVJIb0pmdkVRdzV3RGdsTGp1TFhNUUZpSTNnIn0"
+}

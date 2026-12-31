@@ -1,63 +1,69 @@
-%% Drel key and trust sequence
+%% Drel key and trust sequence - the private gateway
 %% Source of truth: docs/diagrams/key-trust-sequence.mmd
 %% Rendered to docs/site/assets/diagrams/key-trust-sequence.svg
 %%
-%% Every key placement below was read from the implementation:
+%% Every placement below was read from the implementation on 2026-12-31:
 %%   - the device key and the X25519 identity are minted ON THE PHONE
 %%     (PushNotificationManager calls randomSelfHostedDeviceKey() and
-%%     SelfHostedPushCrypto.currentOrCreateIdentity());
-%%   - the pairing ticket is issued BY THE RELAY, single use, short expiry
-%%     (SelfHostedPushPairingStore.issue() / consume(pairingToken));
-%%   - the relay stores the APNs token, the device key and the device's
-%%     PUBLIC encryption key - never the private half;
-%%   - the APNs .p8 stays on the operator's relay, which signs the
-%%     provider JWT locally and posts over HTTP/2;
-%%   - the gateway's Ed25519 private key stays on the operator's gateway;
-%%     the phone holds only the public key and the key id.
+%%     SelfHostedPushCrypto.currentOrCreateIdentity(); the private half lives
+%%     in the App Group's shared storage and is read by the Notification
+%%     Service Extension);
+%%   - the pairing ticket is issued BY THE PRIVATE GATEWAY, single use, ten
+%%     minutes (PrivateGateway.pair and change in infra/cloudflare/drel-private);
+%%   - the gateway keeps the APNs token, the device key and the device's
+%%     PUBLIC encryption key - never the private half - and sends none of it
+%%     to Drel (ADR-0007);
+%%   - a message is sealed in the gateway (X25519, HKDF, AES-GCM) and posted to
+%%     Apple from the gateway, with the provider token Drel hands out once per
+%%     50 minutes for the whole fleet (managed-push.js providerToken);
+%%   - the gateway's Ed25519 private key stays on the gateway; the phone holds
+%%     only the public key and the key id.
 sequenceDiagram
     autonumber
     participant P as Your phone
-    participant O as Official relay
-    participant R as Your relay
+    participant W as Your Worker<br/>(Cloudflare)
+    participant D as Drel<br/>token service
     participant A as Apple APNs
+    participant S as Your script<br/>or MCP client
 
     rect rgb(246, 247, 251)
         note over P: Phase 1 - the phone mints its own keys
         P->>P: generate the device key (random, per installation)
         P->>P: generate the X25519 identity (curve25519 key pair)
-        Note over P: the X25519 private key stays in the phone keychain
+        Note over P: the X25519 private key never leaves the phone
     end
 
     rect rgb(238, 243, 255)
-        note over P,R: Phase 2 - pairing with a relay
-        P->>R: POST /self-hosted/pairings - ask for a ticket
-        R-->>P: single-use pairing ticket, short expiry
-        Note over R: the ticket cannot be replayed against another phone
-        P->>R: POST /self-hosted/register<br/>token + deviceKey + PUBLIC key
-        Note over R: stores the APNs token, the device key<br/>and the public key only
+        note over P,W: Phase 2 - pairing with your own gateway
+        W-->>P: the pairing page shows a QR code<br/>(one ticket, ten minutes, single use)
+        P->>W: POST /self-hosted/register<br/>APNs token + deviceKey + PUBLIC key
+        Note over W: keeps the APNs token, the device key<br/>and the public key - nothing goes to Drel
     end
 
     rect rgb(253, 245, 230)
-        note over O,A: Phase 3 - sending a push - the same steps on either relay
-        alt hosted relay (no self-hosting)
-            O->>O: the sender posts GET /<key>/<title>/<body>
-            Note over O: the managed signer forwards only an opaque envelope
-            O->>A: POST over HTTP/2 with apns-topic
-        else your own relay
-            R->>R: the sender posts GET /<key>/<title>/<body>
-            R->>R: sign the provider JWT locally (ES256)
-            Note over R: the APNs .p8 never leaves this host
-            R->>A: POST over HTTP/2 with apns-topic
-        end
+        note over W,D: Phase 3 - the only call to Drel, once an hour
+        W->>D: GET /managed-push/apns-token
+        D-->>W: the APNs provider token (good for one hour)<br/>one token for every gateway, signed every 50 minutes
+        Note over D: sees a gateway address and nothing else -<br/>no message, no recipient, no device
+    end
+
+    rect rgb(240, 252, 240)
+        note over S,A: Phase 4 - sending a message, straight to Apple
+        S->>W: POST /push (title, body)
+        W->>W: seal to the phone's public key<br/>(X25519 · HKDF · AES-GCM)
+        W->>A: POST over HTTP/2, bearer provider token<br/>placeholder alert + the sealed envelope
         A-->>P: deliver
-        P->>P: decrypt if the envelope is encrypted
+        P->>P: the notification extension decrypts<br/>and swaps in the real text
+        Note over W,A: nothing here goes through Drel
     end
 
     rect rgb(244, 239, 255)
-        note over P,R: Phase 4 - the gateway, if you deploy one
-        R-->>P: GET /api/v1/html-apps - the signed manifest
-        P->>P: verify with the Ed25519 public key
-        Note over R: the Ed25519 private key stays on the gateway
+        note over P,W: Phase 5 - the app gateway, in the same Worker
+        S->>W: publish_offline_app (MCP)
+        W->>W: store the bundle, send the install notice (phase 4 again)
+        W-->>P: GET /api/v1/html-apps - the signed manifest
+        P->>P: verify with the Ed25519 public key from the QR code
+        W-->>P: GET /bundles - the files, from your Worker
     end
 
-    note over P,A: What never crosses the wire:<br/>X25519 private key - stays in the phone keychain<br/>APNs .p8 private key - stays on your relay<br/>Ed25519 private key - stays on your gateway<br/>pairing ticket - single use and short lived
+    note over P,A: What never crosses the wire:<br/>X25519 private key - stays on the phone<br/>APNs .p8 - stays with Drel, a gateway only ever holds an hourly token<br/>Ed25519 private key - stays in your Worker<br/>pairing ticket - single use, ten minutes

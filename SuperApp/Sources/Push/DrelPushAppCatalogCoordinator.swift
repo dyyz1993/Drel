@@ -62,10 +62,12 @@ final class DrelPushAppCatalogCoordinator {
         // official catalog. Push transport is deliberately independent: a
         // self-hosted/direct channel may deliver this notification, but it
         // must not replace the public trust source for a Drel app.
+        let initialGateway = gatewayRegistry.activeGateway()
         let gateway = gateway(for: appID)
         onboardingService.validate(gateway) { [weak self] result in
             guard let self else { return }
-            if case .success(let report) = result {
+            // Do not overwrite a new pairing with a late catalog response.
+            if case .success(let report) = result, self.gatewayRegistry.activeGateway() == initialGateway {
                 try? self.onboardingService.activate(report)
             }
             self.finishPending()
