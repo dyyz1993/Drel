@@ -40,6 +40,11 @@ service see ciphertext. In this mode registration no longer reaches the
 official service: the gateway keeps the APNs device token in its own Durable
 Object, and the official registry holds nothing about the device.
 
+The Go relay (`Server/native`) can take the same route: `DREL_APNS_TOKEN_URL`
+replaces the five `APNS_*` variables, so a host that keeps no `.p8` can
+reach the stock App too: it fetches the token on the same schedule and sends
+to Apple itself.
+
 The endpoint is unauthenticated. The token lets its holder do what the
 published key already lets anyone do — reach devices whose APNs token they
 know — and nothing more. Adding a per-gateway credential would create state
@@ -66,5 +71,6 @@ to manage without removing any capability.
 
 - `infra/cloudflare/drel-api-proxy/src/managed-push.js` (`providerToken`)
 - `infra/cloudflare/drel-private/src/index.js` (direct delivery)
+- `Server/native/main.go` (`DREL_APNS_TOKEN_URL`, `grant`)
 - `Server/community-apns/README.md`
 - `docs/adr/0004-drel-managed-opaque-apns-signer.md`

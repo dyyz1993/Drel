@@ -27,7 +27,9 @@ Each release line carries three pieces of evidence:
   envelope straight to APNs. A message, a recipient or a device token no
   longer reaches `api.drel.app`. Gateways deployed before this keep
   forwarding through the official relay; `DREL_MANAGED_RELAY=1` asks for
-  that on purpose (ADR-0007).
+  that on purpose (ADR-0007). The Go relay takes the same route with
+  `DREL_APNS_TOKEN_URL` set and no `.p8` on the host; its `/health` now
+  says `apnsDelivery: "token"` or `"key"`.
   — Scope: `Gateway, Server, Website` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 

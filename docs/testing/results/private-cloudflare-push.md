@@ -10,6 +10,7 @@ From the repository root with Node 24 installed, run:
 (cd infra/cloudflare/drel-private && npm ci && FULL_WAIT=1 npm test && npm run check)
 (cd infra/cloudflare/drel-api-proxy && npm test)
 node tools/test-private-relay.mjs
+(cd Server/native && go test -count=1 -race ./...)
 DREL_SKIP_DIAGRAMS=1 bash tools/build-drel-site.sh
 python3 tools/verify-drel-site.py
 ```
@@ -208,4 +209,25 @@ origin; nothing reaches the network.
   iPhone. It needs the official Worker deployed first (the token endpoint
   does not exist in production yet) and build 188 paired with a gateway
   deployed from the new template.
+
+## The Go relay fetches the same token (2026-12-31, ADR-0007)
+
+`cd Server/native && go test -count=1 -race ./...` (Go 1.25.0, darwin/amd64):
+`ok drel-selfhosted 2.984s`. The token service and Apple are `httptest`
+stubs; nothing reaches the network.
+
+- `TestAPNsTokenFromDrelInsteadOfASignedKey`: with `DREL_APNS_TOKEN_URL`
+  set and no `APNS_*` value at all, two sends make one `GET
+  /managed-push/apns-token` and two requests to Apple, each carrying
+  `authorization: bearer <token>` and `apns-topic` taken from the grant, not
+  from config. When Apple answers 403 the relay fetches the token once more
+  and sends again with the new one. With the token service answering 503
+  and the cached token still valid, the cached token is kept; with 30
+  seconds left it is refused. A grant naming another host, or a token that is
+  not a JWT, is refused.
+- `TestTokenModeNeedsNoKeyAndSignsNothing`: `newAPNS` needs no key file in
+  token mode and holds no key; key mode still fails without the file.
+  `/health` reports `apnsReady: true` and `apnsDelivery: "token"`.
+- Not verified here: a deployed Go relay sending with a real token. The
+  official token endpoint has to be live first.
 

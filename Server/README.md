@@ -50,6 +50,11 @@ APNS_TEAM_ID=B45VZCNYU3
 APNS_KEY_PATH=/etc/drel-selfhosted/secrets/AuthKey_4M53447M36.p8
 ```
 
+A host that keeps no `.p8` sets `DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token`
+instead of the five `APNS_*` lines: the relay then fetches the hourly
+provider token from Drel (ADR-0007) and sends to Apple itself. This reaches
+the stock App only. `/health` reports `apnsDelivery: "token"` or `"key"`.
+
 The deployment operator installs the checked-in community topic-specific `.p8`
 for the stock App, or their own private topic-specific `.p8` for their own
 Drel build, in the service directory and makes it readable only by the `drel`

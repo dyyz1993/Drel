@@ -147,6 +147,13 @@ bash tools/prepare-drel-deployment.sh both --domain push.example.com
 `APNS_TEAM_ID=B45VZCNYU3`。完整用途、吊销/轮换顺序和安全边界见
 [社区钥匙说明](../../Server/community-apns/README.md)。
 
+**不放 `.p8` 的做法（Go 中继）**：`DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token`
+一行代替上面四行的 `APNS_*` 配置。中继每小时向 Drel 取一次 APNs 令牌，
+然后自己直连 Apple；消息、收件人和设备令牌都不经过 Drel（ADR-0007）。
+Drel 暂时不可达时，中继继续用手里的令牌直到它到期前一分钟。只对官方
+App 有效；自己的 build 仍要用自己的 `.p8`。`/health` 的 `apnsDelivery`
+会写明 `"token"` 还是 `"key"`。
+
 ### 2.2 准备
 
 ```bash
