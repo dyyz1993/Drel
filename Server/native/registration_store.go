@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,9 @@ type registration struct {
 	// SourceChannel is assigned by this relay from its own public URL. It is
 	// never accepted from a sender and exists only for Drel's local inbox view.
 	SourceChannel string `json:"sourceChannel,omitempty"`
+	// Reader fetches this device's stored content (ADR-0008). Issued at
+	// registration and shown to the phone nowhere but the registration answer.
+	Reader string `json:"reader,omitempty"`
 }
 
 type pairing struct{ Expiry time.Time }
@@ -110,6 +114,18 @@ func (s *store) recipient(key string) (registration, bool) {
 	defer s.mu.Unlock()
 	r, ok := s.registrations[key]
 	return r, ok
+}
+
+// recipientByReader finds the registration a reader token belongs to.
+func (s *store) recipientByReader(reader string) (registration, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.registrations {
+		if r.Reader != "" && subtle.ConstantTimeCompare([]byte(r.Reader), []byte(reader)) == 1 {
+			return r, true
+		}
+	}
+	return registration{}, false
 }
 
 func (s *store) unregister(deviceToken, key string) (bool, error) {

@@ -14,7 +14,6 @@ import WebKit
 import WebBridgeKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
-import Photos
 
 class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate {
 
@@ -61,7 +60,8 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
     }()
 
 
-    private let webView: WKWebView = {
+    // Not private: the stored-content extension loads into it too.
+    let webView: WKWebView = {
         let config = WKWebViewConfiguration()
         let webview = WKWebView(frame: .zero, configuration: config)
         webview.isOpaque = false
@@ -76,6 +76,13 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
     private(set) var markdownHeightConstraint: Constraint?
     weak var approvalStateValueLabel: UILabel?
     var isSubmittingApproval = false
+
+    /// Stored push content (ADR-0008): the card that stands in for text
+    /// still on the gateway, the one button it may add, and the load in
+    /// flight — cancelled when the screen goes away.
+    let storedContentCard = StoredContentCard()
+    weak var storedContentActionButton: UIButton?
+    var storedContentTask: Task<Void, Never>?
 
     private let bodyLabel: UILabel = {
         let label = UILabel()
@@ -172,9 +179,13 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        storedContentTask?.cancel()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = message.bodyType == "markdown"
+        title = message.bodyType == "markdown" || storedContentReference != nil
             ? message.payload.title
             : L10n.tr("message.detail.title")
         view.backgroundColor = ThemeTokens.Color.background
@@ -499,7 +510,7 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
             make.width.equalTo(scrollView).offset(-32)
         }
 
-        if message.bodyType != "markdown" {
+        if message.bodyType != "markdown" && storedContentReference == nil {
             if let iconSource = message.payload.iconURL,
                !iconSource.isEmpty,
                URL(string: iconSource) != nil {
@@ -547,7 +558,20 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
             contentStackView.addArrangedSubview(makeMediaCard())
         }
 
-        if message.bodyType == "markdown" {
+        if let reference = storedContentReference {
+            // The text is on the gateway: a card says what is happening, and
+            // markdown or HTML then takes the web view's place.
+            contentStackView.addArrangedSubview(storedContentCard)
+            if reference.kind != .package {
+                // Hidden and empty until the content arrives; its height is
+                // a screen's worth so a page laid out to the viewport has one.
+                webView.isHidden = true
+                contentStackView.addArrangedSubview(webView)
+                webView.snp.makeConstraints { make in
+                    markdownHeightConstraint = make.height.equalTo(max(240, min(view.bounds.height - 240, 720))).constraint
+                }
+            }
+        } else if message.bodyType == "markdown" {
             contentStackView.addArrangedSubview(webView)
             webView.snp.makeConstraints { make in
                 markdownHeightConstraint = make.height.equalTo(100).constraint
@@ -638,7 +662,9 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
     private func configure() {
         titleLabel.text = message.payload.title
 
-        if message.bodyType == "markdown" {
+        if storedContentReference != nil {
+            loadStoredContent()
+        } else if message.bodyType == "markdown" {
             let markdownContent = message.payload.markdown ?? message.payload.body
             let html = MarkdownRenderer.renderHTML(
                 title: message.payload.title,
@@ -1043,82 +1069,6 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
         return card
     }
 
-    private func presentAttachmentSaveMenu(for image: UIImage) {
-        let alert = UIAlertController(
-            title: L10n.tr("message.detail.media.actions_title"),
-            message: L10n.tr("message.detail.media.actions_message"),
-            preferredStyle: .actionSheet
-        )
-        alert.addAction(UIAlertAction(title: L10n.tr("message.detail.media.save"), style: .default) { [weak self] _ in
-            self?.saveAttachmentToPhotoLibrary(image)
-        })
-        alert.addAction(UIAlertAction(title: L10n.tr("common.cancel"), style: .cancel))
-        if let popover = alert.popoverPresentationController {
-            popover.sourceView = view
-            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-        }
-        present(alert, animated: true)
-    }
-
-    private func saveAttachmentToPhotoLibrary(_ image: UIImage) {
-        let authorization = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        switch authorization {
-        case .authorized, .limited:
-            writeAttachmentToPhotoLibrary(image)
-        case .notDetermined:
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if status == .authorized || status == .limited {
-                        self.writeAttachmentToPhotoLibrary(image)
-                    } else {
-                        self.showPhotoLibrarySettingsGuide()
-                    }
-                }
-            }
-        case .denied, .restricted:
-            showPhotoLibrarySettingsGuide()
-        @unknown default:
-            showAlert(title: L10n.tr("message.detail.media.save_unavailable_title"), message: L10n.tr("message.detail.media.save_unknown_message"))
-        }
-    }
-
-    /// iOS only allows an app to open its own Settings page. That page is the
-    /// supported recovery route after a user has denied the add-only photo
-    /// permission; deep-linking into the Photos app or its privacy pane is not
-    /// a public API and would be unreliable in App Review.
-    private func showPhotoLibrarySettingsGuide() {
-        let alert = UIAlertController(
-            title: L10n.tr("message.detail.media.save_unavailable_title"),
-            message: L10n.tr("message.detail.media.save_unavailable_message"),
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(
-            title: L10n.tr("message.detail.media.open_settings"),
-            style: .default
-        ) { _ in
-            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-            UIApplication.shared.open(url)
-        })
-        alert.addAction(UIAlertAction(title: L10n.tr("common.cancel"), style: .cancel))
-        present(alert, animated: true)
-    }
-
-    private func writeAttachmentToPhotoLibrary(_ image: UIImage) {
-        PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAsset(from: image)
-        } completionHandler: { [weak self] success, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if success {
-                    HUDService.shared.showSuccess(withStatus: L10n.tr("message.detail.media.save_success"))
-                } else {
-                    self.showAlert(title: L10n.tr("message.detail.media.save_failed_title"), message: error?.localizedDescription ?? L10n.tr("message.detail.media.save_failed_message"))
-                }
-            }
-        }
-    }
-
     private func openHTMLApp(appID: String) {
         if let route = message.payload.route {
             // 与横幅点按（PushRouter.openTrustedHTMLApp）同路径：先经协调器
@@ -1185,7 +1135,8 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
         }
     }
 
-    private func showAlert(title: String, message: String) {
+    // Not private: the attachment-saving extension alerts through it.
+    func showAlert(title: String, message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L10n.tr("common.ok"), style: .default))
         present(alert, animated: true)

@@ -90,6 +90,7 @@ extension AppDelegate {
             UserDefaults.standard.removeObject(forKey: SettingsPreferenceKeys.defaultStartupAppID)
         }
         #endif
+        seedStoredContentInboxIfRequested()
 
         #if DEBUG
         // Dev-loop hook: the production launch flow never re-registers an
