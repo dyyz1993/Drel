@@ -9,3 +9,4 @@
 | [0005](0005-app-marketing-version-policy.md) | Accepted | App marketing version is a generation number, bumped with a commit per TestFlight upload. |
 | [0006](0006-split-drel-product-repository.md) | Accepted | De-couple the SDK from product configuration, then split the Drel product into a separate repository. |
 | [0007](0007-shared-apns-provider-token-for-private-gateways.md) | Accepted | Hand private gateways the hourly APNs provider token so their messages reach Apple without passing through the official service. |
+| [0008](0008-stored-content-for-self-hosted-pushes.md) | Accepted | Self-hosted gateways store long push content sealed and send the phone a reference; the official service stores nothing. |
