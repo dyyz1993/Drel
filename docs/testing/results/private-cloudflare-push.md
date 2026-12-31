@@ -510,5 +510,80 @@ chosen the stage showed it, and the highlight stayed on the first tab.
     highlight; it was corrected on the same branch. That run had also gone
     green on a failing check, because `tee` gave the step its own exit
     status; the step runs under `pipefail` now.
-- Not verified: the Safari engine, the cloud browser (none of its sessions
-  would launch), and the live pages after the deployment.
+- The cloud browser launched instances again at 12:34 UTC; the same check,
+  from the development Mac, read **11 passed, 2 failed** on the unfixed
+  site — the runner's readings, line for line.
+- Live after the deployment (run 52968477725, from `d7e43db`, the head of
+  the pull request, whose tree is main `b816e84`'s): `/assets/flow.js` is
+  26845 bytes, byte-identical to the file on main, with the fix in it and
+  no trace of the old line. Through the cloud browser against drel.app:
+  **13 passed, 0 failed** at 430 and 1280 px — `aria-selected=[false,
+  true]` with「Publish an app」chosen, the second tab painted.
+- A gateway's own pairing page does not take it from the site. The second
+  gateway's `/flow.js`, fetched on 2026-12-31 after the deployment, is
+  26729 bytes, byte-identical to the file before the fix: a gateway keeps
+  the copy it was deployed with. The site's deployment rebuilt the snapshot
+  the one-click route uploads, so a gateway deployed from now on carries
+  the fixed file (by how the snapshot is built — not deployed again to
+  see).
+- Not verified: the Safari engine.
+
+## Stored content, live (2026-12-31)
+
+- The site went out as run 52958238520, built from `ci/verify-08b6a11`
+  (`04dd46f`, an empty commit on main `08b6a11`; the deploy gate needs green
+  checks on the ref, and main's own run had lost its runner to the simulator
+  suites). Read back from drel.app: `/self-hosted/` 26690 bytes,
+  `/assets/flow.js` 26729, `/assets/flow.css` 12447, `/deploy/available`
+  `{"enabled":true}`. Before the deploy the live site was compared file by
+  file with the build: 111 files, 101 identical; what differed was the
+  figure's page and assets and the developer diagram.
+- A second gateway was then deployed through the one-click route on drel.app
+  from the signed-in console (the owner's account; screenshots and notes in
+  the project ledger,
+  `evidence/2026-12-30-pr185-rollout/one-click-stored/`). The consent screen
+  asked for one permission, "Workers Scripts Write"; the account's `drel-*`
+  Workers went from 8 to 9. `/health` `{"status":"ok","relay":"apns-direct"}`;
+  the descriptor names `contentPath=/api/v1/content/{id}` and
+  `contentMaxBytes=8388608`, so the template it uploaded carries #199; the
+  Worker's own `/flow.js` is 26729 bytes and `/flow.css` 12447.
+- `node tools/verify-stored-content-live.mjs` against that gateway (Node 24,
+  `*.workers.dev` through the proxy): **13 passed, 0 failed** — `/health`;
+  the descriptor; pairing and registration; a 43-character reader from the
+  gateway document's catalog path; `POST /self-hosted/content` → a
+  `contentRef` (22-character id, 4155 bytes); `GET` with the reader →
+  `drel.content.v1`, opened with the device's key to the markdown that was
+  sent, `bytes` and `sha256` as the reference announced; another device's
+  reader 404, a made-up reader 401, no reader 401, an unknown id 404; a push
+  for a device token Apple refuses answered `410`, not "sent".
+- Not verified: a real iPhone opening a stored message (build 188 paired with
+  such a gateway).
+
+## The Go relay on Linux (2026-12-31)
+
+The relay is deployed on Linux hosts and had only ever been run on the
+development Mac.
+
+- GitHub-hosted `ubuntu-latest`, Go 1.26.12 (run 52963356390, job "Go relay
+  on Linux"; the workflow lived on a branch that is not merged):
+  `go vet ./...` quiet, `go test ./...` → `ok drel-selfhosted 0.136s`,
+  `CGO_ENABLED=0 go build -trimpath` → 10.7 MB. Started in token mode
+  (`DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token`, no
+  `APNS_*` value) on the runner's loopback. `node
+  tools/verify-stored-content-live.mjs`: **13 passed, 0 failed** — the same
+  readings as against the gateway, with `contentMaxBytes=67108864`, the
+  reader from the registration, and the refused push answered `502`. The
+  relay's own log: `APNs delivery failed for registered recipient: APNs 400
+  Bad Request: {"reason":"BadDeviceToken"}` — it fetched the live token,
+  Apple honoured it, and only the device token was fake.
+- The same on the development Mac (Go 1.25.0, loopback): **13 passed, 0
+  failed**, the same log line.
+- What the script had to learn for the relay: `GET /api/v1/gateway` is the
+  signed-HTML-apps document and answers `503 Gateway signing key is not
+  configured` on a relay without one, and the reader token comes with the
+  registration. The first run of the script against a relay failed on that
+  503; it reports the document's status now instead of requiring the
+  document.
+- Not verified: a relay installed as a service on a host of its own
+  (systemd, a domain, TLS) — the runner's loopback is not that; a real
+  iPhone.
