@@ -121,11 +121,14 @@ class PushNotificationManager: NSObject {
     }
   }
 
+  typealias ConfirmPrivateAPI = (SelfHostedPushDescriptor, @escaping () -> Void) -> Void
+
   /// Imports a deployment QR URL or a pasted HTTPS server address, obtains a
   /// one-time pairing ticket when needed, and registers this installation's
   /// X25519 public key. The private key is never sent to the server.
   func activateSelfHostedPush(
     importPayload: String,
+    confirmPrivateAPI: ConfirmPrivateAPI? = nil,
     completion: @escaping (SelfHostedPushActivationResult) -> Void
   ) {
     let parsed: SelfHostedPushConfiguration.Import
@@ -138,79 +141,69 @@ class PushNotificationManager: NSObject {
       switch result {
       case .failure(let error): completion(.failed(error.localizedDescription))
       case .success(let descriptor):
-        guard descriptor.schema == parsed.relayKind.descriptorSchema,
-          let baseURL = URL(string: descriptor.publicBaseURL),
-          Self.sameOrigin(parsed.serverURL, baseURL)
-        else {
-          completion(
-            .failed(SelfHostedPushConfiguration.ImportError.invalidDescriptor.localizedDescription))
-          return
-        }
         do {
-          try SelfHostedPushConfiguration.validate(baseURL)
-          let registrationPath = try SelfHostedPushConfiguration.validatedEndpointPath(
-            descriptor.registrationPath)
-          let pairingPath = try SelfHostedPushConfiguration.validatedEndpointPath(
-            descriptor.pairingPath)
-          let healthPath = try SelfHostedPushConfiguration.validatedEndpointPath(
-            descriptor.healthPath)
-          let unregisterPath = try descriptor.unregisterPath.map {
-            try SelfHostedPushConfiguration.validatedEndpointPath($0)
-          }
-          let recipientPath = try descriptor.recipientPath.map {
-            try SelfHostedPushConfiguration.validatedEndpointPath($0)
-          }
-          let deliveryPath = try descriptor.deliveryPath.map {
-            try SelfHostedPushConfiguration.validatedEndpointPath($0)
-          }
-          if parsed.relayKind == .managedEncrypted {
-            guard recipientPath?.contains("{deviceKey}") == true,
-              deliveryPath?.contains("{deviceKey}") == true,
-              descriptor.envelopeSchema == SelfHostedPushCrypto.schema
-            else { throw SelfHostedPushConfiguration.ImportError.invalidDescriptor }
+          try descriptor.validate(for: parsed)
+          if descriptor.requiresPairingToken == true && parsed.pairingToken == nil {
+            completion(.failed("请先在私有服务页面生成配对码，再扫码或粘贴配置码导入。"))
+            return
           }
           guard let self else { return }
           self.validateSelfHostedHealth(
             serverURL: descriptor.publicBaseURL,
-            healthPath: healthPath
+            healthPath: descriptor.healthPath
           ) { healthResult in
             switch healthResult {
             case .failure(let error): completion(.failed(error.localizedDescription))
             case .success:
-              do {
-                let existingConfiguration = SelfHostedPushConfiguration.load()
-                let isServerChange =
-                  existingConfiguration?.serverURL
-                  .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                  != descriptor.publicBaseURL.trimmingCharacters(
-                    in: CharacterSet(charactersIn: "/"))
-                  || existingConfiguration?.resolvedRelayKind != parsed.relayKind
-                let identity =
-                  try isServerChange
-                  ? SelfHostedPushCrypto.rotateIdentity()
-                  : SelfHostedPushCrypto.currentOrCreateIdentity()
-                let configuration = SelfHostedPushConfiguration(
-                  name: descriptor.name,
-                  serverURL: descriptor.publicBaseURL.trimmingCharacters(
-                    in: CharacterSet(charactersIn: "/")),
-                  registrationPath: registrationPath,
-                  pairingPath: pairingPath,
-                  deviceKey: isServerChange
-                    ? Self.randomSelfHostedDeviceKey()
-                    : (existingConfiguration?.deviceKey ?? Self.randomSelfHostedDeviceKey()),
-                  relayKind: parsed.relayKind,
-                  unregisterPath: unregisterPath,
-                  recipientPath: recipientPath,
-                  deliveryPath: deliveryPath,
-                  envelopeSchema: descriptor.envelopeSchema
-                )
-                self.obtainPairingToken(
-                  existing: parsed.pairingToken,
-                  configuration: configuration,
-                  publicKey: identity.publicKey,
-                  completion: completion
-                )
-              } catch { completion(.failed(error.localizedDescription)) }
+              let connect = {
+                do {
+                  let existingConfiguration = SelfHostedPushConfiguration.load()
+                  let isServerChange =
+                    existingConfiguration?.serverURL
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                    != descriptor.publicBaseURL.trimmingCharacters(
+                      in: CharacterSet(charactersIn: "/"))
+                    || existingConfiguration?.resolvedRelayKind != parsed.relayKind
+                  let identity =
+                    try isServerChange
+                    ? SelfHostedPushCrypto.rotateIdentity()
+                    : SelfHostedPushCrypto.currentOrCreateIdentity()
+                  let configuration = SelfHostedPushConfiguration(
+                    name: descriptor.name,
+                    serverURL: descriptor.publicBaseURL.trimmingCharacters(
+                      in: CharacterSet(charactersIn: "/")),
+                    registrationPath: descriptor.registrationPath,
+                    pairingPath: descriptor.pairingPath,
+                    deviceKey: isServerChange
+                      ? Self.randomSelfHostedDeviceKey()
+                      : (existingConfiguration?.deviceKey ?? Self.randomSelfHostedDeviceKey()),
+                    relayKind: parsed.relayKind,
+                    unregisterPath: descriptor.unregisterPath,
+                    recipientPath: descriptor.recipientPath,
+                    deliveryPath: descriptor.deliveryPath,
+                    envelopeSchema: descriptor.envelopeSchema,
+                    pullPath: descriptor.pullPath,
+                    waitPath: descriptor.waitPath,
+                    requiresPairingToken: descriptor.requiresPairingToken,
+                    appGatewayID: parsed.gatewayID
+                  )
+                  self.obtainPairingToken(
+                    existing: parsed.pairingToken,
+                    configuration: configuration,
+                    publicKey: identity.publicKey,
+                    completion: completion
+                  )
+                } catch { completion(.failed(error.localizedDescription)) }
+              }
+              if descriptor.requiresPairingToken == true {
+                guard let confirmPrivateAPI else {
+                  completion(.failed("请在推送通道页面确认配对。"))
+                  return
+                }
+                DispatchQueue.main.async { confirmPrivateAPI(descriptor, connect) }
+              } else {
+                connect()
+              }
             }
           }
         } catch { completion(.failed(error.localizedDescription)) }
@@ -440,15 +433,15 @@ class PushNotificationManager: NSObject {
     configuration: SelfHostedPushConfiguration, pairingToken: String, publicKey: String,
     completion: @escaping (SelfHostedPushActivationResult) -> Void
   ) {
-    pendingSelfHostedRegistration = .init(
+    let pending = PendingSelfHostedRegistration(
       configuration: configuration, pairingToken: pairingToken, publicKey: publicKey,
       completion: completion)
     if let deviceToken = deviceToken ?? Self.uiTestingSelfHostedDeviceToken {
-      let pending = pendingSelfHostedRegistration!
       pendingSelfHostedRegistration = nil
       registerSelfHostedToken(token: deviceToken, pending: pending)
       return
     }
+    pendingSelfHostedRegistration = pending
     registerForPushNotifications { [weak self] granted in
       if !granted {
         self?.pendingSelfHostedRegistration = nil
@@ -479,17 +472,26 @@ class PushNotificationManager: NSObject {
       "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         as? String ?? "",
     ])
-    URLSession.shared.dataTask(with: request) { data, response, error in
+    let session = pending.configuration.appGatewayID == nil ? URLSession.shared : PrivateAppPairing.session
+    session.dataTask(with: request) { data, response, error in
       guard error == nil, let http = response as? HTTPURLResponse,
-        (200...299).contains(http.statusCode)
+            (200...299).contains(http.statusCode)
       else {
         pending.completion(
           .failed(Self.selfHostedRegistrationFailureMessage(
             statusCode: (response as? HTTPURLResponse)?.statusCode, responseData: data)))
         return
       }
-      pending.configuration.save()
-      pending.completion(.ready(pending.configuration))
+      // A Go relay hands out the reader token for stored content with the
+      // registration (ADR-0008); a Cloudflare private gateway answers
+      // without one and the catalog path carries it instead.
+      var configuration = pending.configuration
+      if let reader = (try? JSONSerialization.jsonObject(with: data ?? Data())) as? [String: Any],
+         let token = reader["reader"] as? String, SelfHostedPushDescriptor.isURLToken(token) {
+        configuration.readerToken = token
+      }
+      configuration.save()
+      pending.completion(.ready(configuration))
     }.resume()
   }
 
@@ -539,12 +541,6 @@ class PushNotificationManager: NSObject {
     #else
       return nil
     #endif
-  }
-
-  private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
-    lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
-      && lhs.host?.lowercased() == rhs.host?.lowercased()
-      && lhs.port == rhs.port
   }
 
   // MARK: - Bark Registration
@@ -704,7 +700,8 @@ class PushNotificationManager: NSObject {
       "deviceToken": deviceToken,
       "key": configuration.deviceKey,
     ])
-    URLSession.shared.dataTask(with: request) { _, response, error in
+    let session = configuration.appGatewayID == nil ? URLSession.shared : PrivateAppPairing.session
+    session.dataTask(with: request) { _, response, error in
       let result: Result<Void, Error>
       if let error {
         result = .failure(error)

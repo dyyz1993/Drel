@@ -4,8 +4,8 @@ import Foundation
 
 /// Single wiring point for HTML app launch resolution in Drel.
 ///
-/// The offline stale-package fallback is armed with the official gateway
-/// trust anchor and only engages while NetworkMonitor reports no usable
+/// Stale packages require a matching gateway trust anchor. The fallback
+/// only engages while NetworkMonitor reports no usable
 /// network. Online launches keep the existing update policy: a package whose
 /// version trails the current signed manifest keeps resolving to the network
 /// page so the newer version installs on the next successful load.
@@ -17,7 +17,21 @@ enum DrelHTMLAppLaunchSupport {
         #if DEBUG
         if let override = signatureVerifierOverride { return override }
         #endif
-        return officialSignatureVerifier
+        // Resolvers can outlive a channel change. Resolve the private anchor
+        // at verification time and keep official app IDs on the official key.
+        return { manifest in
+            guard manifest.appID.hasPrefix("private."), manifest.startURL.contains("/bundles/") else {
+                return officialSignatureVerifier?(manifest) == true
+            }
+            guard let active = HTMLAppGatewayRegistry(officialGateway: DrelGatewayConfiguration.official).activeGateway(),
+                  let configuration = SelfHostedPushConfiguration.load(),
+                  active.id == configuration.appGatewayID, active.baseURL == configuration.serverURL,
+                  manifest.allowedOrigins == [active.baseURL],
+                  let verify = HTMLAppGatewayOnboardingService.offlineFallbackSignatureVerifier(
+                    publicKeyID: active.publicKeyID, publicKey: active.publicKey
+                  ) else { return false }
+            return verify(manifest)
+        }
     }
 
     private static let officialSignatureVerifier =
@@ -28,8 +42,8 @@ enum DrelHTMLAppLaunchSupport {
 
     #if DEBUG
     /// Test-target-only injection (compiled out of release builds): swaps the
-    /// trust anchor for the E2E fixture signing key. Production releases
-    /// always verify with the official gateway public key.
+    /// trust anchor for the E2E fixture signing key. Production builds
+    /// use the configured trust anchors.
     static var signatureVerifierOverride: ((HTMLAppManifest) -> Bool)?
     #endif
 
@@ -176,8 +190,9 @@ enum DrelHTMLAppLaunchSupport {
             now.timeIntervalSince($0.value.heldSince) < launchSlotTTL
         }
         guard launchSlotHeld[key] == nil else { return nil }
-        launchSlotHeld[key] = (ownerID: UUID(), heldSince: now)
-        return LaunchSlotOwner(key: key, id: launchSlotHeld[key]!.ownerID)
+        let owner = LaunchSlotOwner(key: key, id: UUID())
+        launchSlotHeld[key] = (ownerID: owner.id, heldSince: now)
+        return owner
     }
 
     /// Releases the slot only if the presented token still owns it. A stale

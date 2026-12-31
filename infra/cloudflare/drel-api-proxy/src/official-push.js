@@ -19,6 +19,7 @@
  *                                     key in the path after POST /push
  *   POST /register                    device registry (token + key)
  *   POST /unregister                  remove a registration
+ *   POST /api/v1/events/pull          immediate delivery receipt, 30/device/UTC day
  *   GET  /api/v1/messages/:key        inbox back-fill (Tier-2 history)
  *   GET  /api/v1/approvals/:requestId approval status
  *   POST /api/v1/approvals/:requestId/respond approval response
@@ -65,6 +66,16 @@ function json(value, status = 200) {
 
 function failure(status, message) {
   return json({ error: message }, status);
+}
+
+// URL.pathname retains escapes such as %3A. Storage uses the original JSON ID.
+function approvalIDFromPath(segment) {
+  try {
+    const id = decodeURIComponent(segment);
+    return APPROVAL_ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 function approvalPayload(input) {
@@ -456,6 +467,54 @@ export function mergePushFields(input, fields) {
 
 /* ── The Durable Object: device registry plus per-key inbox history ── */
 
+const DAILY_PULL_LIMIT = 30;
+const DAY_MS = 86400000;
+
+// Keep the trial budget independent from inbox back-fill. Multiple push keys
+// for one APNs token must not each receive a fresh quota.
+async function pullReceipt(storage, key, since) {
+  const db = storage.kv;
+  const device = db.get("device:" + key);
+  if (!device || typeof device.deviceToken !== "string" || !device.deviceToken.trim()) {
+    return failure(401, "Invalid device credential");
+  }
+  const identity = device.deviceToken.trim().toLowerCase();
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(identity));
+  const counterKey = "pull-quota:" + hex(digest);
+  // Registration can change across an async boundary. The rest of this
+  // SQLite DO operation is synchronous, including the quota check and write.
+  if (db.get("device:" + key)?.deviceToken !== device.deviceToken) {
+    return failure(401, "Device registration changed");
+  }
+  const now = Date.now();
+  const day = Math.floor(now / DAY_MS);
+  const resetAt = (day + 1) * DAY_MS;
+  const counter = db.get(counterKey);
+  const used = counter?.day === day ? counter.used : 0;
+  const quota = { limit: DAILY_PULL_LIMIT, remaining: Math.max(0, DAILY_PULL_LIMIT - used - 1), resetAt };
+  let response;
+  if (used >= DAILY_PULL_LIMIT) {
+    response = json({
+      error: "Daily pull limit reached. For more requests, self-host Drel or email support@drel.app.",
+      supportEmail: "support@drel.app",
+      selfHost: "https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private",
+      quota,
+    }, 429);
+    response.headers.set("Retry-After", String(Math.ceil((resetAt - now) / 1000)));
+  } else {
+    const latest = db.get("messages:" + key)?.at(-1)?.createDate;
+    const event = Number.isSafeInteger(latest) && latest > since && latest >= device.createdAt
+      ? { status: "accepted", acceptedAt: latest }
+      : { status: "empty" };
+    db.put(counterKey, { day, used: used + 1 });
+    response = json({ ...event, quota });
+  }
+  response.headers.set("X-RateLimit-Limit", String(quota.limit));
+  response.headers.set("X-RateLimit-Remaining", String(quota.remaining));
+  response.headers.set("X-RateLimit-Reset", String(resetAt / 1000));
+  return response;
+}
+
 export class OfficialPushRegistry {
   constructor(state, env) {
     this.state = state;
@@ -467,6 +526,10 @@ export class OfficialPushRegistry {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    if (path === "/pull" && request.method === "POST") {
+      const { key, since } = await request.json();
+      return pullReceipt(this.state.storage, key, since);
+    }
     if (path === "/device" && request.method === "GET") {
       const key = url.searchParams.get("key");
       const device = await this.state.storage.get(`device:${key}`);
@@ -603,7 +666,9 @@ export class ApprovalRegistry {
     }
 
     if (requestMatch && request.method === "GET") {
-      const record = await this.read(requestMatch[1]);
+      const requestId = approvalIDFromPath(requestMatch[1]);
+      if (!requestId) return failure(400, "Invalid requestId");
+      const record = await this.read(requestId);
       if (!record) return failure(404, "Approval not found");
       const effective = await this.expireIfNeeded(record);
       return json(effective);
@@ -624,7 +689,9 @@ export class ApprovalRegistry {
         || !Object.values(submission.values).every((value) => typeof value === "string")) {
         return failure(400, "Invalid approval submission");
       }
-      const record = await this.expireIfNeeded(await this.read(respondMatch[1]));
+      const requestId = approvalIDFromPath(respondMatch[1]);
+      if (!requestId) return failure(400, "Invalid requestId");
+      const record = await this.expireIfNeeded(await this.read(requestId));
       if (!record) return failure(404, "Approval not found");
       if (record.state !== "pending") return failure(409, "Approval has already been resolved");
       if (submission.expectedRevision !== record.revision) {
@@ -698,8 +765,8 @@ function approvalStub(env) {
 async function forwardApprovalRequest(env, request, suffix = "") {
   const stub = approvalStub(env);
   if (!stub) return failure(503, "approval registry unavailable");
-  const requestID = decodeURIComponent(suffix.split("/")[0]);
-  if (!APPROVAL_ID.test(requestID)) return failure(400, "Invalid requestId");
+  const requestID = approvalIDFromPath(suffix.split("/")[0]);
+  if (!requestID) return failure(400, "Invalid requestId");
   let body;
   if (request.method === "POST") {
     try {
@@ -770,6 +837,22 @@ export async function handleOfficialPush(request, env) {
       version: env.DREL_EDGE_VERSION || "edge",
       apnsReady: edgeSignerReady(env),
       servedBy: "edge",
+    });
+  }
+
+  if (path === "/api/v1/events/pull") {
+    if (env.DREL_EVENT_PULL_ENABLED !== "1") return failure(404, "Not found");
+    if (request.method !== "POST") return failure(405, "Use POST");
+    const auth = /^Bearer ([A-Za-z0-9_-]{6,128})$/i.exec(request.headers.get("authorization") ?? "");
+    if (!auth) return failure(401, "Device credential required");
+    const since = Number(url.searchParams.get("since") ?? 0);
+    if (!Number.isSafeInteger(since) || since < 0) return failure(400, "Invalid since timestamp");
+    const stub = registryStub(env);
+    if (!stub) return failure(503, "registry unavailable");
+    return stub.fetch("https://registry/pull", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: auth[1], since }),
     });
   }
 

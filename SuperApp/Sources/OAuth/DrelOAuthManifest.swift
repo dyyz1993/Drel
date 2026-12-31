@@ -90,7 +90,7 @@ public enum DrelOAuthManifestValidator {
         }
         guard let resourceURL = URL(string: authorization.resource.baseURL),
               resourceURL.scheme?.lowercased() == "https",
-              resourceURL.host != nil,
+              let host = resourceURL.host, !host.isEmpty,
               resourceURL.path.isEmpty || resourceURL.path == "/",
               resourceURL.query == nil,
               resourceURL.fragment == nil else {
@@ -118,7 +118,7 @@ public enum DrelOAuthManifestValidator {
         }
 
         let port = resourceURL.port.map { ":\($0)" } ?? ""
-        let resourceOrigin = "\(resourceURL.scheme!.lowercased())://\(resourceURL.host!.lowercased())\(port)"
+        let resourceOrigin = "https://\(host.lowercased())\(port)"
         let allowedCanonicalOrigins = allowedOrigins.compactMap(HTMLAppOrigin.canonicalDeclaredOrigin)
         guard !allowedOrigins.isEmpty,
               allowedCanonicalOrigins.count == allowedOrigins.count,

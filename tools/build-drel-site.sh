@@ -30,4 +30,5 @@ cp "$ROOT/test_resources/voice-games/audio-level.js" "$STAGE/sound/voice-games/a
 if [[ "${DREL_SKIP_DIAGRAMS:-0}" != "1" ]]; then
   bash "$ROOT/tools/build-drel-diagrams.sh"
 fi
+node "$ROOT/tools/build-drel-deploy.mjs"
 echo "Complete website: $STAGE"

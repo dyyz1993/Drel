@@ -39,6 +39,7 @@ case "$MARKETING_VERSION" in
   1.5.7) RELEASE_SCHEME=Drel15Store ;;
   1.5.8) RELEASE_SCHEME=Drel15Store ;;
   1.5.9) RELEASE_SCHEME=Drel15Store ;;
+  1.5.10) RELEASE_SCHEME=Drel15Store ;;
   *) echo "Unsupported release version: $MARKETING_VERSION" >&2; exit 1 ;;
 esac
 export DREL_V2_EXPECTED_VERSION="$MARKETING_VERSION"

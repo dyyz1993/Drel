@@ -39,6 +39,7 @@ MARKERS=(
   "ComponentCatalogViewController"
   "--show-component-catalog"
   "--show-annotation-editor"
+  "--annotation-test-keep-toast"
   "ScreenshotAnnotationDebugLaunch"
   "--show-push-example-sheet"
   "--push-example-autosend"

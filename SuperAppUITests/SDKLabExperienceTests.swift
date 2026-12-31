@@ -727,12 +727,8 @@ final class SDKLabExperienceTests: XCTestCase {
             previous = frame
             let tooLow = frame.midY > lowest
             let covered = app.webViews.allElementsBoundByIndex.map(\.frame)
-            let shares: [CGFloat] = tooLow ? [0.8, 0.7, 0.6, 0.9] : [0.2, 0.3, 0.4, 0.12]
             let height = screen.height
-            let start = shares
-                .map { screen.minY + $0 * height }
-                .first { y in !covered.contains { $0.minY - 8 <= y && y <= $0.maxY + 8 } }
-                ?? screen.minY + shares[0] * height
+            let start = SDKLabDragPosition.startY(in: screen, avoiding: covered, tooLow: tooLow)
             let startX = screen.minX + 8
             let travel = height * 0.3 * (tooLow ? -1 : 1)
             let origin = app.coordinate(withNormalizedOffset: .zero)

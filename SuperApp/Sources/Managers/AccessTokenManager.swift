@@ -180,7 +180,7 @@ public class AccessTokenManager {
 
     /// 生成随机口令码
     private func generateTokenCode() -> String {
-        let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-        return String((0..<8).map { _ in letters.randomElement()! })
+        let letters = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        return String((0..<8).map { _ in letters[Int.random(in: letters.indices)] })
     }
 }

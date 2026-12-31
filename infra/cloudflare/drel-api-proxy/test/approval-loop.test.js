@@ -121,7 +121,7 @@ async function respond(env, body, requestId = "approval-loop-1") {
   ), env);
 }
 
-test("edge approval query and /respond survive a Worker restart", async () => {
+async function pairedFixture() {
   const { env } = fixture();
   await env.OFFICIAL_PUSH_REGISTRY.get().fetch(
     new Request("https://internal/device", {
@@ -130,6 +130,11 @@ test("edge approval query and /respond survive a Worker restart", async () => {
       body: JSON.stringify({ deviceKey, deviceToken: "token" }),
     })
   );
+  return env;
+}
+
+test("edge approval query and /respond survive a Worker restart", async () => {
+  const env = await pairedFixture();
   assert.equal((await push(env, nativeApproval())).status, 200);
 
   const pending = await query(env);
@@ -161,15 +166,32 @@ test("edge approval query and /respond survive a Worker restart", async () => {
   assert.equal(duplicate.status, 409);
 });
 
+test("literal and encoded colons address the same approval", async () => {
+  const env = await pairedFixture();
+  const requestId = "release:42";
+  const encoded = encodeURIComponent(requestId);
+  assert.equal((await push(env, nativeApproval({ requestId }))).status, 200);
+  const pending = await query(env, requestId);
+  assert.equal(pending.status, 200);
+  assert.equal((await pending.json()).requestId, requestId);
+
+  const decision = { actionId: "approve", expectedRevision: 1, values: {} };
+  assert.equal((await respond(env, decision, encoded)).status, 200);
+  const settled = await query(env, encoded);
+  assert.equal(settled.status, 200);
+  assert.equal((await settled.json()).state, "approved");
+  assert.equal((await respond(env, decision, requestId)).status, 409);
+});
+
+test("invalid or double-encoded approval IDs return 400", async () => {
+  const env = await pairedFixture();
+  for (const id of ["release%", "release%253A42", "release%2F42"]) {
+    assert.equal((await query(env, id)).status, 400, id);
+  }
+});
+
 test("thirdParty render-only approval has no official status record", async () => {
-  const { env } = fixture();
-  await env.OFFICIAL_PUSH_REGISTRY.get().fetch(
-    new Request("https://internal/device", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deviceKey, deviceToken: "token" }),
-    })
-  );
+  const env = await pairedFixture();
   const approval = nativeApproval({
     id: "approval-loop-third-party",
     requestId: "approval-loop-third-party",

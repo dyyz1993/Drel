@@ -61,9 +61,12 @@ extension TestDataSeeder {
                 ]
 
                 let now = Date()
-                let day3Ago = Calendar.current.date(byAdding: .day, value: -3, to: now)!
-                let day1Ago = Calendar.current.date(byAdding: .day, value: -1, to: now)!
-                let day40Ago = Calendar.current.date(byAdding: .day, value: -40, to: now)!
+                let calendar = Calendar.current
+                guard let day3Ago = calendar.date(byAdding: .day, value: -3, to: now),
+                      let day1Ago = calendar.date(byAdding: .day, value: -1, to: now),
+                      let day40Ago = calendar.date(byAdding: .day, value: -40, to: now) else {
+                    throw CocoaError(.formatting)
+                }
 
                 for (idx, e) in entries.enumerated() {
                     let entry = CacheEntryRealm()
@@ -92,6 +95,7 @@ extension TestDataSeeder {
             }
             UserDefaults.standard.set(true, forKey: storageKey)
         } catch {
+            WebBridgeLogger.shared.log(.error, "Cache seed failed: \(error.localizedDescription)")
         }
     }
 

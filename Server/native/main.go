@@ -4,7 +4,6 @@ package main
 
 import (
 	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,8 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
-	"sort"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,7 +34,9 @@ const (
 	// 2026-12-14: POST /<key> takes a form or JSON body; add the MCP surface
 	// (/mcp, /mcp/<key>) with the Bark-shaped `notify` tool.
 	// 2026-12-25: POST /push/<key> reads as the Bark surface (key in the path).
-	serverVersion = "2026.12.25-go"
+	// 2026-12-31: stored content (ADR-0008): POST /push takes `content`, the
+	// notification carries a contentRef, GET /api/v1/content/{id} serves it.
+	serverVersion = "2026.12.31-go-stored-content"
 )
 
 // qrcode-generator 1.4.4 (MIT) renders the pairing code client-side without
@@ -55,335 +55,14 @@ type config struct {
 	APNSKey           string
 	APNSTopic         string
 	APNSEnv           string
+	APNSTokenURL      string
 	GatewayID         string
 	GatewayName       string
 	GatewayPublicURL  string
 	GatewayKeyID      string
 	GatewayPrivateKey string
 	AdminAPIKey       string
-}
-
-type registration struct {
-	DeviceToken         string `json:"deviceToken"`
-	DeviceKey           string `json:"deviceKey"`
-	EncryptionPublicKey string `json:"encryptionPublicKey"`
-	Platform            string `json:"platform,omitempty"`
-	AppVersion          string `json:"appVersion,omitempty"`
-	// SourceChannel is assigned by this relay from its own public URL. It is
-	// never accepted from a sender and exists only for Drel's local inbox view.
-	SourceChannel string `json:"sourceChannel,omitempty"`
-}
-
-type pairing struct{ Expiry time.Time }
-type rateBucket struct {
-	Started time.Time
-	Count   int
-}
-
-type store struct {
-	mu            sync.Mutex
-	registrations map[string]registration
-	pairings      map[string]pairing
-	rates         map[string]rateBucket
-	dataFile      string
-}
-
-func newStore(dataDir string) (*store, error) {
-	if err := os.MkdirAll(dataDir, 0700); err != nil {
-		return nil, err
-	}
-	s := &store{registrations: map[string]registration{}, pairings: map[string]pairing{}, rates: map[string]rateBucket{}, dataFile: filepath.Join(dataDir, "drel-registrations.json")}
-	if data, err := os.ReadFile(s.dataFile); err == nil {
-		if err := json.Unmarshal(data, &s.registrations); err != nil {
-			return nil, fmt.Errorf("read registrations: %w", err)
-		}
-	}
-	return s, nil
-}
-
-type gatewaySigner struct {
-	id         string
-	name       string
-	baseURL    string
-	keyID      string
-	privateKey ed25519.PrivateKey
-	publicKey  ed25519.PublicKey
-}
-
-type gatewayStore struct {
-	mu        sync.Mutex
-	manifests map[string]map[string]any
-	dataFile  string
-	signer    *gatewaySigner
-}
-
-func newGatewayStore(dataDir string, c config) (*gatewayStore, error) {
-	if err := os.MkdirAll(dataDir, 0700); err != nil {
-		return nil, err
-	}
-	gs := &gatewayStore{
-		manifests: map[string]map[string]any{},
-		dataFile:  filepath.Join(dataDir, "html-apps.json"),
-	}
-	if data, err := os.ReadFile(gs.dataFile); err == nil {
-		var list []map[string]any
-		if err := json.Unmarshal(data, &list); err == nil {
-			for _, item := range list {
-				if id, ok := item["appId"].(string); ok && id != "" {
-					gs.manifests[id] = item
-				}
-			}
-		}
-	}
-	if c.GatewayKeyID != "" && c.GatewayPrivateKey != "" {
-		seed, err := base64.RawURLEncoding.DecodeString(c.GatewayPrivateKey)
-		if err == nil && len(seed) == 32 {
-			priv := ed25519.NewKeyFromSeed(seed)
-			pub := priv.Public().(ed25519.PublicKey)
-			baseURL := c.GatewayPublicURL
-			if baseURL == "" {
-				baseURL = c.PublicURL
-			}
-			gs.signer = &gatewaySigner{
-				id:         c.GatewayID,
-				name:       c.GatewayName,
-				baseURL:    baseURL,
-				keyID:      c.GatewayKeyID,
-				privateKey: priv,
-				publicKey:  pub,
-			}
-		} else {
-			log.Printf("gateway private key invalid: must be 32-byte Base64URL seed")
-		}
-	}
-	return gs, nil
-}
-
-func (gs *gatewayStore) signLocked(m map[string]any) (map[string]any, error) {
-	if gs.signer == nil {
-		return nil, errors.New("gateway signing key is not configured")
-	}
-	unsigned := make(map[string]any, len(m))
-	for k, v := range m {
-		// The phone rebuilds the signed payload from its decoded model, which
-		// has no "authorization" field; signing it broke verification there.
-		if k != "signature" && k != "authorization" {
-			unsigned[k] = v
-		}
-	}
-	// json.Marshal on map[string]any deterministically sorts keys in lexicographical order.
-	canonical, err := json.Marshal(unsigned)
-	if err != nil {
-		return nil, fmt.Errorf("canonical json: %w", err)
-	}
-	sig := ed25519.Sign(gs.signer.privateKey, canonical)
-	sigValue := base64.RawURLEncoding.EncodeToString(sig)
-
-	signed := make(map[string]any, len(unsigned)+1)
-	for k, v := range unsigned {
-		signed[k] = v
-	}
-	// Serve the authorization block alongside the signed document; it is read
-	// by the OAuth layer and is intentionally outside the signature.
-	if auth, ok := m["authorization"]; ok {
-		signed["authorization"] = auth
-	}
-	signed["signature"] = map[string]any{
-		"algorithm": "ed25519",
-		"keyId":     gs.signer.keyID,
-		"value":     sigValue,
-	}
-	return signed, nil
-}
-
-func (gs *gatewayStore) save(m map[string]any) (map[string]any, error) {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	appID, _ := m["appId"].(string)
-	if appID == "" {
-		return nil, errors.New("appId is required")
-	}
-	name, _ := m["name"].(string)
-	if name == "" {
-		return nil, errors.New("name is required")
-	}
-	startURL, _ := m["startURL"].(string)
-	if startURL == "" {
-		return nil, errors.New("startURL is required")
-	}
-
-	signed, err := gs.signLocked(m)
-	if err != nil {
-		return nil, err
-	}
-
-	previous := gs.manifests[appID]
-	// Persist the unsigned document (consistent with Swift storage)
-	unsigned := make(map[string]any, len(signed))
-	for k, v := range signed {
-		if k != "signature" {
-			unsigned[k] = v
-		}
-	}
-	gs.manifests[appID] = unsigned
-	if err := gs.persistLocked(); err != nil {
-		gs.manifests[appID] = previous
-		return nil, err
-	}
-	return signed, nil
-}
-
-func (gs *gatewayStore) persistLocked() error {
-	list := make([]map[string]any, 0, len(gs.manifests))
-	keys := make([]string, 0, len(gs.manifests))
-	for k := range gs.manifests {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		list = append(list, gs.manifests[k])
-	}
-	data, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(gs.dataFile, data, 0600)
-}
-
-func (gs *gatewayStore) list() ([]map[string]any, error) {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	keys := make([]string, 0, len(gs.manifests))
-	for k := range gs.manifests {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	res := make([]map[string]any, 0, len(keys))
-	for _, k := range keys {
-		item := gs.manifests[k]
-		if gs.signer != nil {
-			signed, err := gs.signLocked(item)
-			if err != nil {
-				return nil, err
-			}
-			res = append(res, signed)
-		} else {
-			res = append(res, item)
-		}
-	}
-	return res, nil
-}
-
-func (gs *gatewayStore) get(appID string) (map[string]any, bool, error) {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	item, ok := gs.manifests[appID]
-	if !ok {
-		return nil, false, nil
-	}
-	if gs.signer != nil {
-		signed, err := gs.signLocked(item)
-		if err != nil {
-			return nil, true, err
-		}
-		return signed, true, nil
-	}
-	return item, true, nil
-}
-
-func (gs *gatewayStore) remove(appID string) bool {
-	gs.mu.Lock()
-	defer gs.mu.Unlock()
-
-	if _, ok := gs.manifests[appID]; !ok {
-		return false
-	}
-	delete(gs.manifests, appID)
-	_ = gs.persistLocked()
-	return true
-}
-
-func (s *store) saveLocked() error {
-	data, err := json.Marshal(s.registrations)
-	if err != nil {
-		return err
-	}
-	tmp := s.dataFile + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.dataFile)
-}
-
-func (s *store) issue(ip string) (string, time.Time, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for digest, ticket := range s.pairings {
-		if !ticket.Expiry.After(now) {
-			delete(s.pairings, digest)
-		}
-	}
-	bucket := s.rates[ip]
-	if bucket.Started.IsZero() || now.Sub(bucket.Started) >= time.Minute {
-		bucket = rateBucket{Started: now}
-	}
-	if bucket.Count >= 6 {
-		return "", time.Time{}, errors.New("pairing requests are rate limited; try again shortly")
-	}
-	bucket.Count++
-	s.rates[ip] = bucket
-	if len(s.pairings) >= 256 {
-		return "", time.Time{}, errors.New("too many outstanding pairing tickets; try again shortly")
-	}
-	raw := make([]byte, 24)
-	if _, err := rand.Read(raw); err != nil {
-		return "", time.Time{}, err
-	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
-	expiry := now.Add(10 * time.Minute)
-	s.pairings[digestToken(token)] = pairing{Expiry: expiry}
-	return token, expiry, nil
-}
-
-func (s *store) consume(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	digest := digestToken(token)
-	ticket, ok := s.pairings[digest]
-	delete(s.pairings, digest)
-	return ok && ticket.Expiry.After(time.Now())
-}
-
-func (s *store) register(r registration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.registrations[r.DeviceKey] = r
-	return s.saveLocked()
-}
-func (s *store) recipient(key string) (registration, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.registrations[key]
-	return r, ok
-}
-func (s *store) unregister(deviceToken, key string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.registrations[key]
-	if !ok || r.DeviceToken != deviceToken {
-		return false, nil
-	}
-	delete(s.registrations, key)
-	return true, s.saveLocked()
-}
-func digestToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return fmt.Sprintf("%x", sum[:])
+	Content           contentLimits
 }
 
 type envelope struct {
@@ -444,6 +123,23 @@ type pushRequest struct {
 	Presentation     string            `json:"presentation,omitempty"`
 	Approval         map[string]any    `json:"approval,omitempty"`
 	Envelope         string            `json:"drelEnvelope"`
+	// Stored content (ADR-0008), only on POST /push: what to seal and keep,
+	// or a reference this device already owns. Raw, so a wrong shape gets
+	// its own answer instead of "invalid JSON push". A JSON null is nil.
+	Content    json.RawMessage `json:"content,omitempty"`
+	ContentRef json.RawMessage `json:"contentRef,omitempty"`
+
+	// storedRef is set by the relay when it sealed content for this push; it
+	// rides in the notification in place of the text.
+	storedRef *contentReference
+}
+
+// presentJSON turns an absent or null member into nil.
+func presentJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || strings.EqualFold(strings.TrimSpace(string(raw)), "null") {
+		return nil
+	}
+	return raw
 }
 
 func (p *pushRequest) normalize() {
@@ -462,6 +158,11 @@ func (p *pushRequest) normalize() {
 	if p.ContentType == "" {
 		p.ContentType = p.Type
 	}
+	p.Content, p.ContentRef = presentJSON(p.Content), presentJSON(p.ContentRef)
+}
+
+func (p pushRequest) hasContent() bool {
+	return p.Content != nil || p.ContentRef != nil
 }
 
 func (p pushRequest) hasDirectContentOrAction() bool {
@@ -480,7 +181,7 @@ func (p pushRequest) hasOuterFields() bool {
 		p.TTL != nil || p.ReplacementID != "" || p.IsDeleted != nil || p.ActionState != "" ||
 		p.State != "" || p.RequestID != "" || p.ContentType != "" || p.QRPayload != "" ||
 		p.StatePath != "" || p.Revision != nil || len(p.Params) != 0 || p.Presentation != "" ||
-		len(p.Approval) != 0
+		len(p.Approval) != 0 || p.hasContent()
 }
 
 func (p pushRequest) messageID() string {
@@ -778,6 +479,9 @@ func mergeBarkPushRequests(input *pushRequest, fields *pushRequest) {
 		input.Revision = fields.Revision
 	}
 	fill(&input.Presentation, fields.Presentation)
+	// Carried over only so barkPush can refuse it: the Bark surface builds
+	// one notification and must not drop content from it silently.
+	input.Content, input.ContentRef = fields.Content, fields.ContentRef
 }
 
 type apns struct {
@@ -785,12 +489,40 @@ type apns struct {
 	key      *ecdsa.PrivateKey
 	client   *http.Client
 	token    string
-	issued   time.Time
+	issued   time.Time // key mode: when the provider token was signed
+	expires  time.Time // token mode: when the fetched token stops working
+	tokenURL string    // set: Drel hands out the provider token, this host holds no .p8 (ADR-0007)
+	topic    string
 	endpoint string
 	mu       sync.Mutex
 }
 
+// What Drel's token service hands out: the APNs provider token the official
+// service itself sends with, valid for one hour.
+type tokenGrant struct {
+	Schema    string `json:"schema"`
+	Token     string `json:"token"`
+	IssuedAt  int64  `json:"issuedAt"`
+	ExpiresAt int64  `json:"expiresAt"`
+	Host      string `json:"host"`
+	Topic     string `json:"topic"`
+}
+
+var (
+	jwtPattern   = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
+	topicPattern = regexp.MustCompile(`^[A-Za-z0-9.-]{3,128}$`)
+	// A reader token is 32 random bytes in base64url, like a pairing token.
+	pairingTokenPattern = regexp.MustCompile(`^[\w-]{43}$`)
+)
+
 func newAPNS(c config) (*apns, error) {
+	if c.APNSTokenURL != "" {
+		// No .p8 on this host: the provider token comes from Drel, so no
+		// redirect is followed on the way there either.
+		client := &http.Client{Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		return newAPNSTokenWithClient(c, client, ""), nil
+	}
 	if c.APNSKeyID == "" || c.APNSTeamID == "" || c.APNSKey == "" || c.APNSTopic == "" {
 		return nil, errors.New("APNs is not configured")
 	}
@@ -817,9 +549,24 @@ func newAPNS(c config) (*apns, error) {
 	return newAPNSWithClient(c, key, &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{ForceAttemptHTTP2: true}}, endpoint), nil
 }
 func newAPNSWithClient(c config, key *ecdsa.PrivateKey, client *http.Client, endpoint string) *apns {
-	return &apns{cfg: c, key: key, client: client, endpoint: strings.TrimRight(endpoint, "/")}
+	return &apns{cfg: c, key: key, client: client, topic: c.APNSTopic, endpoint: strings.TrimRight(endpoint, "/")}
+}
+
+// A test points the APNs requests at its own server with endpoint; empty
+// means the grant's host is used.
+func newAPNSTokenWithClient(c config, client *http.Client, endpoint string) *apns {
+	return &apns{cfg: c, client: client, tokenURL: c.APNSTokenURL, topic: c.APNSTopic, endpoint: strings.TrimRight(endpoint, "/")}
 }
 func (a *apns) jwt() (string, error) {
+	return a.bearer(false)
+}
+
+// bearer is the provider token for the next request: signed here from the
+// .p8, or fetched from Drel when this host has no key.
+func (a *apns) bearer(force bool) (string, error) {
+	if a.tokenURL != "" {
+		return a.grant(force)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.token != "" && time.Since(a.issued) < 50*time.Minute {
@@ -840,31 +587,82 @@ func (a *apns) jwt() (string, error) {
 	a.issued = time.Now()
 	return a.token, nil
 }
-func (a *apns) sendPayload(token string, payload map[string]any) error {
-	jwt, err := a.jwt()
-	if err != nil {
-		return err
+
+// grant fetches the fleet-wide provider token from Drel. It is refreshed
+// while ten minutes remain, and when the service is unreachable the current
+// token carries on until a minute before it expires.
+func (a *apns) grant(force bool) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	if !force && a.token != "" && a.expires.Sub(now) > 10*time.Minute {
+		return a.token, nil
 	}
-	encoded, _ := json.Marshal(payload)
-	req, err := http.NewRequest(http.MethodPost, a.endpoint+"/3/device/"+url.PathEscape(token), strings.NewReader(string(encoded)))
+	req, err := http.NewRequest(http.MethodGet, a.tokenURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
-	req.Header.Set("authorization", "bearer "+jwt)
-	req.Header.Set("apns-topic", a.cfg.APNSTopic)
-	req.Header.Set("apns-push-type", "alert")
-	req.Header.Set("apns-priority", "10")
-	req.Header.Set("content-type", "application/json")
+	req.Header.Set("accept", "application/json")
 	resp, err := a.client.Do(req)
-	if err != nil {
-		return err
+	if err == nil {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+		var g tokenGrant
+		if resp.StatusCode == http.StatusOK && json.Unmarshal(body, &g) == nil &&
+			g.Schema == "drel.apns-provider-token.v1" && jwtPattern.MatchString(g.Token) &&
+			g.Host == "https://api.push.apple.com" && topicPattern.MatchString(g.Topic) &&
+			g.ExpiresAt > now.Unix()+60 && g.ExpiresAt-g.IssuedAt <= 3600 {
+			a.token, a.expires, a.topic = g.Token, time.Unix(g.ExpiresAt, 0), g.Topic
+			if a.endpoint == "" {
+				a.endpoint = g.Host
+			}
+			return a.token, nil
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return fmt.Errorf("APNs %s: %s", resp.Status, strings.TrimSpace(string(b)))
+	if a.token != "" && a.expires.Sub(now) > time.Minute {
+		return a.token, nil
 	}
-	return nil
+	return "", errors.New("APNs provider token unavailable")
+}
+func (a *apns) sendPayload(token string, payload map[string]any) error {
+	encoded, _ := json.Marshal(payload)
+	for attempt := 0; ; attempt++ {
+		jwt, err := a.bearer(attempt > 0)
+		if err != nil {
+			return err
+		}
+		a.mu.Lock()
+		endpoint, topic := a.endpoint, a.topic
+		a.mu.Unlock()
+		if endpoint == "" {
+			return errors.New("APNs endpoint unknown")
+		}
+		req, err := http.NewRequest(http.MethodPost, endpoint+"/3/device/"+url.PathEscape(token), strings.NewReader(string(encoded)))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("authorization", "bearer "+jwt)
+		req.Header.Set("apns-topic", topic)
+		req.Header.Set("apns-push-type", "alert")
+		req.Header.Set("apns-priority", "10")
+		req.Header.Set("content-type", "application/json")
+		resp, err := a.client.Do(req)
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode == http.StatusForbidden && a.tokenURL != "" && attempt == 0 {
+			// Apple no longer honours that token: fetch a fresh one once and send again.
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
+			resp.Body.Close()
+			continue
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			return fmt.Errorf("APNs %s: %s", resp.Status, strings.TrimSpace(string(b)))
+		}
+		return nil
+	}
 }
 
 func (a *apns) sendEnvelope(token, opaque, messageID, sourceChannel string) error {
@@ -979,6 +777,9 @@ func (a *apns) sendPlain(token string, input pushRequest, messageID, sourceChann
 	add("params", input.Params, len(input.Params) != 0)
 	add("presentation", input.Presentation, input.Presentation != "")
 	add("approval", input.Approval, len(input.Approval) != 0)
+	// Stored content (ADR-0008): the text is on this host, sealed; the
+	// notification carries where to fetch it.
+	add("contentRef", input.storedRef, input.storedRef != nil)
 	if sourceChannel != "" {
 		payload["drelSourceChannel"] = sourceChannel
 	}
@@ -990,17 +791,30 @@ type server struct {
 	store   *store
 	apns    *apns
 	gateway *gatewayStore
+	content *contentStore
 }
 
 func (s *server) health(w http.ResponseWriter, _ *http.Request) {
+	delivery := "none"
+	if s.apns != nil && s.apns.tokenURL != "" {
+		delivery = "token"
+	} else if s.apns != nil {
+		delivery = "key"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":    "ok",
-		"version":   serverVersion,
-		"apnsReady": s.apns != nil,
+		"status":       "ok",
+		"version":      serverVersion,
+		"apnsReady":    s.apns != nil,
+		"apnsDelivery": delivery,
 	})
 }
 func (s *server) descriptor(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"schema": "drel.self-hosted-push.v1", "name": s.cfg.Name, "publicBaseURL": s.cfg.PublicURL, "registrationPath": "/self-hosted/register", "pairingPath": "/self-hosted/pairings", "pairingPagePath": "/self-hosted/pair", "recipientPath": "/self-hosted/recipients/{deviceKey}", "pushPath": "/push", "unregisterPath": "/unregister", "healthPath": "/health", "deliveryModes": []string{"direct", "encrypted"}})
+	descriptor := map[string]any{"schema": "drel.self-hosted-push.v1", "name": s.cfg.Name, "publicBaseURL": s.cfg.PublicURL, "registrationPath": "/self-hosted/register", "pairingPath": "/self-hosted/pairings", "pairingPagePath": "/self-hosted/pair", "recipientPath": "/self-hosted/recipients/{deviceKey}", "pushPath": "/push", "unregisterPath": "/unregister", "healthPath": "/health", "deliveryModes": []string{"direct", "encrypted"}}
+	if s.content != nil {
+		descriptor["contentPath"] = contentPathPrefix + "{id}"
+		descriptor["contentMaxBytes"] = s.content.limits.MaxBytes
+	}
+	writeJSON(w, http.StatusOK, descriptor)
 }
 
 func (s *server) gatewayConfig(w http.ResponseWriter, r *http.Request) {
@@ -1055,6 +869,10 @@ func (s *server) htmlApps(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		signed, err := s.gateway.save(payload)
+		if errors.Is(err, errManifestPersistence) {
+			writeError(w, http.StatusInternalServerError, errManifestPersistence.Error())
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -1090,7 +908,12 @@ func (s *server) htmlAppDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "Invalid or missing API key")
 			return
 		}
-		if !s.gateway.remove(appID) {
+		removed, err := s.gateway.remove(appID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "manifest could not be removed")
+			return
+		}
+		if !removed {
 			writeError(w, http.StatusNotFound, "HTML app manifest not found: "+appID)
 			return
 		}
@@ -1146,16 +969,25 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "device key must be 6-128 URL-safe characters")
 		return
 	}
+	// A fresh reader token with every registration: the one before belonged
+	// to a pairing that is being replaced.
+	readerRaw := make([]byte, 32)
+	if _, err := rand.Read(readerRaw); err != nil {
+		writeError(w, 500, "registration could not be persisted")
+		return
+	}
+	reader := base64.RawURLEncoding.EncodeToString(readerRaw)
 	if err := s.store.register(registration{
 		DeviceToken: input.DeviceToken, DeviceKey: input.DeviceKey,
 		EncryptionPublicKey: input.EncryptionPublicKey, Platform: input.Platform,
 		AppVersion:    input.AppVersion,
 		SourceChannel: "drel.selfhosted." + strings.ToLower(strings.TrimRight(s.cfg.PublicURL, "/")),
+		Reader:        reader,
 	}); err != nil {
 		writeError(w, 500, "registration could not be persisted")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"schema": "drel.self-hosted-registration.v1", "deviceKey": input.DeviceKey, "pushURL": strings.TrimRight(s.cfg.PublicURL, "/") + "/" + input.DeviceKey, "message": "Self-hosted direct and encrypted push are ready"})
+	writeJSON(w, 200, map[string]any{"schema": "drel.self-hosted-registration.v1", "deviceKey": input.DeviceKey, "pushURL": strings.TrimRight(s.cfg.PublicURL, "/") + "/" + input.DeviceKey, "reader": reader, "message": "Self-hosted direct and encrypted push are ready"})
 }
 func (s *server) recipient(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/self-hosted/recipients/")
@@ -1176,7 +1008,16 @@ func (s *server) push(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input pushRequest
-	if decodeJSON(w, r, &input) != nil {
+	limit := int64(64 << 10)
+	if s.content != nil {
+		limit = s.content.bodyLimit()
+	}
+	if err := decodeJSONLimit(w, r, &input, limit); err != nil {
+		var status *httpError
+		if errors.As(err, &status) {
+			writeError(w, status.status, status.message)
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid JSON push")
 		return
 	}
@@ -1212,8 +1053,49 @@ func (s *server) push(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "a direct push needs a title, body, or supported action")
 		return
 	}
+	// Stored content (ADR-0008): sealed here, kept here, referenced in the
+	// notification. A reference must already belong to this device.
+	var storedID string
+	if input.hasContent() {
+		if s.content == nil {
+			writeError(w, http.StatusServiceUnavailable, "stored content is not configured")
+			return
+		}
+		if input.Content != nil && input.ContentRef != nil {
+			writeError(w, 400, "Send content or a stored content reference, not both")
+			return
+		}
+		if recipient.Reader == "" {
+			writeError(w, http.StatusConflict, "this pairing predates stored content; pair the phone again")
+			return
+		}
+		if input.ContentRef != nil {
+			id, ok := parseContentRef(input.ContentRef)
+			if !ok {
+				writeError(w, 400, "contentRef must be an id or a stored reference")
+				return
+			}
+			ref, ok := s.content.reference(id, recipient.DeviceKey)
+			if !ok {
+				writeError(w, 404, "No such content for this device")
+				return
+			}
+			input.storedRef = &ref
+		} else {
+			ref, err := s.storeContent(recipient, input.Content)
+			if err != nil {
+				writeError(w, err.status, err.message)
+				return
+			}
+			input.storedRef, storedID = &ref, ref.ID
+		}
+	}
 	messageID := input.messageID()
 	if err := s.apns.sendPlain(recipient.DeviceToken, input, messageID, s.sourceChannelFor(recipient)); err != nil {
+		// A notification Apple did not take leaves no content behind.
+		if storedID != "" {
+			s.content.remove(storedID)
+		}
 		log.Printf("APNs delivery failed for registered recipient: %v", err)
 		writeError(w, 502, "APNs delivery failed")
 		return
@@ -1247,6 +1129,12 @@ func (s *server) barkPush(w http.ResponseWriter, r *http.Request) {
 	bodyPresent, err := mergeBarkBodyFields(r, &input)
 	if err != nil {
 		writeError(w, 400, "invalid JSON push")
+		return
+	}
+	// The Bark surface builds one notification; content that would be dropped
+	// from it is refused rather than delivered without it.
+	if input.hasContent() {
+		writeError(w, 400, "long content goes through POST /push or POST /self-hosted/content")
 		return
 	}
 	// The path carries the primary title/body; body and query parameters only
@@ -1308,9 +1196,9 @@ func (s *server) servePairingPage(w http.ResponseWriter, r *http.Request) {
 	configurationURL := "drel://self-hosted-push?server=" + url.QueryEscape(s.cfg.PublicURL) + "&token=" + token
 	if r.URL.Query().Get("format") == "json" {
 		writeJSON(w, 200, map[string]any{
-			"schema":          "drel.self-hosted-pairing.v1",
-			"pairingToken":    token,
-			"expiresAt":       expiry.UTC().Format(time.RFC3339),
+			"schema":           "drel.self-hosted-pairing.v1",
+			"pairingToken":     token,
+			"expiresAt":        expiry.UTC().Format(time.RFC3339),
 			"configurationURL": configurationURL,
 		})
 		return
@@ -1365,7 +1253,84 @@ func (s *server) unregister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "registration could not be removed")
 		return
 	}
+	// A pairing that is gone takes its stored content with it.
+	if removed && s.content != nil {
+		s.content.removeDevice(input.Key)
+	}
 	writeJSON(w, 200, map[string]any{"removed": removed})
+}
+
+// storeContentHandler is POST /self-hosted/content: store for a sender who
+// seals the notification themselves and puts the reference inside it.
+func (s *server) storeContentHandler(w http.ResponseWriter, r *http.Request) {
+	if s.apns == nil {
+		writeError(w, 503, "APNs is not configured")
+		return
+	}
+	var input struct {
+		DeviceKey string          `json:"deviceKey"`
+		Content   json.RawMessage `json:"content"`
+	}
+	limit := int64(64 << 10)
+	if s.content != nil {
+		limit = s.content.bodyLimit()
+	}
+	if err := decodeJSONLimit(w, r, &input, limit); err != nil {
+		var status *httpError
+		if errors.As(err, &status) {
+			writeError(w, status.status, status.message)
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Expected deviceKey and content")
+		return
+	}
+	if input.DeviceKey == "" {
+		// Without a device key there is nothing to look up: the same 404 as /push.
+		writeError(w, 404, "no paired recipient")
+		return
+	}
+	recipient, ok := s.store.recipient(input.DeviceKey)
+	if !ok {
+		writeError(w, 404, "no paired recipient")
+		return
+	}
+	ref, err := s.storeContent(recipient, presentJSON(input.Content))
+	if err != nil {
+		writeError(w, err.status, err.message)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"schema": contentSchema, "contentRef": ref})
+}
+
+// contentFetch is GET /api/v1/content/{id}?reader=: the phone opens a message
+// and fetches what it references. The reader token is the pairing's, issued
+// with its registration.
+func (s *server) contentFetch(w http.ResponseWriter, r *http.Request) {
+	if s.content == nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	reader := r.URL.Query().Get("reader")
+	if len(reader) != 43 || !pairingTokenPattern.MatchString(reader) {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	recipient, ok := s.store.recipientByReader(reader)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, contentPathPrefix)
+	if !contentIDPattern.MatchString(id) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	envelope, found := s.content.fetch(id, recipient.DeviceKey, time.Now())
+	if !found {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"schema": contentSchema, "id": id, "envelope": envelope})
 }
 
 func newMessageID() string {
@@ -1442,12 +1407,14 @@ func loadConfig() config {
 		APNSKey:           os.Getenv("APNS_KEY_PATH"),
 		APNSTopic:         env("APNS_TOPIC", "com.webbridgekit.superapp"),
 		APNSEnv:           env("APNS_ENVIRONMENT", "production"),
+		APNSTokenURL:      strings.TrimRight(os.Getenv("DREL_APNS_TOKEN_URL"), "/"),
 		GatewayID:         env("GATEWAY_ID", "drel-gateway"),
 		GatewayName:       env("GATEWAY_NAME", "Drel Gateway"),
 		GatewayPublicURL:  strings.TrimRight(env("GATEWAY_PUBLIC_BASE_URL", ""), "/"),
 		GatewayKeyID:      os.Getenv("GATEWAY_KEY_ID"),
 		GatewayPrivateKey: os.Getenv("GATEWAY_PRIVATE_KEY"),
 		AdminAPIKey:       os.Getenv("ADMIN_API_KEY"),
+		Content:           loadContentLimits(),
 	}
 }
 func env(k, d string) string {
@@ -1473,7 +1440,11 @@ func main() {
 	if err != nil {
 		log.Printf("APNs unavailable; pairings and pushes remain fail-closed: %v", err)
 	}
-	s := &server{c, st, a, gw}
+	cs, err := newContentStore(c.DataDir, c.Content)
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &server{c, st, a, gw, cs}
 	log.Printf("Drel unified Go server listening on %s", c.ListenAddr)
 	log.Fatal(http.ListenAndServe(c.ListenAddr, s.handler()))
 }
@@ -1488,10 +1459,12 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/self-hosted/register", method(http.MethodPost, s.register))
 	mux.HandleFunc("/self-hosted/recipients/", method(http.MethodGet, s.recipient))
 	mux.HandleFunc("/push", method(http.MethodPost, s.push))
+	mux.HandleFunc("/self-hosted/content", method(http.MethodPost, s.storeContentHandler))
 	mux.HandleFunc("/unregister", method(http.MethodPost, s.unregister))
 	mux.HandleFunc("/api/v1/gateway", method(http.MethodGet, s.gatewayConfig))
 	mux.HandleFunc("/api/v1/html-apps", s.htmlApps)
 	mux.HandleFunc("/api/v1/html-apps/", s.htmlAppDetail)
+	mux.HandleFunc("/api/v1/content/", method(http.MethodGet, s.contentFetch))
 	// The MCP surface owns /mcp; a bare "mcp" must never read as a device key.
 	mux.HandleFunc("/mcp", s.serveMCP)
 	mux.HandleFunc("/mcp/", s.serveMCP)

@@ -24,6 +24,21 @@ remain fail-closed and refuse pairing.
 
 ## Deploy
 
+Build and verification scripts live in [`tools/selfhosted/`](../tools/selfhosted/).
+The previous commands and pairing helper still forward to these scripts.
+Run the examples from the repository root.
+
+```bash
+tools/selfhosted/test-build.sh
+tools/selfhosted/build-package.sh --arch arm64 --domain push.example.com --out "build/relay arm64"
+```
+
+By default, the binary goes to `Server/native/dist/` and the package goes to
+`build/selfhosted-package/` in the repository. The new commands resolve relative
+`DREL_NATIVE_OUTPUT_DIR` and `--out` paths from the calling directory.
+`tools/build-drel-selfhosted-package.sh` keeps its original repository-relative
+`--out` behavior. Use an absolute path for identical results from any directory.
+
 ### Native binary behind Cloudflare Tunnel (managed Drel default)
 
 Use this mode when the target server cannot accept inbound 443 or cannot pull
@@ -31,7 +46,7 @@ Docker images. Build a static Linux binary on a development Mac, then install
 it as the `drel` system user on the target host:
 
 ```bash
-bash tools/build-drel-selfhosted-native.sh
+bash tools/selfhosted/build-native.sh
 scp Server/native/dist/drel-selfhosted root@server:/usr/local/bin/
 scp Server/native/drel-selfhosted.service root@server:/etc/systemd/system/
 ```
@@ -49,6 +64,20 @@ APNS_KEY_ID=4M53447M36
 APNS_TEAM_ID=B45VZCNYU3
 APNS_KEY_PATH=/etc/drel-selfhosted/secrets/AuthKey_4M53447M36.p8
 ```
+
+A host that keeps no `.p8` sets `DREL_APNS_TOKEN_URL=https://api.drel.app/managed-push/apns-token`
+instead of the five `APNS_*` lines: the relay then fetches the hourly
+provider token from Drel (ADR-0007) and sends to Apple itself. This reaches
+the stock App only. `/health` reports `apnsDelivery: "token"` or `"key"`.
+
+Pushes that carry long content (ADR-0008) are stored under `DREL_DATA_DIR`,
+sealed to the phone. Four optional settings bound them: `DREL_CONTENT_MAX_BYTES`
+(one content, default 67108864), `DREL_CONTENT_MAX_TOTAL_BYTES` (everything on
+the host, the oldest evicted first, default 1073741824),
+`DREL_CONTENT_RETENTION_DAYS` (kept until the phone fetches it, default 30) and
+`DREL_CONTENT_FETCHED_RETENTION_DAYS` (kept after that, default 7). Sealing a
+64 MiB package needs several times that in memory while it lasts; lower the
+first setting on a small host.
 
 The deployment operator installs the checked-in community topic-specific `.p8`
 for the stock App, or their own private topic-specific `.p8` for their own
@@ -78,7 +107,7 @@ fallback.
 Build the static Linux binary first, then start the dedicated Compose file:
 
 ```bash
-bash tools/build-drel-selfhosted-native.sh
+bash tools/selfhosted/build-native.sh
 cd Server
 cp .env.example .env
 # Set the final HTTPS URL and confirm the host CA bundle. The bundled 0644
@@ -102,7 +131,7 @@ the same port as an already-active `drel-selfhosted.service`; stop one only
 after the replacement has passed its health and physical-device acceptance
 checks.
 
-Run `bash tools/verify-drel-selfhosted-native-docker.sh` on a Docker host to
+Run `bash tools/selfhosted/verify-native-docker.sh` on a Docker host to
 prove the registry-free image builds, safely mounts a disposable test key,
 serves `/health` and its descriptor, and completes pairing, registration,
 recipient discovery and one-time-ticket replay rejection. It generates and
@@ -113,7 +142,7 @@ physical-device checklist.
 When the deployment host uses an existing reverse proxy or tunnel, configure
 that public TLS boundary to forward traffic to the relay's loopback listener.
 The relay never receives or manages certificates. Before public deployment,
-run `bash tools/verify-drel-selfhosted-docker.sh` on a machine with Docker. It
+run `bash tools/selfhosted/verify-docker.sh` on a machine with Docker. It
 validates the native image and proves liveness, descriptor discovery, one-time
 pairing, and registration; it intentionally does not send to APNs because that
 requires a real Drel provider credential and a physical TestFlight device.
@@ -134,7 +163,7 @@ Create a deployment-generated configuration code with:
 
 ```bash
 DREL_PAIRING_QR_OUTPUT=pairing.png \
-  bash tools/create-drel-selfhost-pairing.sh https://push.example.com
+  bash tools/selfhosted/create-pairing.sh https://push.example.com
 ```
 
 The command prints the short-lived configuration URL and writes a QR image
@@ -193,6 +222,37 @@ node Server/examples/drel-encrypt-and-push.mjs \
 It performs recipient discovery, X25519 + HKDF-SHA256 + AES-256-GCM locally,
 and posts no message plaintext to the relay. The server rejects malformed or
 expired envelopes and strips any accidental outer title/body before APNs.
+
+### Long content
+
+A notification carries at most 4 KB. A longer markdown text, an HTML page or
+a zip package travels beside it as `content` (ADR-0008): the relay seals it
+to the phone's key with the same envelope format, keeps it under
+`DREL_DATA_DIR/content`, and sends a notification whose payload holds a
+`contentRef` instead of the text. Drel fetches
+`GET /api/v1/content/{id}?reader=…` when the message is opened.
+
+```json
+POST /push
+{
+  "deviceKey": "…",
+  "title": "Weekly report",
+  "body": "Open to read",
+  "content": { "kind": "markdown", "markdown": "# Report\n…" }
+}
+```
+
+`kind` is `markdown`, `html` or `package` (base64 zip with `index.html` and
+relative assets, optional `entry`). A sender who seals the notification
+themselves stores the content first with `POST /self-hosted/content`
+(`deviceKey` and `content`) and puts the returned `contentRef` inside their
+own envelope; the relay checks that it belongs to the device. The reader token
+is issued with the registration (`POST /self-hosted/register` answers
+`reader`); a phone paired before this release must pair again, and until then
+a push with content for it is refused with `409`. The relay sees the content
+once, in the request that stores it, as it sees the title and body of a direct
+push; what it keeps is the sealed envelope. The contract, limits and cleanup
+are in [docs/api/drel-selfhosted-push.md](../docs/api/drel-selfhosted-push.md).
 The complete wire contract is in
 [`docs/api/drel-selfhosted-push.md`](../docs/api/drel-selfhosted-push.md).
 
