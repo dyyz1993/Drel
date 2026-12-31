@@ -111,7 +111,12 @@ jobs:
 
   # ─── Job 3: Smoke Tests (with retry) ────────────────────────────
   smoke-tests:
-    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Opt-in on pull requests (the `ui-tests` label); automatic on main. The
+    # simulator suites take hours on the same macOS runner group as the five
+    # required checks, and on 2026-12-31 three pull requests' suites kept
+    # those checks queued for 75 minutes and more — the checks that gate the
+    # merge waited on ones that do not.
+    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ui-tests'))
     # Two legs. `Drel Smoke Tests` is blocking: no `continue-on-error`, because
     # a job marked with it reports success when its tests fail, which would
     # also let the release gate (tools/require-ci-green.sh) publish.
@@ -451,7 +456,12 @@ jobs:
 
   # ─── Job 4: UI Fidelity Tests (with retry) ──────────────────────
   ui-fidelity:
-    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Opt-in on pull requests (the `ui-tests` label); automatic on main. The
+    # simulator suites take hours on the same macOS runner group as the five
+    # required checks, and on 2026-12-31 three pull requests' suites kept
+    # those checks queued for 75 minutes and more — the checks that gate the
+    # merge waited on ones that do not.
+    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ui-tests'))
     name: Drel UI Fidelity Tests
     runs-on: xcode-27
     # 20 section tests at 20–110 s each on a hosted runner (the first launch
@@ -826,6 +836,14 @@ jobs:
         run: |
           npm ci --prefix infra/cloudflare/drel-private --no-fund --no-audit
           node --test infra/cloudflare/drel-deploy/provision.test.mjs
+
+      # The private gateway itself — its routes in workerd, and the build
+      # wrangler runs from the template directory. That build was broken by
+      # #198 on 2026-12-31 and nothing in CI ran it: `wrangler dev` and the
+      # Deploy button failed at a copy until a local run noticed.
+      - name: Private gateway (workerd, no account)
+        run: node --test test/*.test.js
+        working-directory: infra/cloudflare/drel-private
 
       # The lab page is loaded from the site, so its behaviour is checked by
       # running its real script against a scripted host: no browser needed.

@@ -65,6 +65,26 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- The private Cloudflare gateway's wrangler build, broken since the
+  click-to-play figure landed: the command copies the figure's script and
+  stylesheet from the site, and went two directories up from the template
+  instead of three, so `wrangler dev`, `wrangler deploy` and the Deploy
+  button stopped at the copy. Nothing in CI ran the build; the gateway's own
+  tests now run in the Repository Conventions job together with a test that
+  runs the build from the template directory and checks both files arrive.
+  — Scope: `Gateway` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The two simulator suites no longer run on every pull request: they are
+  opt-in with the `ui-tests` label and still run on main. They share the
+  macOS runner group with the five required checks, and on 2026-12-31 the
+  suites of three pull requests held it for hours while those checks — a
+  few minutes of work each — waited 75 minutes and more; a job cancelled
+  while queued cannot be re-run on its own, so the only way through was to
+  cancel whole runs.
+  — Scope: `CI` — Verified: `none` —
+  Evidence: [the workflow](.github/workflows/ci.yml)
+
 - The one-click Cloudflare deployment fixes the two faults that stopped it on
   2026-12-30 and names the cause of any failure. The Pages Function sent
   `redirect: "error"`, which the production runtime refuses without a

@@ -4,7 +4,7 @@
   "compatibility_date": "2026-08-25",
   "compatibility_flags": ["enable_request_signal"],
   "secrets": { "required": ["PAIRING_SECRET"] },
-  "build": { "command": "mkdir -p public && cp node_modules/qrcode-generator/dist/qrcode.js public/qr.js && cp ../../docs/site/assets/flow.js ../../docs/site/assets/flow.css public/" },
+  "build": { "command": "mkdir -p public && cp node_modules/qrcode-generator/dist/qrcode.js public/qr.js && cp ../../../docs/site/assets/flow.js ../../../docs/site/assets/flow.css public/" },
   "assets": { "directory": "./public" },
   "workers_dev": true,
   "preview_urls": false,
