@@ -1,12 +1,12 @@
 export function pairingPage(setup = "", viaRelay = false) {
-  // The sequence diagram: the callback page is served by drel.app and uses the
-  // site asset; the Worker's own page uses the copy the Worker carries, so it
-  // loads nothing from drel.app. A gateway deployed without that module drops
-  // the figure (the page script's onerror) instead of showing a broken image.
-  const flowSrc = setup ? "https://drel.app/assets/diagrams/key-trust-sequence.svg" : "/sequence.svg";
-  const flow = `<details id="flow"><summary>数据怎么流</summary>
-<a href="${flowSrc}" target="_blank" rel="noopener"><img src="${flowSrc}" alt="时序图：手机和你自己的 Worker 配对；Worker 每小时向 Drel 取一次 APNs 令牌；消息由 Worker 加密后直达 Apple；离线应用也存在你的 Worker 里。" style="width:100%;height:auto"></a>
-<small>消息只经过你自己的 Worker 和 Apple。Drel 官方服务每小时只发放一个 APNs 令牌，不接触消息、收件人和设备令牌。点图可打开原尺寸。</small></details>`;
+  // The animated "where it goes" figure: the callback page is served by
+  // drel.app and uses the site asset; the Worker's own page uses the copy the
+  // Worker carries, so it loads nothing from drel.app. Both are the same two
+  // files (docs/site/assets/flow.{js,css}); a gateway deployed without them
+  // shows the heading and no player.
+  const flowSrc = setup ? "https://drel.app/assets" : "";
+  const flowCss = `<link rel="stylesheet" href="${flowSrc}/flow.css">`;
+  const flow = `<details id="flow"><summary>数据怎么流</summary><div class="flow" data-flow></div></details>`;
   const nonce = crypto.randomUUID();
   return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@ p{color:#535c73;margin:12px 0 20px}button,input,a,textarea{display:block;border:
 button,a{background:#3559d6;color:white;cursor:pointer;text-align:center;text-decoration:none;margin:12px 0;font-weight:600}
 [hidden]{display:none!important}button:disabled{opacity:.6}input,textarea{margin-top:8px}
 small{color:#505a73}img{width:min(100%,266px);display:block;margin:12px auto;border-radius:16px;border:1px solid #dde2f1}
-#flow a{display:block;width:auto;margin:0;padding:0;background:none;border:0;border-radius:0;cursor:zoom-in;color:inherit;font-weight:400}#flow img{width:100%;margin:0;border:0;border-radius:10px}
+#flow .flow{background:#fff;border:1px solid #dfe4ef;border-radius:16px;margin-top:10px}
 textarea,output,code{font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
 output{display:block;margin-top:6px;color:#505a73}summary{cursor:pointer;color:#3953ba}
 details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:#3953ba;border:none}
@@ -37,6 +37,7 @@ details{margin:16px 0}#info{font-size:14px}#cancel{background:transparent;color:
 @media(prefers-reduced-motion:reduce){#loading:after{animation:none}}
 #revoke{color:#a43825}
 </style>
+${flowCss}
 <main><b>Drel / 私有推送与离线应用</b><output id="host"></output>
 <h1 id="title">${setup ? "正在部署" : "配对 iPhone"}</h1>
 ${setup ? `<div id="loading"></div><p hidden id="revoke">Cloudflare 未确认撤销授权，请前往账户设置检查并撤销 Drel 授权。</p>
@@ -79,12 +80,14 @@ ${setup ? "" : flow}
 </section>
 <button id="cancel" hidden>${setup ? "返回部署指南" : "返回配对首页"}</button>
 </main>
+<script src="${flowSrc}/flow.js" nonce="${nonce}" defer></script>
 <script src="${setup ? "/deploy/qr.js" : "/qr.js"}" nonce="${nonce}"></script>
 <script nonce="${nonce}">
 const find=selector=>document.querySelector(selector);
 const form=find("form"), info=find("#info"), scan=find("#scan"), paired=find("#paired");
-// A gateway deployed without the embedded diagram must not show a broken image.
-find("#flow img").onerror=()=>find("#flow").remove();
+// A gateway deployed without the embedded figure must not offer an empty
+// player; flow.js is deferred, so look once everything has loaded.
+addEventListener("load",()=>{if(!find(".flow .play"))find("#flow")?.remove()});
 let base=${setup ? '""' : "location.origin"};
 find("#host").textContent=base;
 find("#cancel").onclick=()=>${setup ? 'location.replace("/self-hosted/#cloudflare")' : "location.reload()"};
@@ -223,6 +226,6 @@ ${setup}
 </script></html>`, { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "referrer-policy": "no-referrer",
-    "content-security-policy": `default-src 'none'; img-src data: 'self'${setup ? " https://drel.app" : ""}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'${setup ? ' https://*.workers.dev' : ''}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
+    "content-security-policy": `default-src 'none'; img-src data: 'self'${setup ? " https://drel.app" : ""}; style-src 'unsafe-inline' 'self'${setup ? " https://drel.app" : ""}; script-src 'nonce-${nonce}'; connect-src 'self'${setup ? ' https://*.workers.dev' : ''}; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`
   } });
 }

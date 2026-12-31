@@ -7,6 +7,7 @@
   <title>Self-host Drel — Choose Your Option</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/flow.css">
   <link rel="canonical" href="https://drel.app/self-hosted/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Drel">
@@ -90,8 +91,8 @@
           <button type="button" id="cf-manual" aria-expanded="false" aria-controls="cf-instructions" data-zh="手动部署或连接已有服务 ↓">Manual setup or existing Worker ↓</button>
         </form>
         <figure class="docs-figure cf-flow">
-          <a class="figure-open" href="/assets/diagrams/key-trust-sequence.svg" target="_blank" rel="noopener" aria-label="Open the diagram full size"><img src="/assets/diagrams/key-trust-sequence.svg" alt="Drel key and trust sequence for a private Cloudflare gateway: the phone registers with your own Worker, your Worker fetches an hourly APNs token from Drel, messages travel from your Worker straight to Apple, and offline apps are stored and served by your Worker."></a>
-          <figcaption><span data-zh="消息只经过你自己的 Worker 和 Apple。Drel 官方服务每小时只发放一个 APNs 令牌，不接触消息、收件人和设备令牌；离线应用也存在你的 Worker 里。">A message touches your own Worker and Apple, and nothing else. Drel hands out one APNs token an hour and never sees a message, a recipient or a device token. Offline apps live in your Worker too.</span> <span class="figure-hint" data-zh="手机上可左右滑动查看，或点图打开原尺寸。">On a phone, swipe the diagram sideways or tap it to open it full size.</span></figcaption>
+          <div class="flow" data-flow data-narration="caption"><noscript><p data-zh="一条通知依次经过：你的脚本 → 你的 Worker → Apple → 你的 iPhone。Drel 官方不在消息的路上，只每小时给你的 Worker 发一次送信令牌；它拿不到消息、收件人和设备。发布应用时，AI 助手通过 MCP 把应用交给你的 Worker，iPhone 再从你的 Worker 下载安装。">A notification goes from your script to your Worker, to Apple, to your iPhone. Drel is not on that road: it only hands your Worker one delivery token an hour and never sees the message, the recipient or the device. To publish an app, an AI assistant hands the package to your Worker through MCP, and the iPhone downloads it from your Worker.</p></noscript></div>
+          <figcaption><span data-zh="消息只经过你自己的 Worker 和 Apple。Drel 官方服务每小时只发放一个 APNs 令牌，不接触消息、收件人和设备令牌；离线应用也存在你的 Worker 里。">A message touches your own Worker and Apple, and nothing else. Drel hands out one APNs token an hour and never sees a message, a recipient or a device token. Offline apps live in your Worker too.</span></figcaption>
         </figure>
         <ol class="cf-steps" id="cf-instructions">
           <li>
@@ -124,6 +125,7 @@
         <p class="cf-help"><a href="https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" data-zh="查看发布示例">Publishing example</a> · <a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
       </section>
       <script src="/assets/private-setup.js" defer></script>
+      <script src="/assets/flow.js" defer></script>
 
       <div class="docs-main">
         <section id="server-options">

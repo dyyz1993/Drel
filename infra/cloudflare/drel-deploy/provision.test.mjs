@@ -87,8 +87,9 @@ test("site origin, state, browser session and callback isolation", async () => {
   assert.match(cb.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   const html = await cb.text();
   assert.ok(!html.includes("unused") && !html.includes("beacon.min.js"));
-  // The callback page is served by drel.app, so its diagram is the site asset.
-  assert.ok(html.includes("https://drel.app/assets/diagrams/key-trust-sequence.svg"));
+  // The callback page is served by drel.app, so the animated figure is the site asset.
+  assert.ok(html.includes('<link rel="stylesheet" href="https://drel.app/assets/flow.css">'));
+  assert.ok(html.includes('<script src="https://drel.app/assets/flow.js" nonce="'));
   for (const [, code] of html.matchAll(/<script[^>]*>([^]*?)<\/script>/g)) new Function(code);
   const { finish } = await flow();
   const unexpected = () => assert.fail("unexpected grant exchange");
@@ -96,29 +97,43 @@ test("site origin, state, browser session and callback isolation", async () => {
   assert.equal((await handler(finish(undefined, ""), unexpected)).status, 400);
 });
 
-test("the pairing page puts the QR code in its own image and link, not in the diagram's", async () => {
-  // The flow figure comes before the QR code in the document, so a page script
-  // that takes the first img or a of the page would draw the QR code over the
-  // diagram and leave the QR slot empty.
-  const page = await pairingPage("", false).text();
+test("the pairing page puts the QR code in its own image and link, and drops an empty figure", async () => {
+  // Another block (today the animated figure) sits before the QR code in the
+  // document, so a page script that takes the first img or a of the page
+  // would draw the QR code somewhere else and leave the QR slot empty
+  // (2026-12-31: it landed on the diagram's image and link).
+  const response = pairingPage("", false);
+  // The player's stylesheet is a file from the Worker; scripts stay nonce-only.
+  assert.match(response.headers.get("content-security-policy"), /style-src 'unsafe-inline' 'self'; script-src 'nonce-/);
+  const page = await response.text();
   const script = [...page.matchAll(/<script(?: [^>]*)?>([^]*?)<\/script>/g)].map(([, code]) => code).filter(code => code.trim()).join("\n");
   assert.ok(page.indexOf('id="flow"') < page.indexOf('id="scan"'));
   const node = () => ({ hidden: false, attrs: {}, textContent: "", value: "", disabled: false,
     setAttribute(name, value) { this.attrs[name] = value; }, removeAttribute(name) { delete this.attrs[name]; }, reset() {} });
   const nodes = new Map();
   const find = selector => { if (!nodes.has(selector)) nodes.set(selector, node()); return nodes.get(selector); };
-  const flowImg = node(), flowLink = node(), qrImg = node(), qrLink = node();
+  const decoyImg = node(), decoyLink = node(), qrImg = node(), qrLink = node();
   const scan = find("#scan");
   scan.querySelector = selector => ({ img: qrImg, a: qrLink }[selector] || find("#scan textarea"));
   find("form").querySelector = () => node();
-  // What document.querySelector returns when it is given a bare tag.
-  const document = { querySelector: selector => ({ img: flowImg, a: flowLink }[selector] || find(selector)) };
+  const removed = [];
+  find("#flow").remove = () => removed.push("#flow");
+  const listeners = {};
+  let mounted = false;
+  // What document.querySelector returns when it is given a bare tag, and for
+  // the player the deferred flow.js mounts (absent until it has run).
+  const document = { querySelector: selector => {
+    if (selector === "img") return decoyImg;
+    if (selector === "a") return decoyLink;
+    if (selector === ".flow .play") return mounted ? node() : null;
+    return find(selector);
+  } };
   const origin = "https://drel-example.workers.dev";
   const configurationURL = "drel://self-hosted-push?server=" + origin + "&token=ticket";
   const calls = [];
   const info = find("#info");
   await runInNewContext(script + '\ncreateCode("s".repeat(43));', {
-    document, URL, Date, AbortSignal, setTimeout: () => 0,
+    document, URL, Date, AbortSignal, setTimeout: () => 0, addEventListener: (name, fn) => { listeners[name] = fn; },
     location: { origin, reload() {} }, navigator: {},
     qrcode: () => ({ addData() {}, make() {}, createDataURL: () => "data:image/gif;base64,QR" }),
     async fetch(path) {
@@ -130,9 +145,16 @@ test("the pairing page puts the QR code in its own image and link, not in the di
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(qrImg.src, "data:image/gif;base64,QR");
   assert.equal(qrLink.href, configurationURL);
-  assert.equal(flowImg.src, undefined);
-  assert.equal(flowLink.href, undefined);
+  assert.equal(decoyImg.src, undefined);
+  assert.equal(decoyLink.href, undefined);
   assert.equal(scan.hidden, false);
+  // A gateway deployed without the figure files must not offer an empty
+  // player; one that has them keeps it.
+  listeners.load();
+  assert.deepEqual(removed, ["#flow"]);
+  mounted = true;
+  listeners.load();
+  assert.deepEqual(removed, ["#flow"]);
   assert.deepEqual(calls, [origin + "/self-hosted/pairings", origin + "/self-hosted/pairing-status"]);
   assert.match(info.textContent, /等待扫码/);
 });
@@ -180,10 +202,12 @@ test("the exact uploaded modules run in workerd and create a QR ticket for the d
   assert.equal((await check.json()).deployment, result.deployment);
   const qr = await mf.dispatchFetch(result.origin + "/qr.js");
   assert.equal(await qr.text(), snapshot.qr);
-  // The pairing page's diagram comes from the deployed Worker itself.
-  const diagram = await mf.dispatchFetch(result.origin + "/sequence.svg");
-  assert.equal(diagram.headers.get("content-type"), "image/svg+xml");
-  assert.equal(await diagram.text(), snapshot.sequence);
+  // The pairing page's animated figure comes from the deployed Worker itself.
+  for (const [path, type, text] of [["/flow.js", "text/javascript; charset=utf-8", snapshot.flow.js], ["/flow.css", "text/css; charset=utf-8", snapshot.flow.css]]) {
+    const asset = await mf.dispatchFetch(result.origin + path);
+    assert.equal(asset.headers.get("content-type"), type);
+    assert.equal(await asset.text(), text);
+  }
   const other = await mf.dispatchFetch(result.origin + "/health", { headers: { origin: "https://example.com" } });
   assert.equal(other.headers.get("access-control-allow-origin"), null);
   for (const [path, origin, expected] of [
@@ -196,9 +220,12 @@ test("the exact uploaded modules run in workerd and create a QR ticket for the d
   assert.equal(ticket.headers.get("access-control-allow-origin"), site);
   assert.equal(new URL((await ticket.json()).configurationURL).searchParams.get("server"), result.origin);
   // The Worker's own pairing page shows the figure from its own copy: after
-  // the form, before the QR code, and linked to the full-size SVG.
+  // the form, before the QR code, loaded from the Worker with the page's nonce.
   const page = await (await mf.dispatchFetch(result.origin + "/self-hosted/pair")).text();
-  assert.match(page, /<a href="\/sequence\.svg" target="_blank" rel="noopener"><img src="\/sequence\.svg"/);
+  assert.ok(page.includes('<link rel="stylesheet" href="/flow.css">'));
+  assert.match(page, /<script src="\/flow\.js" nonce="[0-9a-f-]{36}" defer><\/script>/);
+  assert.ok(page.includes('<details id="flow"><summary>数据怎么流</summary><div class="flow" data-flow></div></details>'));
+  assert.ok(!page.includes("drel.app/assets"));
   assert.ok(page.indexOf("</form>") < page.indexOf('id="flow"') && page.indexOf('id="flow"') < page.indexOf('id="scan"'));
 });
 

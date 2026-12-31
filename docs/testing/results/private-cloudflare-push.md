@@ -231,79 +231,73 @@ stubs; nothing reaches the network.
 - Not verified here: a deployed Go relay sending with a real token. The
   official token endpoint has to be live first.
 
-## Sequence diagram of the private gateway (2026-12-31)
+## Where it goes: the animated figure (2026-12-31)
 
-- `docs/diagrams/key-trust-sequence.mmd` was rewritten for the private
-  gateway from the implementation: pairing with the owner's Worker (nothing
-  reaches Drel), the hourly token request as the only call to Drel, delivery
-  from the Worker straight to Apple, and the app gateway in the same Worker.
-  Rendered with the Mermaid CLI through the local Chrome (the script's
-  documented fallback), 1818 × 2309.
-- The diagram rides in the deploy snapshot (`snapshot.sequence`) as the
-  module `sequence-source.js`, the same way as the QR library, and
-  `bootstrap.js` serves it at `/sequence.svg`.
-- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 6/6 — the
-  uploaded modules answer `/sequence.svg` with `image/svg+xml` and the exact
-  snapshot bytes; the callback page names the site asset, since it is served
-  by drel.app; the Worker's page carries the figure after the form and before
-  the QR slot; and the page script puts the QR code in its own image and link.
-- Not verified here: the figure's look on the live page. A local browser
-  launch was refused by the machine's load guard; CI renders and checks the
-  SVG against its source.
-- The Worker's own pairing page shows the same figure below the pairing form,
-  from the copy the Worker carries (`/sequence.svg`), linked to open full
-  size; the callback page shows it above the form from the site asset.
-- A fault found on the way, never on main: the page script looked the QR
-  image and the pairing link up as the first `img` and the first `a` of the
-  page, and the figure's come first — generating a pairing code would have
-  drawn the QR code over the diagram and written the `drel://` link into the
-  figure's link, leaving the QR slot empty. The script now looks both up
-  inside `#scan`. `provision.test.mjs` runs the page script against a fake
-  document whose bare-tag lookup returns the figure's nodes and asserts the
-  QR data URL and the link reach the QR slot and nothing else (red on the old
-  script: the data URL landed on the wrong image; green now), and reads the
-  page workerd serves for the figure's place and link.
+The sequence diagram that this branch first showed under the one-click button
+was dropped: it was too much for the people the page is written for (the
+owner's verdict: too complex). The developer-facing diagram ("Where every
+key lives") keeps the redrawn version for the private gateway
+(`docs/diagrams/key-trust-sequence.mmd`, rendered 1818 × 2309; CI renders and
+compares it). In its place, a click-to-play component:
 
-## The same branch on Linux x86_64, and the page as rendered (2026-12-31)
-
-A borrowed 4-core Ubuntu 24.04 machine (Go 1.25.0 and Node 24.22.3 unpacked
-in the home directory), with this branch:
-
-- `node --test test/gateway.test.js` in `drel-private`: 9/9 in workerd.
-- `node --test test/managed-push.test.js` in `drel-api-proxy`: 4/4.
-- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 6/6, after
-  `node tools/build-drel-deploy.mjs` (the test reads the snapshot it writes).
-- `node tools/test-private-relay.mjs`: exit 0.
-- `cd Server/native && go test -count=1 -race ./...`: `ok drel-selfhosted 1.095s`
-  (linux/amd64).
-- `DREL_SKIP_DIAGRAMS=1 bash tools/build-drel-site.sh` and
-  `python3 tools/verify-drel-site.py --dir build/drel-site-staging`: all
-  checks passed.
-- `/self-hosted/` was served with `tools/serve-drel-site.py` and captured in
-  headless Chrome at 1280 and 390 px, in English and Chinese (the language
-  follows `navigator.language`), against the live page as the "before":
-  - 1280 px: the figure sits between the one-click form and the three steps,
-    834 px wide; the caption is in the page's language.
-  - 390 px: the diagram keeps the site's 720 px minimum width inside the
-    figure's own scroll area, as every docs figure does, so the three
-    right-hand participants are reached by swiping. Nothing said so, so the
-    image now opens the full-size SVG in a new tab when tapped and the
-    caption adds that sentence below 900 px. The Worker's pairing page wraps
-    its copy the same way.
-- The Worker's pairing page was driven in that Chrome against the exact
-  uploaded modules: the ten modules of the deploy (the snapshot's eight plus
-  `qr-source.js` and `sequence-source.js`, `bootstrap.js` as the entry) in
-  Miniflare, behind a local HTTP listener on the page's own origin.
-  `/health` → `{"status":"ok","relay":"apns-direct"}`, `/sequence.svg` → 200
-  `image/svg+xml`, 44,028 bytes. Entering the pairing secret and clicking
-  «生成一次性配对码» changed the title to «用 Drel 扫码»; the QR image inside
-  `#scan` held a `data:` image 305 px wide and the link inside `#scan` the
-  `drel://self-hosted-push?server=…` configuration URL, while the figure's
-  image kept `/sequence.svg` (476 px wide at 1280, 350 px at 390) and its
-  link stayed `/sequence.svg`. Captured at 1280 and 390 px.
-- Not verified: the live page after the deployment, and the Worker-served
-  figure on a deployed gateway.
-
+- `docs/site/assets/flow.js` and `flow.css` are the only source of the
+  component. The self-hosted page loads them under `/assets/`; the Worker's
+  own pairing page loads `/flow.js` and `/flow.css` from the Worker itself
+  (`bootstrap.js` serves them from the module `flow-source.js`, uploaded the
+  same way as the QR library; `tools/build-drel-deploy.mjs` puts both files
+  into `snapshot.flow`; the manual deployment copies them into `public/`).
+  The callback page on drel.app loads the site's copy. The scripts keep the
+  page's nonce; the stylesheet is allowed from the page's own origin.
+- One row of stations — your script → your Worker → Apple → your iPhone —
+  and a second journey, publish an app: AI assistant through MCP → your
+  Worker → Apple → your iPhone, then the package back from the Worker along
+  a dashed arc. Drel hangs below the Worker with a permanent "issues tokens
+  only" tag; when the message reaches the Worker an amber token tag flies
+  from Drel onto the envelope and rides with it to Apple, where it is handed
+  over. The caption and a collapsible table say who handles what; Drel's row
+  says it handles the token only. English and Chinese; the language follows
+  the page's `[lang]` and re-renders when the toggle is used.
+- `node --test infra/cloudflare/drel-deploy/provision.test.mjs`: 6/6 after
+  `node tools/build-drel-deploy.mjs`. In workerd the uploaded modules answer
+  `/flow.js` with `text/javascript; charset=utf-8` and `/flow.css` with
+  `text/css; charset=utf-8`, byte-identical to the snapshot; the Worker's
+  pairing page carries the figure after the form and before the QR slot, the
+  stylesheet link and a deferred `<script src="/flow.js" nonce="…">`, nothing
+  from drel.app; the callback page names the site's copies; its policy is
+  `style-src 'unsafe-inline' 'self'` with scripts nonce-only. The page script
+  runs against a fake document whose bare-tag lookup returns decoy nodes: the
+  QR code and the pairing link still reach the QR slot, and the `load` handler
+  removes the figure when no player mounted (a gateway deployed without the
+  files) and keeps it when one did. `node --test test/gateway.test.js` in
+  `drel-private`: 9/9.
+- The prototype (`原型/数据怎么流-点击动画.html`, not in the repository) was
+  verified first on a borrowed Linux box in headless Chrome: both journeys at
+  1280 and 390 px as frame sequences, the card's height constant through a
+  play, zero console errors, `prefers-reduced-motion` finishing in 3.1 s
+  without movement, `design-lint.mjs` 0 violations, `audit.mjs` 0 must-fix
+  (4 before: the tag was dimmed with its container, 2.75:1). Faults found
+  by those frames, never on main: a station that becomes opaque forms no
+  stacking context, so the icon covered the envelope once it arrived — the
+  lines and the moving parts are now two SVG layers; a redraw during a play
+  dropped the moving nodes — a `busy` flag, and `play()` forces its own draw
+  (a plain `draw()` after `busy = true` was a no-op and mis-measured the
+  bubble variant); the caption reserved two lines while some steps needed
+  four on a phone and the card jumped 46 px — it now reserves the tallest
+  step of the journey.
+- The integrated pages, rendered from this branch in headless Chrome on the
+  development Mac (load 5, through the machine's idle gate), in
+  `evidence/2026-12-30-pr185-rollout/flow-demo/site/` of the project ledger:
+  `/self-hosted/` at 1280 and 390 px in Chinese and English, idle and
+  through both journeys (12 frames each, 600 ms apart), the figure frozen
+  halfway between the Worker and Apple, and the Worker's pairing page
+  (`pairingPage()` output with the two files beside it) with the figure
+  closed, open, and playing. Zero console errors in every run. Before and
+  after, measured on the element: the figure went from 1162 px tall at
+  1280 px (1057 px at 390 px, a diagram that needed a zoom link) to 537 px
+  (635 px at 390 px) with the notification journey.
+- Not verified: the live pages after the deployment, a gateway deployed with
+  the new files (the deployed Worker's `/flow.js` was only exercised in
+  workerd), a real phone, and the Safari engine — all captures are Chrome.
 
 ## Live after PR #197 was deployed (2026-12-31)
 

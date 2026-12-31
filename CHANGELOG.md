@@ -20,16 +20,17 @@ Each release line carries three pieces of evidence:
 
 ### Added
 
-- The key-and-trust sequence diagram now shows the private Cloudflare gateway:
-  the phone pairs with the owner's own Worker, the Worker fetches an hourly
-  APNs token from Drel, messages travel from the Worker straight to Apple, and
-  offline apps are stored and served by the same Worker. The self-hosted page
-  shows it under the one-click button; the Worker's own pairing page shows it
-  below the pairing form from the copy the Worker carries; and the pairing
-  page after the authorization shows it — served by the deployed Worker
-  itself, so the page loads nothing from drel.app for it. On a phone the
-  diagram keeps its width inside a scrollable figure, so it opens full size
-  when tapped and the caption says so.
+- The "where it goes" figure is now a click-to-play animation instead of a
+  sequence diagram: one row of stations (your script or your AI assistant →
+  your Worker → Apple → your iPhone), a token tag that Drel hands the Worker
+  and that rides with the message to Apple, and a second journey for
+  publishing an app through MCP and downloading it from the Worker. Drel sits
+  below the Worker, marked "issues tokens only". The self-hosted page shows
+  it under the one-click button in English and Chinese; the Worker's own
+  pairing page shows it below the pairing form from the two files the Worker
+  carries; the pairing page after the authorization loads the site's copy.
+  The developer-facing key-and-trust diagram ("Where every key lives") is
+  redrawn for the private Cloudflare gateway.
   — Scope: `Website` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
