@@ -75,6 +75,16 @@ Each release line carries three pieces of evidence:
   — Scope: `Gateway` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
+- The two simulator suites no longer run on every pull request: they are
+  opt-in with the `ui-tests` label and still run on main. They share the
+  macOS runner group with the five required checks, and on 2026-12-31 the
+  suites of three pull requests held it for hours while those checks — a
+  few minutes of work each — waited 75 minutes and more; a job cancelled
+  while queued cannot be re-run on its own, so the only way through was to
+  cancel whole runs.
+  — Scope: `CI` — Verified: `none` —
+  Evidence: [the workflow](.github/workflows/ci.yml)
+
 - The one-click Cloudflare deployment fixes the two faults that stopped it on
   2026-12-30 and names the cause of any failure. The Pages Function sent
   `redirect: "error"`, which the production runtime refuses without a

@@ -545,7 +545,7 @@ job 与 `tools/run-release-gate.sh` 上。改了文档、CHANGELOG、官网或�
 **规范细则见 [docs/CONTRIBUTING_GUIDE.md](docs/CONTRIBUTING_GUIDE.md)**：规范 → 检查脚本 → 强制点 的完整对照表，
 以及发版流程（版本号 → CHANGELOG → 提交 → 门禁 → TestFlight → tag）。
 
-**Git 分支保护（main）**：必需状态检查自 2026-12-21 起是 `SwiftLint`、`Build`、`📋 Repository Conventions`、`🔒 Release Purity`、`🎨 Design System Lint` 五项，并要求分支跟上 main。跑模拟器的两个 job（`Drel Smoke Tests`、`Drel UI Fidelity Tests`）在 PR 上照跑、照出报告，但不再拦合并——托管机镜像 2026-12-16 更新后它们反复超时、掉线，与代码无关；与改动无关的检查不该卡住合并，和发版按版本大小区分是同一条规矩。发版门禁 `tools/require-ci-green.sh` 的名单没变：小版本要这五个，大版本七个都要。
+**Git 分支保护（main）**：必需状态检查自 2026-12-21 起是 `SwiftLint`、`Build`、`📋 Repository Conventions`、`🔒 Release Purity`、`🎨 Design System Lint` 五项，并要求分支跟上 main。跑模拟器的两个 job（`Drel Smoke Tests`、`Drel UI Fidelity Tests`）**自 2026-12-31 起在 PR 上默认不跑**（给 PR 加 `ui-tests` 标签才跑；合进 main 后照跑）——它们和五个必需检查用同一个 macOS runner 组，一跑就是几小时，2026-12-31 三个 PR 的模拟器作业把几分钟就能跑完的必需检查压在队列里 75 分钟以上，而排队中被取消的作业没法单独重跑（`gh run rerun --job` 只对已启动过的作业有效，逐作业取消没有接口），只能取消整个 run 再重来；要报告就加标签。它们本来就不拦合并——托管机镜像 2026-12-16 更新后它们反复超时、掉线，与代码无关；与改动无关的检查不该卡住合并，和发版按版本大小区分是同一条规矩。发版门禁 `tools/require-ci-green.sh` 的名单没变：小版本要这五个，大版本七个都要。
 
 ### Module Regression Gates
 
