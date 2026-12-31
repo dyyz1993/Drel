@@ -313,6 +313,7 @@
 "message.stored.unauthorized" = "The gateway did not recognise this phone. Pair again and retry.";
 "message.stored.invalid" = "The content could not be verified or opened, so it was not shown.";
 "message.stored.package_rejected" = "The package broke its rules (paths, count, size or file types) and was not installed.";
+"message.stored.too_large" = "This content is too large for this phone.";
 "message.stored.no_gateway" = "No self-hosted gateway is available to fetch this content.";
 "message.stored.ready.package" = "Downloaded to this phone; opens offline.";
 "message.stored.open_package" = "Open package";
