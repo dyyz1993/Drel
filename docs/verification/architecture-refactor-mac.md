@@ -78,6 +78,15 @@ Drel 的 `framework-revision.txt` 锁定上表 SDK。重构后，AppDelegate 从
 
 将 #187 与 Drel `main` 的 `cb5dedb` 试合时，`Server/native/main.go` 和 `SuperApp/Sources/AppDelegate.swift` 有冲突。迁移注册存储时保留 `Reader` 和 `recipientByReader`，迁移启动逻辑时保留 `DrelStoredContent.followMessages()` 和 `seedStoredContentInboxIfRequested()`。合并后需针对新提交另跑长内容和渠道隔离回归。
 
+### 2027-01-01 现状：两条集成分支都已跟进，验证在重跑
+
+- SDK 集成分支 `4c795d7f884ff49293b4d235aac1c56a43abf413` = `a0e3201` + #87 + #88 + #90 + #89，合并后的文件树与事先的试算一致（实测，树 `15144b24a`）。
+- Drel 集成分支 `5f1274d7424ebef01ffc72d9ce5905dcd530822f` = `449e2c6` + main `708ffeb` + 一处修正；`framework-revision.txt` 指向上面的 SDK 提交。两处冲突（`Server/native/main.go`、`SuperApp/Sources/AppDelegate.swift`）的解法见 PR #187 的评论。
+- 本节上面表格里的七个 SHA 是 12 月 30 日的历史快照，`verify-refactor-mac.sh` 仍钉着它们；新头用 `tools/ci/verify-macos.sh`，或 `gh workflow run ci-fork.yml --ref integration/architecture-refactor -f revision=<SHA> -f image=macos-26-intel` 验证。
+- 首轮结果：Drel `5a236307` 的 [run 53009426549](https://github.com/dyyz1993/Drel/actions/runs/53009426549) 在 `tools/test-launch-data-preservation.sh` 失败——`seedStoredContentInboxIfRequested()` 被放到了 `#if !DREL_CONTAINER_ONLY` 块外（日志实锤），`5f1274d7` 挪回块内，本机该脚本修前退出 1、修后两种策略各 12 通过 / 0 失败；SDK `4c795d7` 的 run 53008063098 是运行器失联（注解原文 "The hosted runner lost communication with the server"），已重跑。
+- 叠在 Drel 集成分支上的新草稿：#188（Bridge 文档，头 `a0ad2c5`）、#208（长内容下载边读边限额）；SDK 侧：#91（localPeer，基于 main）、#92（WebSocket 握手完成后才报已连接）。
+- 新头的托管验证在写这段时都还在排队，结果以各 PR 的评论为准。
+
 ## 3. 复验后续 5 份修复
 
 `all` 仅跑集成基线。以下命令每次验证一份草稿的完整工程，**不会自动把 5 份改动合到一起**。时间有限时先跑前两行，分别对应集成首轮的两个失败。若只需跑某个基线，使用 `bash tools/verify-refactor-mac.sh 86` 或 `bash tools/verify-refactor-mac.sh 187`。
