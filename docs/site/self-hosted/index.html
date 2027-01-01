@@ -123,6 +123,22 @@
         </ol>
         <p data-zh="配对成功后，将 Worker 页面显示的 MCP 配置导入可信客户端，让助手调用 publish_offline_app。轻点通知，确认安装后即可离线打开。每个网页包最多 1 MiB。">Copy the MCP settings from your paired Worker into a trusted client. Ask it to call publish_offline_app, then tap the notification to approve installation. Each web bundle can be up to 1 MiB.</p>
         <p class="cf-help"><a href="https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" data-zh="查看发布示例">Publishing example</a> · <a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
+        <section id="stored-content" aria-labelledby="stored-title">
+          <h2 id="stored-title" data-zh="把完整报告发到 iPhone">Send a full report to iPhone</h2>
+          <p data-zh="从 Drel 1.5.11 起，已配对的私有 Worker 或 Go 中继可以保存长内容。向自己的网关发送 POST /push，使用下面的 JSON，把 deviceKey 替换为已配对的设备密钥。请勿公开密钥。">With Drel 1.5.11 or later, send this JSON to POST /push on your paired private Worker or Go relay. Replace deviceKey with your paired device key and keep it private.</p>
+          <pre class="docs-code">{
+  "deviceKey": "YOUR_KEY",
+  "title": "Weekly report",
+  "body": "Open to read",
+  "content": {
+    "kind": "markdown",
+    "markdown": "# Report\nOK"
+  }
+}</pre>
+          <p data-zh="也可以用 kind 为 html 的 html 字段发送网页，或用 kind 为 package 的 package 字段发送 Base64 编码的 ZIP（含 index.html）。网关收到正文后加密保存，通知只携带引用。首次打开需要联网，下载后可离线重读。官方通道不提供长内容存储。">For a web page, set kind to html and supply an html field. For a ZIP containing index.html, set kind to package and supply the Base64 data in package. Your gateway sees and encrypts the content before storing it. The notification carries a reference. Open it online once to read it offline later. Storage is available only on self-hosted channels.</p>
+          <p data-zh="默认单条上限为 Worker 8 MiB、Go 64 MiB。收到 413 请缩小内容。旧版 Go 中继升级后如返回 409，请重新配对。">Default limits per item are 8 MiB on Workers and 64 MiB on Go. Reduce the content size for a 413 response. If an upgraded Go relay returns 409, pair again.</p>
+          <p><a href="https://github.com/dyyz1993/Drel/blob/main/docs/api/drel-selfhosted-push.md" data-zh="查看完整接口与保留期限">API reference and retention settings</a></p>
+        </section>
       </section>
       <script src="/assets/private-setup.js" defer></script>
       <script src="/assets/flow.js" defer></script>

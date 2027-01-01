@@ -281,7 +281,6 @@ final class PushRelayManager: NSObject, URLSessionDataDelegate {
         let threadId = p.thread ?? p.group
         if let tid = threadId, !tid.isEmpty {
             content.threadIdentifier = tid
-            content.summaryArgument = p.title
         }
         if let category = p.category { content.categoryIdentifier = category }
 

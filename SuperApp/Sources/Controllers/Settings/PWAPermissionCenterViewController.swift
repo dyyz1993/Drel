@@ -500,7 +500,7 @@ final class PWAPermissionCenterViewController: UIViewController {
     }
 
     @objc private func revokeAllTapped() {
-        guard let subject = currentSubject() else { return }
+        guard currentSubject() != nil else { return }
         presentRevokeConfirm(
             title: "撤销全部授权？",
             message: "将撤销该应用全部 WebBridgeKit 授权；iOS 系统权限保持不变。"

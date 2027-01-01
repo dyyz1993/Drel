@@ -493,7 +493,7 @@ class InboxViewModel: ViewModel {
                 channel: "test",
                 group: L10n.tr("inbox.test.group")
             )
-            try await MessageEngine.shared.receive(payload)
+            guard (try? await MessageEngine.shared.receive(payload)) != nil else { return }
             loadMessages()
         }
     }

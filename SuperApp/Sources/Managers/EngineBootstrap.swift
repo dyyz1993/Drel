@@ -63,7 +63,7 @@ public final class EngineBootstrap {
             await themeManager.applyToWindow(window)
         }
 
-        await themeManager.observe { _ in
+        await themeManager.observe { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let window = self?.getCurrentWindow() else { return }
                 await themeManager.applyToWindow(window)

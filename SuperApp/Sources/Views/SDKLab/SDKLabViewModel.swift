@@ -52,7 +52,9 @@ final class SDKLabViewModel: ObservableObject {
         host.onFullscreen = { [weak self] enabled in self?.pageRequestedFullscreen(enabled) }
         panelObserver = NotificationCenter.default.addObserver(
             forName: Self.panelWillPresent, object: nil, queue: .main
-        ) { [weak self] _ in self?.pageRequestedFullscreen(false) }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pageRequestedFullscreen(false) }
+        }
         if let cached = UserDefaults.standard.data(forKey: SDKLabRemoteSkills.cacheKey),
            let skills = try? SDKLabRemoteSkills.decode(cached) {
             remoteSkills = skills
