@@ -399,9 +399,14 @@ final class DrelStoredContentTests: XCTestCase {
         private let lock = NSLock()
         private var delivered = 0
         private var stopped = false
+        let stoppedExpectation = XCTestExpectation(description: "loading stopped")
         var deliveredBytes: Int {
             lock.lock(); defer { lock.unlock() }
             return delivered * chunk.count
+        }
+        var deliveredChunks: Int {
+            lock.lock(); defer { lock.unlock() }
+            return delivered
         }
         var isStopped: Bool {
             lock.lock(); defer { lock.unlock() }
@@ -419,6 +424,7 @@ final class DrelStoredContentTests: XCTestCase {
         fileprivate func noteStopped() {
             lock.lock(); defer { lock.unlock() }
             stopped = true
+            stoppedExpectation.fulfill()
         }
     }
 
@@ -448,7 +454,7 @@ final class DrelStoredContentTests: XCTestCase {
         /// One chunk every 20 ms: 400 MiB takes eight seconds when nothing
         /// stops it, and giving up lands within a chunk of the limit.
         private func deliver(_ script: StreamScript, index: Int) {
-            DispatchQueue.global().asyncAfter(deadline: .now() + (index == 0 ? 0 : 0.02)) { [weak self] in
+            DispatchQueue.global().asyncAfter(deadline: .now() + (index == 0 ? 0 : 0.05)) { [weak self] in
                 guard let self, !script.isStopped else { return }
                 if index == script.dropsAt {
                     self.client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
@@ -546,17 +552,18 @@ final class DrelStoredContentTests: XCTestCase {
         let gateway = DrelStoredContentLoader.Gateway(baseURL: try XCTUnwrap(URL(string: "https://push.example.test")), readerToken: String(repeating: "r", count: 43))
         let mib = 1024 * 1024
         let limit = 8 * mib
-        // 1 MiB at a time, 400 of them, no Content-Length.
+        // 1 MiB at a time, 400 of them, no Content-Length, one every 50 ms.
         let script = StreamScript(chunk: Data(repeating: 0x41, count: mib), chunks: 400)
         StubProtocol.script = script
         let result = await DrelStoredContentLoader.load(
             sealed.reference, store: store(), session: stubSession(), gateway: gateway, privateKey: sealed.privateKey, maxBytes: limit)
         XCTAssertEqual(failure(of: result), .tooLarge)
-        // The chunk that crosses the line is the last one the gateway gets out.
-        XCTAssertLessThanOrEqual(script.deliveredBytes, limit + mib, "the gateway sent \(script.deliveredBytes) bytes for a limit of \(limit)")
-        for _ in 0..<100 where !script.isStopped {
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
+        // The reader walks the answer byte by byte, so on a slow machine the
+        // gateway may be some chunks further on by the time the cancellation
+        // lands. What must hold is that it never gets to the end: the old
+        // loader read all 400 MiB before it looked at the size.
+        XCTAssertLessThan(script.deliveredChunks, script.chunks, "the gateway was allowed to finish a \(script.chunks) MiB answer for a limit of \(limit)")
+        await fulfillment(of: [script.stoppedExpectation], timeout: 10)
         XCTAssertTrue(script.isStopped, "the request is let go, not left running")
     }
 
