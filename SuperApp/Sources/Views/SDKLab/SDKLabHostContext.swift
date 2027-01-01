@@ -1,6 +1,18 @@
 import Foundation
 import WebBridgeKit
 
+// Keep the catalogue Foundation-only so site tools can export the same interfaces.
+extension SDKLabVersion {
+    static var current: SDKLabVersion {
+        let info = Bundle.main.infoDictionary ?? [:]
+        return SDKLabVersion(
+            appVersion: info["CFBundleShortVersionString"] as? String ?? "?",
+            build: info["CFBundleVersion"] as? String ?? "?",
+            sdkVersion: DrelWebRuntimeContract.bridgeProtocolVersion
+        )
+    }
+}
+
 /// Values the host hands the lab page so an interface can run without the
 /// user typing a secret or an ID: the device's own push key and the apps
 /// registered on this phone. The page shows the key masked and never sends

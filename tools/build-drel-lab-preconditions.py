@@ -10,7 +10,9 @@ precondition is written down. This tool reads that table and:
 2. writes the JSON mirror ``docs/site/lab/v1/preconditions.json``;
 3. renders the yellow「使用前须知」block into the docs pages and the skill
    between ``lab-preconditions:start`` / ``lab-preconditions:end`` markers;
-4. confirms the lab page still carries the renderer the host relies on.
+4. confirms the lab page still carries the renderer the host relies on;
+5. compiles the Swift catalog and publishes the bilingual Bridge reference,
+   checking the Store actions and, with --framework, the declaration scopes.
 
 Usage:
     python3 tools/build-drel-lab-preconditions.py            # write outputs
@@ -27,8 +29,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
+
+import drel_reference as reference
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / "SuperApp/Sources/Views/SDKLab"
@@ -101,13 +106,6 @@ HOST_LEVEL_PROMPTS: dict[str, set[str]] = {}
 BUILD_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?(?: \(\d+\))?$")
 TITLE_LIMITS = (2, 24)
 DETAIL_LIMITS = (6, 160)
-
-# The Manifest v2 actions the skill documents in its own action table.
-SKILL_INTERFACES = [
-    "haptic", "vibrate", "share", "fullscreen", "clipboard",
-    "getLocation", "addToHomeScreen", "sensors", "audioLevel",
-]
-
 
 class GateError(Exception):
     """One reason the build cannot continue."""
@@ -600,11 +598,11 @@ def en_block(mirror: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def skill_block(mirror: dict) -> str:
+def skill_block(mirror: dict, declared: list[str]) -> str:
     by_id = {interface["id"]: interface for interface in mirror["interfaces"]}
-    for interface in SKILL_INTERFACES:
+    for interface in declared:
         if interface not in by_id:
-            raise GateError(f"SKILL_INTERFACES names `{interface}`, which is not in the catalogue")
+            raise GateError(f"declared names `{interface}`, which is not in the catalogue")
     lines = [
         "> [!WARNING]",
         "> **Preconditions.** Each action below only runs when what the table lists is true "
@@ -613,7 +611,7 @@ def skill_block(mirror: dict) -> str:
         "> | Action | Preconditions |",
         "> | --- | --- |",
     ]
-    for interface in SKILL_INTERFACES:
+    for interface in declared:
         rows = by_id[interface]["preconditions"]
         cell = " · ".join(row["summary"] for row in rows) or "None"
         lines.append(f"> | `{interface}` | {cell} |")
@@ -639,14 +637,12 @@ def split_block(path: Path) -> tuple[str, str, str]:
     return match.group("head"), match.group("body"), match.group("tail")
 
 
-def write_block(path: Path, body: str) -> None:
+def with_block(path: Path, body: str) -> str:
     head, _, tail = split_block(path)
     text = path.read_text(encoding="utf-8")
     match = BLOCK_RE.search(text)
     assert match is not None
-    path.write_text(
-        text[: match.start()] + head + body + tail + text[match.end() :], encoding="utf-8"
-    )
+    return text[: match.start()] + head + body + tail + text[match.end() :]
 
 
 def check_lab_page() -> None:
@@ -694,27 +690,24 @@ def run(write: bool, framework: Path | None) -> int:
     mirror = mirror_document(catalogue, table)
     check_lab_page()
 
-    outputs: list[tuple[Path, str]] = [
+    catalog, interfaces = reference.generate(mirror, framework, switch_cases)
+    declared = [row["swift"]["id"] for row in interfaces if row["access"] in reference.SCOPES]
+    print(f"reference  {len(interfaces)} JS entries, {len(declared)} Manifest v2 actions")
+    outputs = [
         (MIRROR, dumps(mirror)),
-        (ZH_DOC, zh_block(mirror)),
-        (EN_DOCS[0], en_block(mirror)),
-        (EN_DOCS[1], en_block(mirror)),
-        (SKILL, skill_block(mirror)),
+        (reference.CATALOG, catalog),
+        (ZH_DOC, reference.render_actions(with_block(ZH_DOC, zh_block(mirror)), interfaces, chinese=True)),
+        (EN_DOCS[0], reference.render_actions(with_block(EN_DOCS[0], en_block(mirror)), interfaces)),
+        (EN_DOCS[1], with_block(EN_DOCS[1], en_block(mirror))),
+        (SKILL, reference.render_actions(with_block(SKILL, skill_block(mirror, declared)), interfaces, markdown=True)),
     ]
     stale: list[str] = []
     for path, body in outputs:
-        if path == MIRROR:
-            actual = path.read_text(encoding="utf-8") if path.exists() else ""
-        else:
-            actual = split_block(path)[1]
-        if actual == body:
+        if path.exists() and path.read_text(encoding="utf-8") == body:
             continue
         stale.append(rel(path))
         if write:
-            if path == MIRROR:
-                path.write_text(body, encoding="utf-8")
-            else:
-                write_block(path, body)
+            path.write_text(body, encoding="utf-8")
 
     if stale and not write:
         raise GateError(
@@ -748,7 +741,7 @@ def main() -> int:
     except GateError as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
 

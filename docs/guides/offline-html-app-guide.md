@@ -1,5 +1,7 @@
 # 把网页做成 Drel 离线 HTML 应用（整合指南）
 
+先在[离线应用指南](https://drel.app/docs/offline/?lang=zh) 下载示例，或[选择本地目录](https://drel.app/docs/offline/?lang=zh#local) 核对文件与清单。浏览器不上传资源，网关签名由 Drel 在安装时验证。维护示例请参阅[共用打包器说明](../../tools/reference/README.md)。
+
 本指南把散落在 `docs/api/` 各文档、`tools/` 打包脚本和服务端实现里的操作信息整合成一条可执行管线，并以一个典型场景贯穿：**自有服务器上的联网 Web 应用**（示例 `https://pi-chat.example.com:8443/`，带 `?token=` 查询参数的 React 聊天页）如何变成 App 里可注册、可离线打开的 HTML 应用。
 
 读完后你应该能回答：打包打什么、部署到哪、服务器怎么录入、手机上怎么出现、以后怎么更新。

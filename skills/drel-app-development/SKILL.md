@@ -13,11 +13,11 @@ metadata only for the opt-in, verified offline-installation path.
 
 | Item | Current public contract |
 | --- | --- |
-| Skill | `1.4.0` |
+| Skill | `1.4.1` |
 | Drel app | `1.5.x` |
 | Offline package | `1` |
 | Container protocol | `1` |
-| Native actions | Manifest v2, 7 declared actions |
+| Native actions | [Bridge reference](https://drel.app/docs/bridge/) and Manifest v2 |
 
 ## Choose the smallest applicable path
 
@@ -64,19 +64,12 @@ the wrong option wastes an hour and produces a broken deployment.
 | They want | Option | Deploy |
 | --- | --- | --- |
 | Their own push address, hosted apps still fine | **A** | Go relay only |
-| A private app market: identity, offline packages, native actions | **B** | Swift server only |
-| Both, off the hosted services entirely | **C** | Swift server on one host, or Go relay plus Swift server split |
+| A private app market for registered apps and offline packages | **B** | Go gateway |
+| Both | **C** | One Go server or separate Go services |
 
-Two facts decide the architecture and are worth stating up front:
-
-1. **Only the Swift server can be a gateway.** The Go relay has no
-   `/api/v1/html-apps` and no `/api/v1/gateway` — it is push only.
-2. **The Swift server serves both roles from one process.** Option C on a
-   single host is a single container.
-
-The application itself is never part of a self-hosting deployment. It is a web
-page on any static host, and a private deployment never requires a change to
-it.
+The Go service in `Server/native/` can run the gateway, the push relay or
+both. A gateway alone needs a signing key for its catalog and no APNs key.
+Keep the offline resources on a static HTTPS origin trusted by the gateway.
 
 Read [self-hosting](references/self-hosting.md) for the commands, the
 environment variables, the pairing flow, and the APNs authority boundary. Do
@@ -87,7 +80,7 @@ cannot, and a relay without a valid signer must fail closed.
 ## Non-negotiable boundaries
 
 1. **Write the fallback first.** Every native call must be behind a
-   `typeof window.BarkBridge?.call === 'function'` check with a working
+   `typeof window.BarkBridge?.callNative === 'function'` check with a working
    non-native path. A page that breaks without the bridge is not a valid Drel
    app.
 2. **A push supplies navigation data, not authority.** It must never approve an
@@ -103,19 +96,29 @@ cannot, and a relay without a valid signer must fail closed.
 
 ## Declared native actions (Manifest v2)
 
-Drel 1.5 exposes seven actions. Each must be declared in the signed manifest
-with an exact origin list, a unique `purposeId`, a human-readable `purpose`
-and a scope.
+Check the [Bridge catalog](https://drel.app/docs/bridge/catalog.json) for
+build requirements, parameters, examples and response fields. The catalog
+mirrors the app's SDK Lab. Declare each controlled action in the signed
+manifest with an exact origin, a unique `purposeId`, a human-readable
+`purpose` and a scope.
 
+<!-- bridge-actions:start -->
 | Action | Scope | Behaviour |
 | --- | --- | --- |
-| `haptic` | `appSession` | Brief tactile feedback after a user tap |
-| `vibrate` | `appSession` | Brief, bounded vibration |
-| `share` | `appSession` | Opens the native iOS share sheet; the user picks the destination |
-| `fullscreen` | `appSession` | Hides host chrome, keeps a host-owned edge return control |
-| `clipboard` | `always` | Reads or writes the clipboard behind a native prompt |
-| `location` | `always` | Reads the position behind a native prompt |
-| `addToHomeScreen` | `appSession` | Adds the registered app to the Drel home screen |
+| `haptic` | `appSession` | Give a short tactile response to a tap, such as saving a favorite. |
+| `vibrate` | `appSession` | Trigger a short vibration on a physical iPhone. |
+| `share` | `appSession` | Open the iOS share sheet with a message and a link. The user chooses the destination. |
+| `fullscreen` | `appSession` | Hide or restore the host toolbar for the current web page. The host keeps an exit control. |
+| `clipboard` | `always` | Read or write text on the system clipboard with the user's consent. |
+| `getLocation` | `always` | Request the current position with a specified accuracy. |
+| `addToHomeScreen` | `appSession` | Add a registered web app to the user's app center in Drel. |
+| `sensors` | `always` | Subscribe to gyroscope or accelerometer samples in the foreground. |
+| `audioLevel` | `always` | Read a normalized microphone level between 0 and 1. No raw audio or recording is returned. |
+<!-- bridge-actions:end -->
+
+Use `getLocation` for new calls. Older manifests can use the `location`
+alias. Query `getCapabilities` on compatible hosts and handle failures
+from the actual call.
 
 Declaration shape:
 
@@ -133,9 +136,10 @@ Rules: `purposeId` is unique per app (a grant is bound to it); `origins` must
 be a non-empty subset of `allowedOrigins`; grant actions use `always`, others
 use `appSession`; a declaration is an allowlist, **not** user consent.
 
-**Not available**: camera scanning, photo library, Bluetooth, microphone,
-speech, contacts, motion, file import/export, generic device control, and any
-general JavaScript-to-native bridge. Do not invent these.
+The host gates media selection, screen capture and Bluetooth separately.
+Check the targeted build and capability before using them. `audioLevel`
+reports a normalized level only. Never assume access to raw audio, arbitrary
+files or generic device control.
 
 ### Preconditions
 
@@ -161,13 +165,15 @@ general JavaScript-to-native bridge. Do not invent these.
 ### Calling an action
 
 ```js
-const bridgeAvailable = typeof window.BarkBridge?.call === 'function';
+const bridgeAvailable = typeof window.BarkBridge?.callNative === 'function';
 
-if (bridgeAvailable) {
+if (!bridgeAvailable) {
+  showManualPasteHint();
+} else {
   try {
-    const result = await window.BarkBridge.call('clipboard', { action: 'read' });
+    const result = await window.BarkBridge.callNative('clipboard', { action: 'read' });
     if (result?.success) {
-      input.value = result.data;
+      input.value = result.data.text;
     } else {
       showManualPasteHint();
     }
