@@ -219,9 +219,15 @@ xcodebuild test-without-building -workspace "$ROOT/Drel.xcworkspace" -scheme Dre
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DD" \
   -only-testing:DrelUITests/StoredContentUITests > "$WORK/xcodebuild.log" 2>&1 &
 XCODE_PID=$!
+deadline=$((SECONDS + 420))
 while kill -0 "$XCODE_PID" 2>/dev/null; do
+  if (( SECONDS > deadline )); then echo "FAIL: UI test timed out"; exit 1; fi
   current="$(xcrun simctl pbpaste "$UDID" 2>/dev/null | tr -d '\r\n')"
-  if [[ "$current" == "DREL_E2E:RELAY_OFF" && "$MARKER" != "$current" ]]; then
+  if [[ "$current" == "DREL_E2E:DARK" && "$MARKER" != "$current" ]]; then
+    MARKER="$current"; xcrun simctl ui "$UDID" appearance dark || exit 1
+  elif [[ "$current" == "DREL_E2E:LIGHT" && "$MARKER" != "$current" ]]; then
+    MARKER="$current"; xcrun simctl ui "$UDID" appearance light || exit 1
+  elif [[ "$current" == "DREL_E2E:RELAY_OFF" && "$MARKER" != "$current" ]]; then
     MARKER="$current"; relay_stop; echo "   中继已停"
   elif [[ "$current" == "DREL_E2E:RELAY_ON" && "$MARKER" != "$current" ]]; then
     MARKER="$current"; relay_start && echo "   中继已起"

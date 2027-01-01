@@ -68,12 +68,11 @@ final class StoredContentUITests: XCTestCase {
 
     /// The same screen in dark mode, then back to light.
     private func shotInDark(_ name: String) {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        waitUntil { self.hasDarkBackground() == true }
+        mark("DREL_E2E:DARK")
+        waitUntil(timeout: 20) { self.hasDarkBackground() == true }
         saveShot(name)
-        XCUIDevice.shared.appearance = .light
-        waitUntil { self.hasDarkBackground() == false }
+        mark("DREL_E2E:LIGHT")
+        waitUntil(timeout: 20) { self.hasDarkBackground() == false }
     }
 
     // The device setting changes before the app has drawn the new appearance.
