@@ -4,13 +4,17 @@
 
   /* ── Cloudflare Web Analytics ─────────────────────────────────────── */
   // The dashboard "automatic injection" is not applied to this Pages
-  // project, so install the provided manual snippet once per document.
+  // project, so install the manual snippet once per document. Its token must
+  // come from a Web Analytics site created as a "JS Snippet" site: the token
+  // of a zone's "Automatic setup" site is refused by the cross-origin
+  // endpoint a manually installed beacon reports to, so the site records
+  // nothing (that was the case from 2026-10-27 to 2027-01-02).
   if (!document.querySelector("script[data-cf-beacon]")) {
     const analytics = document.createElement("script");
     analytics.defer = true;
     analytics.type = "module";
     analytics.src = "https://static.cloudflareinsights.com/beacon.min.js";
-    analytics.setAttribute("data-cf-beacon", '{"token": "30a20317a22841cb8debd93693fd804a"}');
+    analytics.setAttribute("data-cf-beacon", '{"token": "4b4a544ec6a5458c979e693cb02d6853"}');
     document.head.appendChild(analytics);
   }
 

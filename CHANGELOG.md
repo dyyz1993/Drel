@@ -32,6 +32,15 @@ Each release line carries three pieces of evidence:
   — Scope: `App` — Verified: `simulator` —
   Evidence: [stored content download](docs/testing/results/stored-content-download-resume.md)
 
+- The website's visit counter records page views. The beacon the site installs
+  by hand carried the token of the drel.app zone's "Automatic setup" Web
+  Analytics site, which the cross-origin endpoint a manually installed beacon
+  reports to does not accept: no page view was recorded from 2026-10-27 on,
+  and every page load logged a refused request. The token now comes from a
+  "JS Snippet" site for drel.app.
+  — Scope: `Website` — Verified: `manual` —
+  Evidence: [Web Analytics token](docs/testing/results/site-web-analytics-token.md)
+
 ## [1.5.11] — 2027-01-01
 
 ### Added
