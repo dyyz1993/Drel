@@ -80,9 +80,24 @@ stub gateway that hands over 16 KiB every 50 ms, a first screen that is
 cancelled while the second is open. It asserts one request from the gateway,
 that the stub's `stopLoading` is not called, that the second screen gets the
 download's answer after all twenty chunks, and that a later ask is a new
-request. Against the loader before the fix the same test fails on the first
-three: two requests, the stub stopped, and the second screen's own request.
+request. Against the loader before the fix the same test fails on every
+assertion: two requests instead of one, the stub stopped by the cancelled
+screen, and the second screen left with a dropped connection.
 
 ## Verification
 
-Recorded below when the change is run; see the pull request for the run.
+Run on 2027-01-01 at commit `2a9dc7e` on a borrowed Mac (Xcode 27.2, a
+disposable iPhone on the iOS 27.2 simulator), with the pull request's hosted
+checks alongside.
+
+| Check | Result |
+|---|---|
+| `DrelTests/DrelStoredContentTests` on the fixed loader | 17 passed, 0 failed, 0 skipped; the new case in 1.0 s |
+| The new case on the loader before the fix (`1e2752c`) | 0 passed, 1 failed — on every assertion: `("2") is not equal to ("1")` (a second screen joins the download under way), `XCTAssertFalse failed` (closing a screen does not stop the download), `.offline` where the download's answer was expected, `("2") is not equal to ("20")` (the download ran to the end), `("3") is not equal to ("2")` |
+| `tools/verify-drel-stored-content-simulator.sh` on the restored loader | 16 passed, 0 failed: the Go relay, pairing, four contents, `StoredContentUITests`, the offline and retried states, no APNs send |
+| Hosted CI on PR #230 | Build (with the unit tests), SwiftLint, Repository Conventions, Design System Lint, Release Purity — all pass |
+
+On the physical device, build 189 — which does not carry this change —
+opened the long Markdown once the screen was kept open for the whole
+download, and from the cache afterwards: the content and the gateway were
+never at fault.
