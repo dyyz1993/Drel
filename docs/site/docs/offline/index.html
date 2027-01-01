@@ -6,7 +6,7 @@
   <meta name="description" content="Drel strong offline package contract: package.json resource manifest, atomic updates, and durable offline launch.">
   <title>Strong Offline Packages — Drel</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/reference.css">
   <link rel="canonical" href="https://drel.app/docs/offline/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Drel">
@@ -15,72 +15,28 @@
   <meta property="og:description" content="Drel strong offline package contract: package.json resource manifest, atomic updates, and durable offline launch.">
 </head>
 <body>
-  <header class="docs-shell nav">
-    <a class="brand" href="/" aria-label="Drel home"><img src="/assets/drel-mark.svg" alt="">Drel</a>
-    <nav class="nav-links">
-      <a href="/">Home</a>
-      <a href="/docs/" aria-current="page">Docs</a>
-      <a href="/test/">Try it</a>
-      <a href="/self-hosted/">Self-host</a>
-      <a class="nav-cta" href="https://apps.apple.com/cn/app/drel/id6802806992">App Store</a>
-    </nav>
+  <a href="#content" class="skip">Skip to content</a>
+  <header class="top">
+    <div class="bar">
+      <a class="wordmark" href="/" aria-label="Drel"><img src="/assets/drel-mark.svg" alt="" width="36" height="36">Drel</a>
+      <a href="/docs/" class="docs-link" data-zh="开发者文档">Developers</a>
+      <nav aria-label="Documentation">
+        <a href="/docs/bridge/">Bridge API</a>
+        <a href="/docs/offline/" aria-current="page" data-zh="离线应用">Offline packages</a>
+        <a href="/docs/push/" class="extra">Push API</a>
+      </nav>
+      <button class="locale" type="button" hidden></button>
+    </div>
   </header>
-
-  <div class="docs-shell">
-    <button class="docs-menu-toggle" type="button" onclick="document.getElementById('docsSidebar').classList.toggle('is-open')" aria-label="Toggle navigation menu">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      <span>Docs Menu</span>
-    </button>
-  </div>
-
-  <div class="docs-container">
-    <aside class="docs-sidebar" id="docsSidebar">
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Getting Started</div>
-        <a href="/docs/" class="sidebar-item">Overview</a>
-        <a href="/docs/app/" class="sidebar-item">Build an App <span class="sidebar-badge">Guide</span></a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Native Capabilities</div>
-        <a href="/docs/bridge/" class="sidebar-item">Bridge API <span class="sidebar-badge highlight">v2</span></a>
-        <a href="/docs/push/" class="sidebar-item">Push API</a>
-        <a href="/compare/bark/" class="sidebar-item">Bark Migration</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Container &amp; Offline</div>
-        <a href="/docs/container/" class="sidebar-item">Web Container</a>
-        <a href="/docs/offline/" class="sidebar-item active">Offline Packages</a>
-        <a href="/docs/versions/" class="sidebar-item">Versions &amp; Contract</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Deployment</div>
-        <a href="/self-hosted/" class="sidebar-item">Self-Host Guide</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Interactive Demos</div>
-        <a href="/test/" class="sidebar-item">All Demos (/test)</a>
-        <a href="/test/actions/" class="sidebar-item">Native Actions</a>
-        <a href="/test/offline/" class="sidebar-item">Strong Offline</a>
-        <a href="/test/offline-network/" class="sidebar-item">Offline + Live Data</a>
-        <a href="/test/template/" class="sidebar-item">App Template</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Agent Tooling</div>
-        <a href="/skills/drel-app-development/" class="sidebar-item">Drel Skill <span class="sidebar-badge">v1.4</span></a>
-      </div>
-    </aside>
-
-    <main class="docs-content">
-      <div class="docs-breadcrumb">
-        <a href="/">Drel</a><span>/</span><a href="/docs/">Docs</a><span>/</span><span style="color:var(--ink)">Offline Packages</span>
-      </div>
-
-      <section class="docs-hero" style="border-bottom:1px solid var(--line); padding-bottom:32px;">
-        <span class="eyebrow">Reference · offline package v1</span>
+  <main id="content" tabindex="-1">
+    <div id="interactive" hidden></div>
+    <div class="fallback">
         <h1>Strong Offline Packages</h1>
         <p>Use a verified package when a web app must launch reliably without network connectivity or WebKit cache eviction. A manifest describes an app; a package delivers it durably.</p>
-      </section>
-
+      <p id="load-status" role="status"></p>
+    </div>
+    <details class="guide" id="guide" open>
+      <summary>Installation and update details</summary>
       <div class="docs-main">
         <section>
           <h2>What becomes offline</h2>
@@ -144,14 +100,16 @@
           </a>
         </div>
       </div>
-    </main>
-  </div>
-
-  <footer class="docs-shell footer">
-    <div class="footer-inner">
-      <span>© 2026 Drel · Built with WebBridgeKit.</span>
-      <div class="footer-links"><a href="/docs/">Docs</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a></div>
-    </div>
+    </details>
+  </main>
+  <footer>
+    <span>© 2026 Drel</span>
+    <a href="/docs/" data-zh="全部文档">All docs</a>
+    <a href="/docs/versions/" data-zh="版本说明">Versions</a>
+    <a href="/support/" data-zh="支持">Support</a>
+    <a href="/privacy/" data-zh="隐私">Privacy</a>
   </footer>
+  <div role="status" id="feedback"></div>
+  <script type="module" src="/assets/offline-reference.js"></script>
 </body>
 </html>

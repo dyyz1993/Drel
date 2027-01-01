@@ -15,6 +15,8 @@ Checks:
 5. ``_headers`` covers the manifest/package MIME rules of every demo.
 6. The SDK Lab page keeps the precondition renderer its host relies on, and
    the published ``lab/v1/preconditions.json`` mirror is well formed.
+7. The published Bridge examples parse and each offline gallery package
+   matches its manifests, asset files and downloadable ZIP.
 
 Usage:
     python3 tools/verify-drel-site.py [--dir build/drel-site-staging]
@@ -31,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 LINK_RE = re.compile(r'(?:href|src)\s*=\s*"([^"]+)"', re.IGNORECASE)
@@ -379,6 +382,35 @@ def check_action_demo_contract(site: Site, failures: list[str]) -> int:
     return len(declared)
 
 
+def check_reference(site: Site, failures: list[str]) -> None:
+    """Exercise the same verifier that a browser runs against this snapshot."""
+    script = Path(__file__).with_name("test-drel-reference.mjs")
+    node = shutil.which("node")
+    if not node:
+        failures.append("[reference] node is required to test the published examples")
+        return
+    result = subprocess.run([node, str(script), site.root], capture_output=True, text=True)
+    if result.returncode:
+        failures.append("[reference] " + (result.stdout + result.stderr)[-3000:])
+        return
+    demos = json.loads((site.root / "docs/offline/examples.json").read_text())["examples"]
+    for demo in demos:
+        directory = site.root / "test" / demo["slug"]
+        manifest = json.loads((directory / "package.json").read_text())
+        expected = {"package.json", "manifest.webmanifest"} | {"v1/" + entry["path"] for entry in manifest["files"]}
+        try:
+            with zipfile.ZipFile(directory / demo["archive"]) as package:
+                names = [item.filename for item in package.infolist() if not item.is_dir()]
+                if sorted(names) != sorted(expected):
+                    failures.append(f"[reference] {demo['slug']} ZIP entries differ from the manifest")
+                    continue
+                for name in expected:
+                    if package.read(name) != (directory / name).read_bytes():
+                        failures.append(f"[reference] {demo['slug']} ZIP content mismatch: {name}")
+        except (OSError, zipfile.BadZipFile) as error:
+            failures.append(f"[reference] {demo['slug']}: {error}")
+
+
 def check_lab_pages(site: Site, failures: list[str]) -> int:
     """The SDK Lab pages run inline scripts that drive native actions.
 
@@ -548,6 +580,7 @@ def main() -> int:
     diagrams = check_diagrams(site, failures, notes)
     action_contract = check_action_demo_contract(site, failures)
     universal_links = check_universal_links(site, failures)
+    check_reference(site, failures)
     lab_pages = check_lab_pages(site, failures)
     lab_preconditions = check_lab_preconditions(site, failures)
 

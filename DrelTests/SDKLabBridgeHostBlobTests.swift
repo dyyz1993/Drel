@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import WebKit
 import WebBridgeKit
 @testable import Drel
 
@@ -11,7 +12,7 @@ import WebBridgeKit
 /// the first one passing is not vacuous.
 @MainActor
 final class SDKLabBridgeHostBlobTests: XCTestCase {
-    func testTheLabWebViewShowsABlobImageAndReportsAMissingOne() throws {
+    func testTheLabWebViewShowsABlobImageAndReportsAMissingOne() async throws {
         let host = SDKLabBridgeHost()
         let webView = host.webView
 
@@ -25,33 +26,54 @@ final class SDKLabBridgeHostBlobTests: XCTestCase {
             appID: "SDKLabBridgeHostBlobTests", taskID: taskID, data: png, fileExtension: "png", mimeType: "image/png"
         )
         defer { WebBlobStore.shared.removeTask(appID: "SDKLabBridgeHostBlobTests", taskID: taskID) }
+        let result = ImageResult()
+        let controller = webView.configuration.userContentController
+        controller.add(result, name: "blobImages")
+        defer {
+            controller.removeScriptMessageHandler(forName: "blobImages")
+            webView.stopLoading()
+            withExtendedLifetime(host) {}
+        }
+
         let html = """
-        <!doctype html><html><head><title>pending</title><script>
-        function report() {
-          if (window.real !== undefined && window.missing !== undefined) {
-            document.title = window.real + '|' + window.missing;
-          }
+        <!doctype html><html><head><script>
+        function report(key, value) {
+          window.webkit.messageHandlers.blobImages.postMessage({key, value});
         }
         </script></head><body>
-        <img src="\(WebBlobStore.shared.url(for: blob))" onload="window.real=this.naturalWidth;report()" onerror="window.real='error';report()">
-        <img src="wbk-blob://00000000000000000000000000000000/missing.png" onload="window.missing=this.naturalWidth;report()" onerror="window.missing='error';report()">
+        <img src="\(WebBlobStore.shared.url(for: blob))"
+             onload="report('real', this.naturalWidth)" onerror="report('real', 'error')">
+        <img src="wbk-blob://00000000000000000000000000000000/missing.png"
+             onload="report('missing', this.naturalWidth)" onerror="report('missing', 'error')">
         </body></html>
         """
-        // The lab's navigation policy lets the lab site through and nothing
-        // else, so the test page is loaded with the lab page's own address as
-        // its base URL: the real web view, the real delegate.
-        webView.loadHTMLString(html, baseURL: URL(string: "https://drel.app/lab/v1/")!)
+        // Keep the lab's own navigation policy and scheme handler installed.
+        let baseURL = try XCTUnwrap(SDKLabBridgeHost.LabSite.pageURL)
+        _ = try XCTUnwrap(webView.loadHTMLString(html, baseURL: baseURL))
+        await fulfillment(of: [result.real, result.missing], timeout: 30)
+        XCTAssertGreaterThan(result.width ?? 0, 0, "the staged picture decoded with a real width")
+        XCTAssertEqual(result.failure, "error", "an unknown token must fail")
+    }
 
-        // WKWebView reports on the main thread: pump the run loop until the
-        // page has an answer for both pictures.
-        let deadline = Date().addingTimeInterval(15)
-        while !(webView.title ?? "").contains("|"), Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    @MainActor
+    private final class ImageResult: NSObject, WKScriptMessageHandler {
+        let real = XCTestExpectation(description: "staged image reported")
+        let missing = XCTestExpectation(description: "unknown token reported")
+        private(set) var width: Int?
+        private(set) var failure: String?
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any] else { return }
+            switch body["key"] as? String {
+            case "real":
+                width = body["value"] as? Int
+                real.fulfill()
+            case "missing":
+                failure = body["value"] as? String
+                missing.fulfill()
+            default:
+                XCTFail("Unexpected image result")
+            }
         }
-        let parts = (webView.title ?? "").split(separator: "|")
-        XCTAssertEqual(parts.count, 2, "both pictures reported, title was: \(webView.title ?? "")")
-        XCTAssertEqual(parts.last, "error", "an unknown token fails instead of showing nothing")
-        XCTAssertGreaterThan(Int(parts.first ?? "0") ?? 0, 0, "the staged picture decoded with a real width")
-        webView.stopLoading()
     }
 }

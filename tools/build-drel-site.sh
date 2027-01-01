@@ -5,8 +5,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGE="$ROOT/build/drel-site-staging"
 SKILL_STAGE="$ROOT/build/drel-skill-staging"
 
-# The legacy builders reset their staging directory. Build the skill separately
-# so composing a website release preserves every deployed demo path.
+# Create the full static site with all offline examples, then layer the
+# separately packaged skill and interactive demos onto this snapshot.
 bash "$ROOT/tools/build-drel-data-template-site.sh" "$STAGE"
 bash "$ROOT/tools/build-drel-app-development-skill-site.sh" "$SKILL_STAGE"
 cp -R "$SKILL_STAGE/skills/." "$STAGE/skills/"

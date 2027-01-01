@@ -1,0 +1,157 @@
+{
+  "categories": {
+    "界面与交互": "Interaction",
+    "设备与传感器": "Device & sensors",
+    "图片与网页": "Media & preview",
+    "运行环境": "Runtime"
+  },
+  "examples": {
+    "gyro-charge": "Gyroscope charge",
+    "motion-compass": "Motion compass",
+    "haptic-metronome": "Haptic metronome",
+    "spot-the-bug": "Screenshot annotation",
+    "clipboard-relay": "Clipboard round trip",
+    "image-compress": "Image compression",
+    "where-am-i": "Location fix",
+    "sound-meter": "Sound level meter",
+    "immersive-reading": "Immersive reading"
+  },
+  "interfaces": {
+    "haptic": {
+      "access": "appSession",
+      "name": "Haptic feedback",
+      "summary": "Give a short tactile response to a tap, such as saving a favorite.",
+      "parameters": { "style": "Type of feedback" },
+      "output": { "style": "Feedback style" },
+      "returns": "Read data.style after the call finishes."
+    },
+    "vibrate": {
+      "access": "appSession",
+      "name": "Vibrate",
+      "summary": "Trigger a short vibration on a physical iPhone.",
+      "parameters": { "duration": "Duration in milliseconds, capped at 10,000" },
+      "output": { "duration": "Applied duration in milliseconds" },
+      "returns": "The host reports the vibration duration in data.duration."
+    },
+    "share": {
+      "access": "appSession",
+      "name": "System share sheet",
+      "summary": "Open the iOS share sheet with a message and a link. The user chooses the destination.",
+      "parameters": { "text": "Message to share", "url": "Link to share", "iconURL": "HTTPS icon from the same origin" },
+      "output": { "status": "Status reported by the host" },
+      "returns": "Opening the sheet does not confirm that a recipient received the message."
+    },
+    "fullscreen": {
+      "access": "appSession",
+      "name": "Fullscreen",
+      "summary": "Hide or restore the host toolbar for the current web page. The host keeps an exit control.",
+      "parameters": { "enabled": "Enter or leave fullscreen" },
+      "output": { "fullscreen": "Current fullscreen state" },
+      "returns": "Use data.fullscreen to update the page controls."
+    },
+    "clipboard": {
+      "access": "always",
+      "name": "Clipboard",
+      "summary": "Read or write text on the system clipboard with the user's consent.",
+      "parameters": { "action": "Operation", "text": "Required when writing" },
+      "output": { "text": "Text returned by a read" },
+      "returns": "A read returns data.text. Offer manual paste if permission is denied."
+    },
+    "getLocation": {
+      "access": "always",
+      "name": "Location",
+      "summary": "Request the current position with a specified accuracy.",
+      "parameters": { "accuracy": "Requested accuracy" },
+      "output": { "latitude": "Latitude", "longitude": "Longitude", "accuracy": "Accuracy in meters" },
+      "returns": "Read data.latitude, data.longitude and data.accuracy."
+    },
+    "addToHomeScreen": {
+      "access": "appSession",
+      "name": "Add to Drel",
+      "summary": "Add a registered web app to the user's app center in Drel.",
+      "parameters": { "reason": "Reason displayed to the user" },
+      "output": { "action": "addToHomeScreen", "appId": "App identifier", "name": "App name", "version": "Offline package version", "result": "Added or already present" },
+      "returns": "Check data.result to distinguish a new shortcut from an existing one."
+    },
+    "sensors": {
+      "access": "always",
+      "name": "Motion sensors",
+      "summary": "Subscribe to gyroscope or accelerometer samples in the foreground.",
+      "parameters": { "action": "Stream operation", "interval": "Sample interval in seconds" },
+      "output": { "status": "Stream status", "interval": "Actual interval in seconds" },
+      "events": { "x": "X axis", "y": "Y axis", "z": "Z axis", "timestamp": "Device timestamp" },
+      "returns": "Listen for bark_onAccelerometerChange or bark_onGyroscopeChange. Stop the corresponding stream when the user leaves."
+    },
+    "audioLevel": {
+      "access": "always",
+      "name": "Microphone level",
+      "summary": "Read a normalized microphone level between 0 and 1. No raw audio or recording is returned.",
+      "parameters": { "action": "Stream operation", "fps": "Updates per second, 1–30", "sensitivity": "Sensitivity, 0–20" },
+      "output": { "message": "Host response", "fps": "Actual update frequency" },
+      "events": { "level": "Normalized level from 0 to 1" },
+      "returns": "Listen for bark_onAudioLevelChange. Stop the stream with the stop action when the page closes."
+    },
+    "bluetooth": {
+      "access": "capability",
+      "name": "Bluetooth",
+      "summary": "Read the adapter state and scan for nearby Bluetooth Low Energy devices.",
+      "parameters": { "action": "Adapter or scan operation" },
+      "output": { "available": "Whether Bluetooth is available", "state": "Adapter state" },
+      "returns": "getState can initially report unknown. Watch bark_onBluetoothStateChange and bark_onBluetoothDeviceFound. End scanning with stopScan."
+    },
+    "captureScreenshot": {
+      "access": "capability",
+      "name": "Screenshot & annotation",
+      "summary": "Capture a screen or web page and optionally let the user annotate it before returning it.",
+      "parameters": {
+        "scope": "Whole screen or web page", "edit": "Open the annotation editor", "format": "Output format",
+        "quality": "0–1. A value of 1 gives lossless WebP or PNG", "maxDimension": "Longest side in pixels, 0 keeps the original size",
+        "notes": "From build 186, choose a composite, separate notes, both or neither"
+      },
+      "output": {
+        "url": "Temporary image URL", "mime": "Media type", "size": "Bytes", "width": "Width in pixels",
+        "height": "Height in pixels", "lossless": "Whether encoding is lossless", "notes": "Numbered text notes with normalized coordinates",
+        "merged": "Composite with notes under the image, if available", "original": "Unannotated original, if available"
+      },
+      "returns": "The response exposes fields at the top level. Cancellation returns status cancelled. The notes, merged and original fields require 1.5.9 build 186 or later."
+    },
+    "pickImage": {
+      "access": "capability",
+      "name": "Pick an image",
+      "summary": "Choose photos from the library or take a picture and compress it on the device.",
+      "parameters": { "source": "Image source", "maxCount": "Library selection, 1–9 images", "maxDimension": "Longest side in pixels", "format": "Output format" },
+      "output": { "files": "Image files", "taskId": "Task identifier" },
+      "returns": "Each file in data.files contains a temporary URL, dimensions, size and expiry."
+    },
+    "pickVideo": {
+      "access": "capability",
+      "name": "Pick a video",
+      "summary": "Select one video and export a compressed MP4 on the device.",
+      "parameters": { "preset": "Export preset", "maxFPS": "Frame rate limit", "trimDuration": "Duration to keep in seconds", "format": "Output format" },
+      "output": { "files": "Video files", "taskId": "Task identifier" },
+      "returns": "Read temporary URLs, duration, dimensions, frame rate and expiry from data.files."
+    },
+    "open-web-preview": {
+      "access": "module",
+      "name": "Web preview",
+      "summary": "Open a page in a native sheet or fullscreen preview through the separate DrelWebPreview module.",
+      "parameters": { "url": "Fresh, single-use preview link", "presentation": "Presentation style", "title": "Optional title" },
+      "output": { "status": "Presentation result" },
+      "returns": "Provide the button, grant request and browser fallback. A preview exposes ready, closed and close()."
+    },
+    "runtime": {
+      "access": "runtime",
+      "name": "Runtime information",
+      "summary": "Check the app build, the Bridge protocol version and whether the current page runs from an installed package.",
+      "output": { "appVersion": "Drel version", "buildNumber": "Build number", "bridgeVersion": "Bridge protocol version", "isOfflinePackage": "Running from a local package" },
+      "returns": "Read the fields directly on window.DrelRuntime. This object can be absent outside Drel."
+    },
+    "getCapabilities": {
+      "access": "query",
+      "name": "Capability discovery",
+      "summary": "Check host support, declarations and permission states without opening a permission prompt.",
+      "output": { "schemaVersion": "Snapshot version", "actions": "Snapshot indexed by action name" },
+      "returns": "Inspect data.actions by action name. Recheck after permission changes and handle errors from the actual action."
+    }
+  }
+}

@@ -1,0 +1,1647 @@
+{
+  "examples": {
+    "clipboard-relay": "Clipboard round trip",
+    "gyro-charge": "Gyroscope charge",
+    "haptic-metronome": "Haptic metronome",
+    "image-compress": "Image compression",
+    "immersive-reading": "Immersive reading",
+    "motion-compass": "Motion compass",
+    "sound-meter": "Sound level meter",
+    "spot-the-bug": "Screenshot annotation",
+    "where-am-i": "Location fix"
+  },
+  "interfaces": [
+    {
+      "access": "appSession",
+      "en": {
+        "category": "Interaction",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "Haptic feedback",
+        "output": {
+          "style": "Feedback style"
+        },
+        "parameters": {
+          "style": "Type of feedback"
+        },
+        "returns": "Read data.style after the call finishes.",
+        "summary": "Give a short tactile response to a tap, such as saving a favorite.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "模拟器没有 Taptic Engine：调用会成功返回，但不会有触感。",
+          "kind": "realDevice",
+          "summary": "Physical device (not the simulator)",
+          "title": "需要真机才能感觉到",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest",
+          "title": "网页应用需先声明",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "界面与交互",
+        "events": [],
+        "examples": [
+          {
+            "id": "haptic-metronome",
+            "name": "触感节拍器",
+            "path": "/lab/examples/haptic-metronome/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "haptic",
+        "name": "触感反馈",
+        "output": [
+          {
+            "description": "触感类型",
+            "name": "style",
+            "options": [
+              "light",
+              "medium",
+              "heavy",
+              "success",
+              "warning",
+              "error",
+              "selection"
+            ],
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "medium",
+            "description": "触感类型",
+            "name": "style",
+            "options": [
+              "light",
+              "medium",
+              "heavy",
+              "success",
+              "warning",
+              "error",
+              "selection"
+            ],
+            "required": false,
+            "type": "enum"
+          }
+        ],
+        "returns": "data.style · 触感类型",
+        "summary": "响应用户点按，提供轻触、成功或警告等触感反馈。",
+        "symbol": "haptic",
+        "usage": "await window.BarkBridge.callNative('haptic', { style: 'medium' });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "appSession",
+      "en": {
+        "category": "Interaction",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "Vibrate",
+        "output": {
+          "duration": "Applied duration in milliseconds"
+        },
+        "parameters": {
+          "duration": "Duration in milliseconds, capped at 10,000"
+        },
+        "returns": "The host reports the vibration duration in data.duration.",
+        "summary": "Trigger a short vibration on a physical iPhone.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "模拟器没有振动马达：调用会成功返回，但不会有振动。",
+          "kind": "realDevice",
+          "summary": "Physical device (not the simulator)",
+          "title": "需要真机才能感觉到",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest",
+          "title": "网页应用需先声明",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "界面与交互",
+        "events": [],
+        "examples": [
+          {
+            "id": "haptic-metronome",
+            "name": "触感节拍器",
+            "path": "/lab/examples/haptic-metronome/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "vibrate",
+        "name": "短振动",
+        "output": [
+          {
+            "description": "实际执行的振动时长（毫秒，最多 10000）",
+            "name": "duration",
+            "required": true,
+            "type": "integer"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "1000",
+            "description": "振动时长（毫秒），上限 10000",
+            "name": "duration",
+            "required": false,
+            "type": "integer"
+          }
+        ],
+        "returns": "data.duration · 实际时长（毫秒）",
+        "summary": "在真机上触发一次短振动。",
+        "symbol": "vibrate",
+        "usage": "await window.BarkBridge.callNative('vibrate', { duration: 1000 });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "appSession",
+      "en": {
+        "category": "Interaction",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "System share sheet",
+        "output": {
+          "status": "Status reported by the host"
+        },
+        "parameters": {
+          "iconURL": "HTTPS icon from the same origin",
+          "text": "Message to share",
+          "url": "Link to share"
+        },
+        "returns": "Opening the sheet does not confirm that a recipient received the message.",
+        "summary": "Open the iOS share sheet with a message and a link. The user chooses the destination.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest",
+          "title": "网页应用需先声明",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "界面与交互",
+        "events": [],
+        "examples": [],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "share",
+        "name": "系统分享",
+        "output": [
+          {
+            "description": "宿主回执状态",
+            "name": "status",
+            "options": [
+              "opening",
+              "cancelled",
+              "failed"
+            ],
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "这是分享示例",
+            "description": "分享文本",
+            "name": "text",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "defaultValue": "https://drel.app/",
+            "description": "分享 URL",
+            "name": "url",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "同源 https 图标地址（可选）",
+            "name": "iconURL",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "returns": "系统分享面板及调用结果",
+        "summary": "拉起 iOS 系统分享面板，由用户选择去向。",
+        "symbol": "share",
+        "usage": "await window.BarkBridge.callNative('share', { text: '这是分享示例', url: 'https://drel.app/' });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "appSession",
+      "en": {
+        "category": "Interaction",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "Fullscreen",
+        "output": {
+          "fullscreen": "Current fullscreen state"
+        },
+        "parameters": {
+          "enabled": "Enter or leave fullscreen"
+        },
+        "returns": "Use data.fullscreen to update the page controls.",
+        "summary": "Hide or restore the host toolbar for the current web page. The host keeps an exit control.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "切换的是承载当前网页的 Drel 导航栏和状态栏，边缘保留返回控件；网页嵌在别的 App 里时没有效果。",
+          "kind": "other",
+          "summary": "Affects the Drel web container only",
+          "title": "只影响网页容器",
+          "value": null
+        },
+        {
+          "detail": "体验室隐藏的是自己的导航栏和状态栏，并一直保留「退出全屏」；真实网页应用里的行为以示例应用为准。",
+          "kind": "other",
+          "summary": "Demo path inside the SDK Lab",
+          "title": "体验室里的演示路径",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest",
+          "title": "网页应用需先声明",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "界面与交互",
+        "events": [],
+        "examples": [
+          {
+            "id": "immersive-reading",
+            "name": "沉浸阅读",
+            "path": "/lab/examples/immersive-reading/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "fullscreen",
+        "name": "当前页面全屏",
+        "output": [
+          {
+            "description": "当前页面是否进入全屏",
+            "name": "fullscreen",
+            "required": true,
+            "type": "boolean"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "true",
+            "description": "进入或退出全屏",
+            "name": "enabled",
+            "required": true,
+            "type": "boolean"
+          }
+        ],
+        "returns": "data.fullscreen",
+        "summary": "切换当前页面的宿主导航栏和状态栏。",
+        "symbol": "fullscreen",
+        "usage": "await window.BarkBridge.callNative('fullscreen', { enabled: true });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "always",
+      "en": {
+        "category": "Interaction",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "Clipboard",
+        "output": {
+          "text": "Text returned by a read"
+        },
+        "parameters": {
+          "action": "Operation",
+          "text": "Required when writing"
+        },
+        "returns": "A read returns data.text. Offer manual paste if permission is denied.",
+        "summary": "Read or write text on the system clipboard with the user's consent.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest + Drel consent",
+          "title": "网页应用需先声明并授权",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "界面与交互",
+        "events": [],
+        "examples": [
+          {
+            "id": "clipboard-relay",
+            "name": "剪贴板中转",
+            "path": "/lab/examples/clipboard-relay/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "clipboard",
+        "name": "剪贴板",
+        "output": [
+          {
+            "description": "读取时返回剪贴板内容",
+            "name": "text",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "description": "读取或写入",
+            "name": "action",
+            "options": [
+              "read",
+              "write"
+            ],
+            "required": true,
+            "type": "enum"
+          },
+          {
+            "description": "写入时必填",
+            "name": "text",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "returns": "读取时返回 data.text",
+        "summary": "读写系统剪贴板。",
+        "symbol": "clipboard",
+        "usage": "await window.BarkBridge.callNative('clipboard', { action: 'read' });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "always",
+      "en": {
+        "category": "Device & sensors",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "Location",
+        "output": {
+          "accuracy": "Accuracy in meters",
+          "latitude": "Latitude",
+          "longitude": "Longitude"
+        },
+        "parameters": {
+          "accuracy": "Requested accuracy"
+        },
+        "returns": "Read data.latitude, data.longitude and data.accuracy.",
+        "summary": "Request the current position with a specified accuracy.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "先点 Drel 的「允许」，iOS 再询问位置权限；拒绝后要到系统设置里重新开启。",
+          "kind": "systemPermission",
+          "summary": "iOS permission: Location",
+          "title": "首次点击弹出定位授权",
+          "value": "location"
+        },
+        {
+          "detail": "模拟器默认没有位置数据，要先在 Features ▸ Location 里选一个位置；真机首次定位可能要等几秒。",
+          "kind": "other",
+          "summary": "Simulator: set a location first",
+          "title": "模拟器需先设定位置",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest + Drel consent",
+          "title": "网页应用需先声明并授权",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "设备与传感器",
+        "events": [],
+        "examples": [
+          {
+            "id": "where-am-i",
+            "name": "我在哪",
+            "path": "/lab/examples/where-am-i/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "getLocation",
+        "name": "定位",
+        "output": [
+          {
+            "description": "纬度",
+            "name": "latitude",
+            "required": true,
+            "type": "number"
+          },
+          {
+            "description": "经度",
+            "name": "longitude",
+            "required": true,
+            "type": "number"
+          },
+          {
+            "description": "精度（米）",
+            "name": "accuracy",
+            "required": true,
+            "type": "number"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "high",
+            "description": "定位精度",
+            "name": "accuracy",
+            "options": [
+              "best",
+              "high",
+              "medium",
+              "low"
+            ],
+            "required": false,
+            "type": "enum"
+          }
+        ],
+        "returns": "data.latitude · data.longitude · data.accuracy",
+        "summary": "获取当前位置。",
+        "symbol": "getLocation",
+        "usage": "await window.BarkBridge.callNative('getLocation', { accuracy: 'high' });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "appSession",
+      "en": {
+        "category": "Interaction",
+        "hostSupport": "Drel 1.5.0 series",
+        "name": "Add to Drel",
+        "output": {
+          "action": "addToHomeScreen",
+          "appId": "App identifier",
+          "name": "App name",
+          "result": "Added or already present",
+          "version": "Offline package version"
+        },
+        "parameters": {
+          "reason": "Reason displayed to the user"
+        },
+        "returns": "Check data.result to distinguish a new shortcut from an existing one.",
+        "summary": "Add a registered web app to the user's app center in Drel.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "只能把当前网页所属、已在本机注册的应用加到 Drel 应用页。",
+          "kind": "registeredApp",
+          "summary": "Registered app on the device",
+          "title": "当前网页须属于已注册应用",
+          "value": null
+        },
+        {
+          "detail": "体验室页面不属于任何应用：这里选一个已注册应用，以它的身份走宿主的添加流程；真实网页应用里的行为以示例应用为准。",
+          "kind": "other",
+          "summary": "Demo path inside the SDK Lab",
+          "title": "体验室里的演示路径",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作和准确的 origin；体验室页面由 Drel 担保，可以跳过。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest",
+          "title": "网页应用需先声明",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "界面与交互",
+        "events": [],
+        "examples": [],
+        "hostSupport": "Drel 1.5.0 系列",
+        "id": "addToHomeScreen",
+        "name": "添加到应用页",
+        "output": [
+          {
+            "description": "固定为 addToHomeScreen",
+            "name": "action",
+            "options": [
+              "addToHomeScreen"
+            ],
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "被添加的应用标识",
+            "name": "appId",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "被添加的应用名称",
+            "name": "name",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "应用的离线包版本",
+            "name": "version",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "added 新加入应用页；alreadyPresent 已在应用页",
+            "name": "result",
+            "options": [
+              "added",
+              "alreadyPresent"
+            ],
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "以后更快打开这个应用",
+            "description": "展示给用户的理由",
+            "name": "reason",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "returns": "应用加入 Drel 应用页；data：action · appId · name · version · result（added / alreadyPresent）",
+        "summary": "把已注册应用添加到 Drel 应用页。",
+        "symbol": "addToHomeScreen",
+        "usage": "await window.BarkBridge.callNative('addToHomeScreen', { reason: '以后更快打开这个应用' });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "always",
+      "en": {
+        "category": "Device & sensors",
+        "events": {
+          "timestamp": "Device timestamp",
+          "x": "X axis",
+          "y": "Y axis",
+          "z": "Z axis"
+        },
+        "hostSupport": "Drel 1.5.0 (130)+",
+        "name": "Motion sensors",
+        "output": {
+          "interval": "Actual interval in seconds",
+          "status": "Stream status"
+        },
+        "parameters": {
+          "action": "Stream operation",
+          "interval": "Sample interval in seconds"
+        },
+        "returns": "Listen for bark_onAccelerometerChange or bark_onGyroscopeChange. Stop the corresponding stream when the user leaves.",
+        "summary": "Subscribe to gyroscope or accelerometer samples in the foreground.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "模拟器没有陀螺仪和加速度计，调用会返回 Gyroscope not available 或 Accelerometer not available。",
+          "kind": "realDevice",
+          "summary": "Physical device (not the simulator)",
+          "title": "需要真机",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest + Drel consent",
+          "title": "网页应用需先声明并授权",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "设备与传感器",
+        "events": [
+          {
+            "description": "X 轴角速度",
+            "name": "x",
+            "required": true,
+            "type": "number"
+          },
+          {
+            "description": "Y 轴角速度",
+            "name": "y",
+            "required": true,
+            "type": "number"
+          },
+          {
+            "description": "Z 轴角速度",
+            "name": "z",
+            "required": true,
+            "type": "number"
+          },
+          {
+            "description": "设备时间戳",
+            "name": "timestamp",
+            "required": true,
+            "type": "number"
+          }
+        ],
+        "examples": [
+          {
+            "id": "gyro-charge",
+            "name": "陀螺充能",
+            "path": "/lab/examples/gyro-charge/v1/index.html"
+          },
+          {
+            "id": "motion-compass",
+            "name": "旋转指针",
+            "path": "/lab/examples/motion-compass/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.0 (130) 起",
+        "id": "sensors",
+        "name": "陀螺仪与加速度计",
+        "output": [
+          {
+            "description": "started 或 stopped",
+            "name": "status",
+            "options": [
+              "started",
+              "stopped"
+            ],
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "实际采样间隔（秒）",
+            "name": "interval",
+            "required": true,
+            "type": "number"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "startGyroscope",
+            "description": "要执行的子操作",
+            "name": "action",
+            "options": [
+              "startAccelerometer",
+              "stopAccelerometer",
+              "startGyroscope",
+              "stopGyroscope"
+            ],
+            "required": true,
+            "type": "enum"
+          },
+          {
+            "defaultValue": "0.1",
+            "description": "采样间隔（秒）",
+            "name": "interval",
+            "required": true,
+            "type": "number"
+          }
+        ],
+        "returns": "onAccelerometerChange / onGyroscopeChange 事件；结束时调用对应 stop。",
+        "summary": "订阅加速度计或陀螺仪数据流。",
+        "symbol": "sensors",
+        "usage": "window.addEventListener('bark_onGyroscopeChange', ({ detail }) => {\n  const { x, y, z } = detail;\n});\nawait window.BarkBridge.callNative('sensors', {\n  action: 'startGyroscope',\n  interval: 0.05\n});",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "always",
+      "en": {
+        "category": "Device & sensors",
+        "events": {
+          "level": "Normalized level from 0 to 1"
+        },
+        "hostSupport": "TestFlight 1.5.2 (138) (documented)",
+        "name": "Microphone level",
+        "output": {
+          "fps": "Actual update frequency",
+          "message": "Host response"
+        },
+        "parameters": {
+          "action": "Stream operation",
+          "fps": "Updates per second, 1–30",
+          "sensitivity": "Sensitivity, 0–20"
+        },
+        "returns": "Listen for bark_onAudioLevelChange. Stop the stream with the stop action when the page closes.",
+        "summary": "Read a normalized microphone level between 0 and 1. No raw audio or recording is returned.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "点「允许」后开始采集；点「不允许」后要到系统设置里重新开启。",
+          "kind": "systemPermission",
+          "summary": "iOS permission: Microphone",
+          "title": "首次点击弹出麦克风授权",
+          "value": "microphone"
+        },
+        {
+          "detail": "切到后台、锁屏或被来电打断时会自动停止，回到页面后需要重新开始。",
+          "kind": "other",
+          "summary": "Foreground only",
+          "title": "仅在前台采集",
+          "value": null
+        },
+        {
+          "detail": "必须由页面上的点击触发；页面加载后自动调用会被拒绝。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要用户点击",
+          "value": null
+        },
+        {
+          "detail": "在自己的网页应用里调用，要先在签名清单的 capabilities_v2 里声明这个动作，首次调用会弹出 Drel 的授权面板；体验室页面由 Drel 担保，不弹面板。",
+          "kind": "other",
+          "summary": "Declared in the signed manifest + Drel consent",
+          "title": "网页应用需先声明并授权",
+          "value": null
+        },
+        {
+          "detail": "1.5.2 (138) 起的 TestFlight 和 1.5.4 起的 App Store 版本提供；更早的版本返回「未开放」。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.2 (138)",
+          "title": "需要 Drel 1.5.2 (138) 及以上",
+          "value": "1.5.2 (138)"
+        }
+      ],
+      "swift": {
+        "category": "设备与传感器",
+        "events": [
+          {
+            "description": "0–1 的音量值",
+            "name": "level",
+            "required": true,
+            "type": "number"
+          }
+        ],
+        "examples": [
+          {
+            "id": "sound-meter",
+            "name": "音量条",
+            "path": "/lab/examples/sound-meter/v1/index.html"
+          }
+        ],
+        "hostSupport": "TestFlight 1.5.2 (138) 起有记录",
+        "id": "audioLevel",
+        "name": "麦克风音量",
+        "output": [
+          {
+            "description": "宿主返回的说明",
+            "name": "message",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "实际回调频率",
+            "name": "fps",
+            "required": true,
+            "type": "integer"
+          }
+        ],
+        "parameters": [
+          {
+            "description": "要执行的子操作",
+            "name": "action",
+            "options": [
+              "start",
+              "stop",
+              "setSensitivity"
+            ],
+            "required": true,
+            "type": "enum"
+          },
+          {
+            "defaultValue": "30",
+            "description": "回调频率，1–30",
+            "name": "fps",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "defaultValue": "5",
+            "description": "灵敏度，0–20",
+            "name": "sensitivity",
+            "required": false,
+            "type": "number"
+          }
+        ],
+        "returns": "onAudioLevelChange 事件，level 为 0–1；离开时用 action: stop。",
+        "summary": "订阅实时麦克风音量，只返回 0–1 的音量值。",
+        "symbol": "audioLevel",
+        "usage": "await window.BarkBridge.callNative('audioLevel', { action: 'start', fps: 30 });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "capability",
+      "en": {
+        "category": "Device & sensors",
+        "hostSupport": "Drel 1.5.9 (183)+",
+        "name": "Bluetooth",
+        "output": {
+          "available": "Whether Bluetooth is available",
+          "state": "Adapter state"
+        },
+        "parameters": {
+          "action": "Adapter or scan operation"
+        },
+        "returns": "getState can initially report unknown. Watch bark_onBluetoothStateChange and bark_onBluetoothDeviceFound. End scanning with stopScan.",
+        "summary": "Read the adapter state and scan for nearby Bluetooth Low Energy devices.",
+        "version": "Bridge 1.0"
+      },
+      "preconditions": [
+        {
+          "detail": "1.5.9 (183) 起提供；更早的版本返回「未开放」。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.9 (183)",
+          "title": "需要 Drel 1.5.9 (183) 及以上",
+          "value": "1.5.9 (183)"
+        },
+        {
+          "detail": "模拟器没有蓝牙硬件，状态会返回 unsupported 或 unknown；扫描附近设备要用真机。",
+          "kind": "realDevice",
+          "summary": "Physical device (not the simulator)",
+          "title": "需要真机",
+          "value": null
+        },
+        {
+          "detail": "iOS 会询问是否允许使用蓝牙；拒绝后要到「设置 → 隐私与安全性 → 蓝牙」里重新允许。",
+          "kind": "systemPermission",
+          "summary": "iOS permission: Bluetooth",
+          "title": "首次调用弹出蓝牙授权",
+          "value": "bluetooth"
+        }
+      ],
+      "swift": {
+        "category": "设备与传感器",
+        "events": [],
+        "examples": [],
+        "hostSupport": "Drel 1.5.9 (183) 起",
+        "id": "bluetooth",
+        "name": "蓝牙",
+        "output": [
+          {
+            "description": "蓝牙是否可用",
+            "name": "available",
+            "required": true,
+            "type": "boolean"
+          },
+          {
+            "description": "系统蓝牙状态",
+            "name": "state",
+            "options": [
+              "poweredOn",
+              "poweredOff",
+              "unauthorized",
+              "unknown",
+              "resetting",
+              "unsupported",
+              "unavailable"
+            ],
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "description": "要执行的子操作",
+            "name": "action",
+            "options": [
+              "getState",
+              "startScan",
+              "stopScan"
+            ],
+            "required": true,
+            "type": "enum"
+          }
+        ],
+        "returns": "data.available · data.state；扫描时收到 onBluetoothDeviceFound（name · rssi · id）",
+        "summary": "读取系统蓝牙状态，扫描附近的低功耗设备。",
+        "symbol": "bluetooth",
+        "usage": "await window.BarkBridge.callNative('bluetooth', { action: 'getState' });",
+        "version": "Bridge 1.0"
+      }
+    },
+    {
+      "access": "capability",
+      "en": {
+        "category": "Media & preview",
+        "hostSupport": "Drel 1.5.9+",
+        "name": "Screenshot & annotation",
+        "output": {
+          "height": "Height in pixels",
+          "lossless": "Whether encoding is lossless",
+          "merged": "Composite with notes under the image, if available",
+          "mime": "Media type",
+          "notes": "Numbered text notes with normalized coordinates",
+          "original": "Unannotated original, if available",
+          "size": "Bytes",
+          "url": "Temporary image URL",
+          "width": "Width in pixels"
+        },
+        "parameters": {
+          "edit": "Open the annotation editor",
+          "format": "Output format",
+          "maxDimension": "Longest side in pixels, 0 keeps the original size",
+          "notes": "From build 186, choose a composite, separate notes, both or neither",
+          "quality": "0–1. A value of 1 gives lossless WebP or PNG",
+          "scope": "Whole screen or web page"
+        },
+        "returns": "The response exposes fields at the top level. Cancellation returns status cancelled. The notes, merged and original fields require 1.5.9 build 186 or later.",
+        "summary": "Capture a screen or web page and optionally let the user annotate it before returning it.",
+        "version": "Capture v1"
+      },
+      "preconditions": [
+        {
+          "detail": "1.5.9 起提供；更早的版本返回「未开放」。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.9",
+          "title": "需要 Drel 1.5.9 及以上",
+          "value": "1.5.9"
+        },
+        {
+          "detail": "编号说明（notes 参数、merged / original 字段）从这里起提供；更早的 1.5.9 只交回 url，忽略 notes。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.9 (186)",
+          "title": "需要 Drel 1.5.9 (186) 及以上",
+          "value": "1.5.9 (186)"
+        },
+        {
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "kind": "other",
+          "summary": "Capability declared in the signed manifest",
+          "title": "网页应用需先声明能力",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "图片与网页",
+        "events": [],
+        "examples": [
+          {
+            "id": "spot-the-bug",
+            "name": "找不同",
+            "path": "/lab/examples/spot-the-bug/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.9 起",
+        "id": "captureScreenshot",
+        "name": "截图标注",
+        "output": [
+          {
+            "description": "图片的临时 URL",
+            "name": "url",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "MIME 类型",
+            "name": "mime",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "字节数",
+            "name": "size",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "description": "像素宽",
+            "name": "width",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "description": "像素高",
+            "name": "height",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "description": "是否无损",
+            "name": "lossless",
+            "required": true,
+            "type": "boolean"
+          },
+          {
+            "description": "[{index, text, x, y}]：写了字的编号说明，x/y 是圆心相对位置 0–1；没写的不在里面",
+            "name": "notes",
+            "required": false,
+            "type": "array"
+          },
+          {
+            "description": "说明排在截图下方的合成图（同 url 的字段）；没有说明或 notes 不是 both/image 时为 null",
+            "name": "merged",
+            "required": false,
+            "type": "object"
+          },
+          {
+            "description": "无标注的原图（同 url 的字段）；edit 为 false 或 notes 为 none 时为 null",
+            "name": "original",
+            "required": false,
+            "type": "object"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "screen",
+            "description": "screen = 整个手机屏幕（默认）；page = 仅当前网页",
+            "name": "scope",
+            "options": [
+              "screen",
+              "page"
+            ],
+            "required": false,
+            "type": "enum"
+          },
+          {
+            "defaultValue": "true",
+            "description": "截图后进入标注界面",
+            "name": "edit",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "defaultValue": "webp",
+            "description": "输出格式",
+            "name": "format",
+            "options": [
+              "webp",
+              "jpeg",
+              "png"
+            ],
+            "required": false,
+            "type": "enum"
+          },
+          {
+            "defaultValue": "1",
+            "description": "0–1；webp/png 为 1 时无损",
+            "name": "quality",
+            "required": false,
+            "type": "number"
+          },
+          {
+            "defaultValue": "0",
+            "description": "最长边像素，0 = 原始尺寸",
+            "name": "maxDimension",
+            "options": [
+              "0",
+              "1280",
+              "1920",
+              "2560"
+            ],
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "defaultValue": "both",
+            "description": "编号说明怎么交回：both = 合成图 + 文本；image = 只要合成图；separate = 只要文本；none = 都不要（1.5.9 build 186 起，更早的版本忽略）",
+            "name": "notes",
+            "options": [
+              "both",
+              "image",
+              "separate",
+              "none"
+            ],
+            "required": false,
+            "type": "enum"
+          }
+        ],
+        "returns": "字段在顶层（没有 success / data 包裹）：临时 URL（wbk-blob://）、尺寸、大小、格式与是否无损；notes = 写了字的编号说明，merged = 说明排在图下的合成图，original = 无标注原图（后三者 1.5.9 build 186 起）；取消时 status: cancelled",
+        "summary": "截取当前手机屏幕，标注后交回页面；默认 WebP 无损；编号旁写的说明随图一起交回。",
+        "symbol": "captureScreenshot",
+        "usage": "await window.BarkBridge.callNative('captureScreenshot', { scope: 'screen', edit: true, format: 'webp', quality: 1, notes: 'both' });",
+        "version": "Capture v1"
+      }
+    },
+    {
+      "access": "capability",
+      "en": {
+        "category": "Media & preview",
+        "hostSupport": "Drel 1.5.8+",
+        "name": "Pick an image",
+        "output": {
+          "files": "Image files",
+          "taskId": "Task identifier"
+        },
+        "parameters": {
+          "format": "Output format",
+          "maxCount": "Library selection, 1–9 images",
+          "maxDimension": "Longest side in pixels",
+          "source": "Image source"
+        },
+        "returns": "Each file in data.files contains a temporary URL, dimensions, size and expiry.",
+        "summary": "Choose photos from the library or take a picture and compress it on the device.",
+        "version": "Media Pick v1"
+      },
+      "preconditions": [
+        {
+          "detail": "1.5.8 起提供；更早的版本返回「未开放」。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.8",
+          "title": "需要 Drel 1.5.8 及以上",
+          "value": "1.5.8"
+        },
+        {
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "kind": "other",
+          "summary": "Capability declared in the signed manifest",
+          "title": "网页应用需先声明能力",
+          "value": null
+        },
+        {
+          "detail": "source 为 library 时用系统相册选择器，不需要权限；source 为 camera 时首次会弹出相机授权。",
+          "kind": "systemPermission",
+          "summary": "iOS permission: Camera",
+          "title": "拍照时需要相机权限",
+          "value": "camera"
+        },
+        {
+          "detail": "模拟器没有摄像头，source 为 camera 时返回不可用；相册选图在模拟器上可以体验。",
+          "kind": "realDevice",
+          "summary": "Physical device (not the simulator)",
+          "title": "拍照需要真机",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "图片与网页",
+        "events": [],
+        "examples": [
+          {
+            "id": "image-compress",
+            "name": "图片压缩对比",
+            "path": "/lab/examples/image-compress/v1/index.html"
+          }
+        ],
+        "hostSupport": "Drel 1.5.8 起",
+        "id": "pickImage",
+        "name": "选择图片 / 拍照",
+        "output": [
+          {
+            "description": "图片文件列表",
+            "name": "files",
+            "required": true,
+            "type": "array"
+          },
+          {
+            "description": "本次任务标识",
+            "name": "taskId",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "library",
+            "description": "来源",
+            "name": "source",
+            "options": [
+              "library",
+              "camera"
+            ],
+            "required": false,
+            "type": "enum"
+          },
+          {
+            "defaultValue": "1",
+            "description": "相册 1–9",
+            "name": "maxCount",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "defaultValue": "1920",
+            "description": "最长边像素",
+            "name": "maxDimension",
+            "options": [
+              "0",
+              "1280",
+              "1920",
+              "2560"
+            ],
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "defaultValue": "jpeg",
+            "description": "输出格式",
+            "name": "format",
+            "options": [
+              "jpeg",
+              "png",
+              "heic",
+              "webp"
+            ],
+            "required": false,
+            "type": "enum"
+          }
+        ],
+        "returns": "data.files[]：临时 URL、尺寸、大小和过期时间",
+        "summary": "从相册选图或拍照，在本机压缩。",
+        "symbol": "pickImage",
+        "usage": "await window.BarkBridge.callNative('pickImage', { source: 'library', maxCount: 1, maxDimension: 1920, format: 'jpeg' });",
+        "version": "Media Pick v1"
+      }
+    },
+    {
+      "access": "capability",
+      "en": {
+        "category": "Media & preview",
+        "hostSupport": "Drel 1.5.8+",
+        "name": "Pick a video",
+        "output": {
+          "files": "Video files",
+          "taskId": "Task identifier"
+        },
+        "parameters": {
+          "format": "Output format",
+          "maxFPS": "Frame rate limit",
+          "preset": "Export preset",
+          "trimDuration": "Duration to keep in seconds"
+        },
+        "returns": "Read temporary URLs, duration, dimensions, frame rate and expiry from data.files.",
+        "summary": "Select one video and export a compressed MP4 on the device.",
+        "version": "Media Pick v1"
+      },
+      "preconditions": [
+        {
+          "detail": "1.5.8 起提供；更早的版本返回「未开放」。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.8",
+          "title": "需要 Drel 1.5.8 及以上",
+          "value": "1.5.8"
+        },
+        {
+          "detail": "在自己的网页应用里调用，要在签名清单的 capabilities 里声明对应能力并经用户授权；体验室页面由 Drel 担保。",
+          "kind": "other",
+          "summary": "Capability declared in the signed manifest",
+          "title": "网页应用需先声明能力",
+          "value": null
+        },
+        {
+          "detail": "从系统相册选择器里挑一条视频；相册是空的就先拍一条或导入一段。",
+          "kind": "other",
+          "summary": "A video in the photo library",
+          "title": "相册里要有视频",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "图片与网页",
+        "events": [],
+        "examples": [],
+        "hostSupport": "Drel 1.5.8 起",
+        "id": "pickVideo",
+        "name": "选择视频",
+        "output": [
+          {
+            "description": "视频文件列表",
+            "name": "files",
+            "required": true,
+            "type": "array"
+          },
+          {
+            "description": "本次任务标识",
+            "name": "taskId",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "p1080",
+            "description": "导出预设",
+            "name": "preset",
+            "options": [
+              "highest",
+              "p1080",
+              "p720"
+            ],
+            "required": false,
+            "type": "enum"
+          },
+          {
+            "description": "帧率上限",
+            "name": "maxFPS",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "description": "保留时长（秒）",
+            "name": "trimDuration",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "defaultValue": "mp4",
+            "description": "输出格式",
+            "name": "format",
+            "options": [
+              "mp4"
+            ],
+            "required": false,
+            "type": "enum"
+          }
+        ],
+        "returns": "data.files[]：临时 URL、时长、宽高、帧率和过期时间",
+        "summary": "从相册选 1 条视频，在本机导出压缩为 MP4。",
+        "symbol": "pickVideo",
+        "usage": "await window.BarkBridge.callNative('pickVideo', { preset: 'p1080', maxFPS: 30 });",
+        "version": "Media Pick v1"
+      }
+    },
+    {
+      "access": "module",
+      "en": {
+        "category": "Media & preview",
+        "hostSupport": "Verified in QA",
+        "name": "Web preview",
+        "output": {
+          "status": "Presentation result"
+        },
+        "parameters": {
+          "presentation": "Presentation style",
+          "title": "Optional title",
+          "url": "Fresh, single-use preview link"
+        },
+        "returns": "Provide the button, grant request and browser fallback. A preview exposes ready, closed and close().",
+        "summary": "Open a page in a native sheet or fullscreen preview through the separate DrelWebPreview module.",
+        "version": "JS module v1"
+      },
+      "preconditions": [
+        {
+          "detail": "1.5.8 起随 Drel 提供；更早的版本和普通浏览器里 getCapabilities 返回 unavailable。",
+          "kind": "hostBuild",
+          "summary": "Drel ≥ 1.5.8 (172)",
+          "title": "需要 Drel 1.5.8 (172) 及以上",
+          "value": "1.5.8 (172)"
+        },
+        {
+          "detail": "调用页必须来自 https://vot.19930810.xyz:8443，且本机已注册 VOT 应用；其他网页得到 unavailable。",
+          "kind": "registeredApp",
+          "summary": "Registered app on the device",
+          "title": "仅对 VOT 开放",
+          "value": null
+        },
+        {
+          "detail": "按钮要带 data-drel-web-preview 属性并由用户点击；一次点击只在 10 秒内授权一次打开。",
+          "kind": "userGesture",
+          "summary": "User tap",
+          "title": "需要点击带标记的按钮",
+          "value": null
+        },
+        {
+          "detail": "预览页从网络加载，加载失败会关闭并返回 failed，可按文档降级到 iframe。",
+          "kind": "network",
+          "summary": "Network",
+          "title": "需要联网",
+          "value": null
+        },
+        {
+          "detail": "只接受 https://p-<32 位十六进制>.vot.19930810.xyz:8443/__grant?t=… 形式的地址，普通网址返回 blocked。",
+          "kind": "other",
+          "summary": "One-time grant URL only",
+          "title": "URL 必须是一次性授权地址",
+          "value": null
+        }
+      ],
+      "swift": {
+        "category": "图片与网页",
+        "events": [],
+        "examples": [],
+        "hostSupport": "隔离 QA 已验证",
+        "id": "open-web-preview",
+        "name": "网页预览",
+        "output": [
+          {
+            "description": "打开结果",
+            "name": "status",
+            "options": [
+              "opened",
+              "busy",
+              "indeterminate",
+              "unavailable",
+              "blocked",
+              "gestureRequired"
+            ],
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "parameters": [
+          {
+            "defaultValue": "https://drel.app/lab/examples/gyro-charge/v1/index.html",
+            "description": "要预览的网页地址",
+            "name": "url",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "defaultValue": "sheet",
+            "description": "展示方式",
+            "name": "presentation",
+            "options": [
+              "sheet",
+              "fullscreen"
+            ],
+            "required": false,
+            "type": "enum"
+          },
+          {
+            "description": "标题（可选）",
+            "name": "title",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "returns": "能力查询返回协议及宿主构建；打开后返回 ready / closed / close()。",
+        "summary": "在原生半屏或全屏预览中打开网页。",
+        "symbol": "DrelWebPreview.open()",
+        "usage": "import { DrelWebPreview } from './drel-web-preview.v1.js';\nconst caps = await DrelWebPreview.getCapabilities();\nbutton.setAttribute(DrelWebPreview.triggerAttribute, '');\nbutton.addEventListener('click', async () => {\n  if (!caps.available) return openIframe();\n  const { url } = await requestFreshGrant();\n  await DrelWebPreview.open({ url, presentation: 'sheet' });\n});",
+        "version": "独立 JS 模块 v1"
+      }
+    },
+    {
+      "access": "runtime",
+      "en": {
+        "category": "Runtime",
+        "hostSupport": "Check host support",
+        "name": "Runtime information",
+        "output": {
+          "appVersion": "Drel version",
+          "bridgeVersion": "Bridge protocol version",
+          "buildNumber": "Build number",
+          "isOfflinePackage": "Running from a local package"
+        },
+        "returns": "Read the fields directly on window.DrelRuntime. This object can be absent outside Drel.",
+        "summary": "Check the app build, the Bridge protocol version and whether the current page runs from an installed package.",
+        "version": "Runtime fields"
+      },
+      "preconditions": [],
+      "swift": {
+        "category": "运行环境",
+        "events": [],
+        "examples": [],
+        "hostSupport": "最早版本待核实",
+        "id": "runtime",
+        "name": "运行环境",
+        "output": [
+          {
+            "description": "Drel 版本",
+            "name": "appVersion",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "Drel 构建号",
+            "name": "buildNumber",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "Bridge 协议版本",
+            "name": "bridgeVersion",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "是否运行在离线包",
+            "name": "isOfflinePackage",
+            "required": true,
+            "type": "boolean"
+          }
+        ],
+        "parameters": [],
+        "returns": "appVersion · buildNumber · bridgeVersion · isOfflinePackage",
+        "summary": "读取 App 版本、构建号、Bridge 版本和离线状态。",
+        "symbol": "DrelRuntime",
+        "usage": "const { appVersion, buildNumber, bridgeVersion, isOfflinePackage } = window.DrelRuntime ?? {};",
+        "version": "运行时字段"
+      }
+    },
+    {
+      "access": "query",
+      "en": {
+        "category": "Runtime",
+        "hostSupport": "App Store 1.5.4 (143)",
+        "name": "Capability discovery",
+        "output": {
+          "actions": "Snapshot indexed by action name",
+          "schemaVersion": "Snapshot version"
+        },
+        "returns": "Inspect data.actions by action name. Recheck after permission changes and handle errors from the actual action.",
+        "summary": "Check host support, declarations and permission states without opening a permission prompt.",
+        "version": "Response schema v1"
+      },
+      "preconditions": [],
+      "swift": {
+        "category": "运行环境",
+        "events": [],
+        "examples": [],
+        "hostSupport": "App Store 1.5.4 (143)",
+        "id": "getCapabilities",
+        "name": "能力查询",
+        "output": [
+          {
+            "description": "能力快照版本",
+            "name": "schemaVersion",
+            "options": [
+              "1"
+            ],
+            "required": true,
+            "type": "string"
+          },
+          {
+            "description": "按动作名索引的能力快照",
+            "name": "actions",
+            "required": true,
+            "type": "object"
+          }
+        ],
+        "parameters": [],
+        "returns": "data.schemaVersion · data.actions[动作名]",
+        "summary": "查询宿主开放范围及当前网页的声明和授权状态。",
+        "symbol": "getCapabilities",
+        "usage": "const result = await window.BarkBridge?.callNative('getCapabilities', {});\nconst actions = result?.success ? result.data.actions : {};",
+        "version": "响应 Schema v1"
+      }
+    }
+  ],
+  "schemaVersion": 1,
+  "swiftSHA256": "1db5a8cfe6faca1a910b769e506579cc69d3a6d0769a372117105d9fbcc3fa09"
+}
