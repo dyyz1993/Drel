@@ -49,11 +49,16 @@ final class FaviconLoader {
     }
 
     private func startOrJoinInflight(key: String, url: URL) async -> Data? {
+        let (task, owner) = taskForHost(key: key, url: url)
+        let result = await task.value
+        if owner { finish(key: key) }
+        return result
+    }
+
+    private func taskForHost(key: String, url: URL) -> (Task<Data?, Never>, Bool) {
         lock.lock()
-        if let running = inflight[key] {
-            lock.unlock()
-            return await running.value
-        }
+        defer { lock.unlock() }
+        if let running = inflight[key] { return (running, false) }
         let host = url.host.map { $0.lowercased() } ?? url.absoluteString
         let task = Task<Data?, Never> { [session] in
             let data = await Self.fetchFavicon(host: host, session: session)
@@ -62,13 +67,13 @@ final class FaviconLoader {
             return data
         }
         inflight[key] = task
-        lock.unlock()
+        return (task, true)
+    }
 
-        let result = await task.value
+    private func finish(key: String) {
         lock.lock()
+        defer { lock.unlock() }
         inflight.removeValue(forKey: key)
-        lock.unlock()
-        return result
     }
 
     static func cacheKey(for url: URL) -> String {
