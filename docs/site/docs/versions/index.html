@@ -111,9 +111,9 @@
                 </tr>
                 <tr>
                   <td>Native actions</td>
-                  <td><code>bridgeVersion: 2</code></td>
+                  <td><code>bridgeVersion: "1.0"</code></td>
                   <td><code>window.DrelRuntime.bridgeVersion</code></td>
-                  <td>Manifest v2 declared actions. <code>1</code> is the legacy bridge surface; <code>0</code> means no native surface at all.</td>
+                  <td>Bridge protocol version. Manifest v2 describes how apps declare actions. A host with the bridge disabled reports <code>"0"</code>.</td>
                 </tr>
                 <tr>
                   <td>Agent skill</td>
@@ -125,7 +125,7 @@
             </table>
           </div>
           <div class="docs-callout">
-            <strong>Version 0 is not "old", it is "closed".</strong> A <code>bridgeVersion</code> of <code>0</code> means the container exposes no native command surface. The Store build reached <code>2</code> in Drel 1.5.0; earlier 1.4.x builds expose <code>0</code>.
+            <strong>Check the actual bridge.</strong> A value of <code>"1.0"</code> identifies the current protocol. Only a compatible build, the right declaration and the user's permissions can make a specific action available. <a href="/docs/bridge/#getCapabilities">Check capabilities</a> and handle failures at call time.
           </div>
         </section>
 
@@ -148,7 +148,7 @@
                   <td>1.5.x</td>
                   <td>1</td>
                   <td>1</td>
-                  <td>2</td>
+                  <td>1.0 when enabled</td>
                   <td>Everything in 1.4.x, plus declared native actions, the permission center, and the grant ledger.</td>
                 </tr>
               </tbody>
@@ -159,7 +159,7 @@
 
 const hasContainer   = Number(runtime?.containerVersion ?? 0) >= 1;
 const hasOffline     = Number(runtime?.offlinePackageVersion ?? 0) >= 1;
-const hasNativeOps   = Number(runtime?.bridgeVersion ?? 0) >= 2;
+const hasNativeOps   = typeof window.BarkBridge?.callNative === 'function';
 const isOfflinePkg   = runtime?.isOfflinePackage === true;</pre>
           <p>Feature-detect each capability separately. A page must keep working in a plain browser, so treat every one of these as an enhancement rather than a requirement.</p>
         </section>

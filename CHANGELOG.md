@@ -18,11 +18,193 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+### Fixed
+
+- A stored content that is still downloading is no longer lost when the
+  message is closed. The detail screen cancelled the download with itself, so
+  on a slow link — where a 22 KB Markdown is 29 KB on the wire and takes
+  longer than a user waits — opening the message again started the download
+  over and it never finished (seen on 2027-01-01: an iPhone 13 made three
+  attempts in thirty seconds, the first two cancelled by the app seven and
+  two seconds in). The download now belongs to the loader: a screen opened
+  while it is under way joins it, it goes on after the first screen is
+  closed, and what it fetched is kept for the next time.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [stored content download](docs/testing/results/stored-content-download-resume.md)
+
+## [1.5.11] — 2027-01-01
+
+### Added
+
+- The "where it goes" figure is now a click-to-play animation instead of a
+  sequence diagram: one row of stations (your script or your AI assistant →
+  your Worker → Apple → your iPhone), a token tag that Drel hands the Worker
+  and that rides with the message to Apple, and a second journey for
+  publishing an app through MCP and downloading it from the Worker. Drel sits
+  below the Worker, marked "issues tokens only". The self-hosted page shows
+  it under the one-click button in English and Chinese; the Worker's own
+  pairing page shows it below the pairing form from the two files the Worker
+  carries; the pairing page after the authorization loads the site's copy.
+  The developer-facing key-and-trust diagram ("Where every key lives") is
+  redrawn for the private Cloudflare gateway.
+  — Scope: `Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- A private Cloudflare gateway delivers to Apple itself. The official API
+  hands it the hourly APNs provider token (`GET /managed-push/apns-token`,
+  minted once per 50 minutes for the whole fleet); the gateway seals the
+  message in the owner's Worker, keeps the device token there, and sends the
+  envelope straight to APNs. A message, a recipient or a device token no
+  longer reaches `api.drel.app`. Gateways deployed before this keep
+  forwarding through the official relay; `DREL_MANAGED_RELAY=1` asks for
+  that on purpose (ADR-0007). The Go relay takes the same route with
+  `DREL_APNS_TOKEN_URL` set and no `.p8` on the host; its `/health` now
+  says `apnsDelivery: "token"` or `"key"`.
+  — Scope: `Gateway, Server, Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- A private Cloudflare gateway stores long push content. `POST /push` takes
+  an optional `content` — a markdown text, an HTML document or a zip
+  package — seals it to the phone's key, keeps the envelope in the gateway
+  and delivers a notification whose payload carries a `contentRef` instead
+  of the text; the phone will fetch `GET /api/v1/content/{id}` with the
+  pairing's reader token when the message is opened (ADR-0008). A sender
+  who seals the notification themselves stores the content first with
+  `POST /self-hosted/content`. One content is at most 8 MiB by default and
+  the gateway keeps at most 200 MiB; retention and both limits are settings
+  (`DREL_CONTENT_*`). Deleting a pairing deletes its content, and a
+  notification Apple refuses takes its content with it. The official
+  channel continues to support short notifications only.
+  — Scope: `Gateway` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The Go relay stores long push content under the same contract. `POST /push`
+  takes `content` or a `contentRef` this device owns, `POST /self-hosted/content`
+  stores for a sender who seals the notification themselves, and
+  `GET /api/v1/content/{id}?reader=` serves the sealed envelope. The reader
+  token is issued with each registration; a phone paired before this release
+  has none, and a push with content for it is refused with `409` until it
+  pairs again. Limits and retention are `DREL_CONTENT_*` settings (64 MiB per
+  content, 1 GiB in all, 30 days until fetched, 7 days after); the envelopes
+  live under `DREL_DATA_DIR/content` and survive a restart. `serverVersion`
+  is `2026.12.31-go-stored-content`.
+  — Scope: `Server` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The app opens stored content. A message that carries a `contentRef` keeps
+  the reference with it; opening it fetches `GET /api/v1/content/{id}?reader=…`
+  from the configured self-hosted gateway with this phone's reader token
+  (kept in the configuration since the Go relay issues it with the
+  registration; riding in the catalog path for a Cloudflare private
+  gateway), opens the envelope with the phone's key, checks the id, kind,
+  length and SHA-256 against what the notification announced, and keeps the
+  result under Application Support, so the message opens offline from then
+  on. Markdown and HTML render in the detail page's web view; a package is
+  unpacked into its own directory under the rules a published offline app
+  follows — at most 256 entries and 64 MiB, no absolute paths, `..` or
+  symlinks, the catalog's file types — and opens from there behind a button,
+  with no bridge to the app. A message that cannot be fetched yet says it
+  needs a connection and offers to retry; one the gateway no longer has says
+  so. What the phone keeps follows its messages: a deleted message takes its
+  content with it, and at most 256 MiB are kept, the oldest first.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [stored content in the app](docs/testing/results/stored-content-app.md)
+
+### Fixed
+
+- The browser diagnostic overlay is compiled only in Debug builds. The
+  archive and export checks now reject the overlay and stored-content test
+  seed in distribution binaries.
+  — Scope: `App, Bridge` — Verified: `manual` —
+  Evidence: [docs/release/1.5.11/verification-189.md](docs/release/1.5.11/verification-189.md)
+
+- The Store build now observes inbox deletions so the local copy of stored
+  content can be removed when the last reference is deleted. Downloads
+  stop when the response exceeds the limit.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [Store and simulator checks](docs/release/1.5.11/verification-189.md)
+
+- Message updates and withdrawals stay in their source channel. Deleting
+  a group now targets the messages selected when the dialog opened.
+  — Scope: `App, Push` — Verified: `simulator` —
+  Evidence: [integration verification](docs/verification/architecture-refactor-mac.md)
+
+- Choosing the second story of the "where it goes" figure left the highlight
+  on the first tab: the stage changed, and the selected tab — which the
+  highlight is drawn from — did not. It is set with the story now. The
+  self-hosted page and the one-click callback page take the fix with the
+  site; a gateway's own pairing page carries the copy it was deployed with
+  and takes it at its next deployment. A browser check
+  (`tools/verify-site-flow.mjs`) chooses every story, returns to the first
+  and switches the language, and reads which tab is selected and which one
+  is highlighted.
+  — Scope: `Website` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The private Cloudflare gateway's wrangler build, broken since the
+  click-to-play figure landed: the command copies the figure's script and
+  stylesheet from the site, and went two directories up from the template
+  instead of three, so `wrangler dev`, `wrangler deploy` and the Deploy
+  button stopped at the copy. Nothing in CI ran the build; the gateway's own
+  tests now run in the Repository Conventions job together with a test that
+  runs the build from the template directory and checks both files arrive.
+  — Scope: `Gateway` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The two simulator suites no longer run on every pull request: they are
+  opt-in with the `ui-tests` label and still run on main. On 2026-12-31 the
+  suites of three pull requests held it for hours while those checks — a
+  few minutes of work each — waited 75 minutes and more; a job cancelled
+  while queued cannot be re-run on its own, so the only way through was to
+  cancel whole runs.
+  — Scope: `CI` — Verified: `none` —
+  Evidence: [the workflow](.github/workflows/ci.yml)
+
+- The one-click Cloudflare deployment fixes the two faults that stopped it on
+  2026-12-30 and names the cause of any failure. The Pages Function sent
+  `redirect: "error"`, which the production runtime refuses without a
+  compatibility flag, so the token exchange threw before any request left;
+  it now sends `redirect: "manual"` and needs no flag. A refusal whose body is
+  not JSON reads as the missing permission instead of "cannot confirm the
+  result", and any other fault is logged with the stage it stopped at. The
+  route itself now runs in workerd with the production settings in the
+  Repository Conventions job, where it had only ever run under Node. The
+  deploy README records which OAuth scope uploads a Worker
+  (`workers-scripts.write`) and how to register it, since the console's
+  picker does not list it.
+  — Scope: `Website, Server` — Verified: `server-test` —
+  Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
+
+- The Worker deploy workflow compares the live `/health` version with the
+  `DREL_EDGE_VERSION` of the commit it deploys instead of a literal that had
+  stayed at its 2026-12-25 value; since #197 every deploy had succeeded and
+  then failed this check before its route checks ran. The version is bumped
+  to `2027.01.01-approval-id`, which also records that the approval-ID fix
+  (request IDs are percent-decoded on every approval route) is live.
+  — Scope: `Server` — Verified: `server-test` —
+  Evidence: [edge version check](docs/testing/results/edge-version-check.md)
+
+- Seven site pages that carried no icon link (`/launch/`, `/docs/zh/`, the
+  lab page and four test pages) declare the site icon, so a browser stops
+  asking for a `/favicon.ico` that does not exist, and the Chinese developer
+  guide states the current release status instead of calling 1.5.5 "in
+  review". A browser check (`tools/verify-site-pages.mjs`) now reads the
+  Bridge API reference, the offline packages reference, the self-hosted
+  guide and the docs index pages on the built site in the Repository
+  Conventions job: each must mount without a load error, a console error or
+  horizontal overflow at 390 and 1280, the Bridge search must narrow its
+  catalog and the language toggle must translate the stored-content guide.
+  — Scope: `Website, CI` — Verified: `manual` —
+  Evidence: [site reference pages](docs/testing/results/site-reference-pages.md)
+
+## [1.5.10] — 2026-12-30
+
 ### Added
 
 - One QR confirmation connects a private Cloudflare push channel and signed app
   gateway. A device-scoped MCP tool publishes offline HTML bundles for installation
-  after confirmation on iPhone.
+  after confirmation on iPhone. The pairing page can retry on the original
+  gateway and publish a sample offline checklist without an AI client.
   — Scope: `App, Gateway, Push, Server, Website` — Verified: `server-test` —
   Evidence: [private offline app verification](docs/testing/results/private-offline-apps.md)
 

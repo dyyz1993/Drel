@@ -425,7 +425,7 @@ final class PWAPermissionCenterViewController: UIViewController {
             actionButton.setTitleColor(ThemeTokens.Color.textTertiary, for: .normal)
             actionButton.isEnabled = false
         }
-        actionButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 0)
+        actionButton.setContentPadding(vertical: 6, leading: 10, trailing: 0)
 
         let row0 = UIStackView(arrangedSubviews: [iconContainer, textColumn, actionButton])
         row0.axis = .horizontal
@@ -500,7 +500,7 @@ final class PWAPermissionCenterViewController: UIViewController {
     }
 
     @objc private func revokeAllTapped() {
-        guard let subject = currentSubject() else { return }
+        guard currentSubject() != nil else { return }
         presentRevokeConfirm(
             title: "撤销全部授权？",
             message: "将撤销该应用全部 WebBridgeKit 授权；iOS 系统权限保持不变。"

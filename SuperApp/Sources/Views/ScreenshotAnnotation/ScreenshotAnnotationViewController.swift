@@ -243,6 +243,15 @@ final class ScreenshotAnnotationViewController: UIViewController {
         toastLabel.frame = CGRect(x: 15, y: 0, width: size.width - 30, height: size.height)
         toastGlass.isHidden = false
         toastTimer?.invalidate()
+        #if DEBUG && !DREL_CONTAINER_ONLY
+        // A slow accessibility snapshot can arrive after this transient view is hidden.
+        // Only the two UI tests checking hint content opt in. Timed dismissal is tested separately.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains(ScreenshotAnnotationDebugLaunch.argument),
+           arguments.contains("--ui-testing"), arguments.contains("--annotation-test-keep-toast") {
+            return
+        }
+        #endif
         toastTimer = Timer.scheduledTimer(withTimeInterval: 1.7, repeats: false) { [weak self] _ in
             self?.toastGlass.isHidden = true
         }
@@ -456,7 +465,7 @@ enum ScreenshotAnnotationDebugLaunch {
             } else {
                 name = "cancelled"
             }
-            showResult(name)
+            Task { @MainActor in showResult(name) }
         }
         // Only an identifier: making the container itself an accessibility
         // element would hide every button inside it from UI automation.

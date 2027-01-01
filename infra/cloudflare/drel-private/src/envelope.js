@@ -31,10 +31,11 @@ export function isEnvelope(value) {
   }
 }
 
-export async function seal(publicKey, payload) {
+// A notification lives an hour; stored content (ADR-0008) lives as long as the
+// gateway keeps it, and takes the id it is stored under as its messageID.
+export async function seal(publicKey, payload, { lifetime = 3600, messageID = crypto.randomUUID() } = {}) {
   const createdAt = Math.floor(Date.now() / 1000);
-  const expiresAt = createdAt + 3600;
-  const messageID = crypto.randomUUID();
+  const expiresAt = createdAt + lifetime;
   const recipient = await crypto.subtle.importKey("raw", decode(publicKey), "X25519", false, []);
   const pair = await crypto.subtle.generateKey("X25519", true, ["deriveBits"]);
   const secret = await crypto.subtle.deriveBits({ name: "X25519", public: recipient }, pair.privateKey, 256);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove the bluetooth cases of ``verify-release-identity.py`` without a build.
+"""Prove the Store launch and bluetooth cases of ``verify-release-identity.py`` without a build.
 
 The identity gate reads the Store allowlist from source. ``bluetooth`` is
 the one action a helper adds, so the gate counts it only when the shipped
@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import sys
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location(
@@ -111,6 +112,31 @@ def main() -> int:
         print(f"  [{status}] {name}" + (f" — {detail}" if detail and not condition else ""))
         if not condition:
             failures.append(name)
+
+    # Store builds must observe message deletion, even with the demo fixtures disabled.
+    flags = gate.parse_config_conditions(gate.PROJECT_YML.read_text(encoding="utf-8"))["Drel15Release"]
+    launch = gate.APP_DELEGATE.read_text(encoding="utf-8").split("didFinishLaunchingWithOptions launchOptions:", 1)[1]
+    launch = launch.split("runLaunchFixturesIfRequested()", 1)[0]
+    case(
+        "Store launch registers stored-content cleanup exactly once",
+        sum(line.strip() == "DrelStoredContent.followMessages()" for _, line in gate.compiled_lines(launch, flags)) == 1,
+    )
+
+    # Old tags contain all policy code in AppDelegate.swift. Splitting the
+    # launch code must not make a tagged build inherit new working-tree rules.
+    historical_delegate = delegate_source("", "").replace('"haptic"', '"oldAction"')
+    tag_files = {
+        "refs/tags/v1.0.0+1": "historical",
+        "v1.0.0+1:SuperApp/Sources/AppDelegate.swift": historical_delegate,
+    }
+    with patch.object(gate, "run_git", side_effect=lambda args: tag_files.get(args[-1], "")):
+        released = gate.released_tree_sources("1.0.0", "1")
+    actions, _, _ = gate.store_allowlist(SHIPPED, released.get("allowlist"), released.get("helper", ""))
+    case(
+        "a historical app delegate is read from its own tag without today's helper",
+        "oldAction" in actions and "haptic" not in actions and "bluetooth" not in actions,
+        f"actions={sorted(actions)}",
+    )
 
     actions, source, problem = allowlist()
     case(
@@ -209,9 +235,9 @@ def main() -> int:
 
     print()
     if failures:
-        print(f"FAIL: {len(failures)} of the bluetooth allowlist cases failed: {failures}")
+        print(f"FAIL: {len(failures)} of the Store launch and allowlist cases failed: {failures}")
         return 1
-    print("PASS: all bluetooth allowlist cases hold (helper compiled, called after the assignment, or not counted).")
+    print("PASS: all Store launch and bluetooth allowlist cases hold.")
     return 0
 
 

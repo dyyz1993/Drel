@@ -130,14 +130,14 @@ else
 fi
 
 if rg -q "PushNotificationManager\\.shared\\.didRegisterForRemoteNotifications\\(withDeviceToken:[[:space:]]*deviceToken\\)" \
-    SuperApp/Sources/AppDelegate.swift; then
-    record "APNs token forwarded to PushNotificationManager" "PASS" "SuperApp/Sources/AppDelegate.swift"
+    SuperApp/Sources/Application/AppDelegate+Notifications.swift; then
+    record "APNs token forwarded to PushNotificationManager" "PASS" "SuperApp/Sources/Application/AppDelegate+Notifications.swift"
 else
     record "APNs token forwarded to PushNotificationManager" "FAIL" "AppDelegate receives the APNs token but does not forward it to PushNotificationManager"
 fi
 
 if rg -q "https://api\\.drel\\.app" \
-    SuperApp/Sources/AppDelegate.swift SuperApp/Sources/Push SuperApp/Sources/Views/TokenPush \
+    SuperApp/Sources/Application/AppDelegate+Notifications.swift SuperApp/Sources/Push SuperApp/Sources/Views/TokenPush \
     SuperApp/Sources/Managers/ServerConfigManager.swift SuperApp/Resources; then
     record "Default push server is Drel API" "PASS" "Default server points to https://api.drel.app"
 else

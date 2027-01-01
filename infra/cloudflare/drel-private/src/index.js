@@ -1,7 +1,10 @@
 import { digest, encode, isEnvelope, schema, seal } from "./envelope.js";
 import { PrivateApps } from "./apps.js";
+import { PrivateContent, contentLimits, contentSchema, prepareContent } from "./content.js";
 import { handleMCP } from "./mcp.js";
+import { sampleApp } from "./sample.js";
 import { pairingPage } from "./pair.js";
+import { deliveryFailure, envelopeMessageId, managed as viaManagedRelay, postAPNs, providerToken, tokenService } from "./apns.js";
 
 const keyPattern = /^[A-Za-z0-9_-]{20,128}$/;
 // The stock iOS client advertises /<deviceKey> as its direct address.
@@ -53,21 +56,27 @@ export default {
   async fetch(request, env) {
     const { pathname, origin } = new URL(request.url);
     const get = request.method === "GET";
-    if (get && (pathname === "/" || pathname === "/self-hosted/pair")) return pairingPage();
+    // Two ways to reach Apple: through the official encrypted relay, or
+    // straight from this Worker with the hourly provider token (ADR-0007).
+    // The relay stays available for gateways deployed before the token.
+    const viaRelay = viaManagedRelay(env);
+    if (get && (pathname === "/" || pathname === "/self-hosted/pair")) return pairingPage("", viaRelay);
     if (typeof env.PAIRING_SECRET !== "string" || !/^[\w-]{32,128}$/.test(env.PAIRING_SECRET)) {
       return fail(503, "Set a random PAIRING_SECRET (32-128 URL-safe characters)");
     }
-    if (get && pathname === "/health") return reply({ status: "ok", relay: "managed-encrypted" });
+    if (get && pathname === "/health") return reply({ status: "ok", relay: viaRelay ? "managed-encrypted" : "apns-direct" });
     if (get && pathname === "/.well-known/drel-push.json") {
       return reply({
-        schema: "drel.self-hosted-push.v1", name: "Drel Private · 官方加密转发",
+        schema: "drel.self-hosted-push.v1", name: viaRelay ? "Drel Private · 官方加密转发" : "Drel Private · APNs 直达",
         publicBaseURL: origin, healthPath: "/health", pairingPath: "/self-hosted/pairings",
         requiresPairingToken: true, pairingPagePath: "/self-hosted/pair", registrationPath: "/self-hosted/register",
         recipientPath: "/self-hosted/recipients/{deviceKey}", pushPath: "/push",
         unregisterPath: "/unregister", envelopeSchema: schema, deliveryModes: ["direct", "encrypted"],
+        delivery: viaRelay ? "managed-encrypted" : "apns-direct",
         gatewayPath: "/api/v1/gateway", mcpPath: "/mcp",
         pullPath: "/api/v1/events/pull", waitPath: "/api/v1/events/wait",
-        relay: "https://api.drel.app/managed-push"
+        contentPath: "/api/v1/content/{id}", contentMaxBytes: contentLimits(env).maxBytes,
+        relay: viaRelay ? "https://api.drel.app/managed-push" : tokenService(env)
       });
     }
     if (pathname === "/self-hosted/pairings") {
@@ -85,10 +94,10 @@ export default {
     const direct = directPath.exec(pathname);
     const allowed = get
       ? pathname.startsWith("/self-hosted/recipients/") || direct || pathname.startsWith("/bundles/") ||
-        pathname === "/api/v1/gateway" || pathname === "/api/v1/html-apps"
+        pathname === "/api/v1/gateway" || pathname === "/api/v1/html-apps" || pathname.startsWith("/api/v1/content/")
       : request.method === "POST" && ((direct && !direct[2]) ||
         ["/self-hosted/pairings", "/self-hosted/pairing-status", "/self-hosted/register", "/unregister", "/push",
-          "/api/v1/events/pull", "/api/v1/events/wait", "/mcp"].includes(pathname));
+          "/self-hosted/content", "/api/v1/events/pull", "/api/v1/events/wait", "/mcp", "/self-hosted/sample"].includes(pathname));
     if (!allowed) return notFound();
     try {
       return await env.GATEWAY.getByName("private-v1").fetch(request);
@@ -101,9 +110,11 @@ export default {
 // One SQLite-backed object per installation. Short synchronous KV operations
 // consume tickets atomically. No database polling or per-request alarms.
 export class PrivateGateway {
-  constructor(state) {
+  constructor(state, env) {
     this.db = state.storage.kv;
+    this.env = env;
     this.apps = new PrivateApps(state);
+    this.content = new PrivateContent(state);
     this.waiters = new Map();
     this.changing = new Set();
     this.registering = new Set();
@@ -113,9 +124,15 @@ export class PrivateGateway {
     try {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/bundles/")) return this.apps.resource(url.pathname);
+      if (url.pathname.startsWith("/api/v1/content/")) return await this.contentFetch(url);
       switch (url.pathname) {
         case "/api/v1/gateway": return await this.gateway(request, url.origin);
         case "/api/v1/html-apps": return await this.catalog(url);
+        case "/self-hosted/content": return await this.push({ ...await readBody(request, this.bodyLimit()), contentOnly: true }, url.origin);
+        case "/self-hosted/sample": return await this.mcp(request, url.origin, {
+          jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name: "publish_offline_app", arguments: sampleApp }
+        });
         case "/mcp": return await this.mcp(request, url.origin);
         case "/self-hosted/pairings": return await this.pair(url.origin);
         case "/self-hosted/pairing-status":
@@ -123,13 +140,13 @@ export class PrivateGateway {
         case "/api/v1/events/wait": return await this.events(request, url);
         case "/self-hosted/register": return await this.change(await readBody(request), true, url.origin);
         case "/unregister": return await this.change(await readBody(request), false, url.origin);
-        case "/push": return await this.push(await readBody(request), url.origin);
+        case "/push": return await this.push(await readBody(request, this.bodyLimit()), url.origin);
         default: {
           const direct = directPath.exec(url.pathname);
           if (!direct) return await this.recipient(url.pathname);
           const [, deviceKey, first, second] = direct;
           if (request.method === "POST") {
-            return await this.push({ ...await readBody(request), deviceKey }, url.origin);
+            return await this.push({ ...await readBody(request, this.bodyLimit()), deviceKey }, url.origin);
           }
           if (!first) {
             await this.device(deviceKey);
@@ -195,7 +212,7 @@ export class PrivateGateway {
     return unauthorized();
   }
 
-  async mcp(request, origin) {
+  async mcp(request, origin, fixedCall) {
     const bearer = /^Bearer ([\w-]{43})$/.exec(request.headers.get("authorization") ?? "");
     if (!bearer) return unauthorized();
     const publisher = await digest(bearer[1]);
@@ -203,7 +220,14 @@ export class PrivateGateway {
     const device = id && this.db.get(id);
     if (device?.publisher !== publisher || device.origin !== origin) return unauthorized();
     const authorized = () => !this.changing.has(id) && this.db.get(id)?.publisher === publisher;
-    const input = await readBody(request, 2 * 1024 * 1024);
+    // Some runtimes attach an empty stream to a bodyless POST. Reject
+    // payloads on the sample route without buffering caller-supplied bytes.
+    if (fixedCall && request.body) {
+      for await (const chunk of request.body) {
+        if (chunk.byteLength) return fail(400, "Expected an empty request");
+      }
+    }
+    const input = fixedCall ?? await readBody(request, 2 * 1024 * 1024);
     if (!authorized()) return unauthorized();
     return handleMCP(input, {
       list: () => this.apps.catalog(id).map(({ slug, version, manifest }) =>
@@ -244,10 +268,13 @@ export class PrivateGateway {
       if (!register) {
         if (!current) return reply({ code: 200, removed: false });
         if (current.deviceHash !== deviceHash) return unauthorized();
-        const result = await managed("unregister", { deviceKey: current.alias, deviceToken });
-        if (result.removed !== true) throw fail(409, "Relay did not confirm revocation");
+        if (current.alias) {
+          const result = await managed("unregister", { deviceKey: current.alias, deviceToken });
+          if (result.removed !== true) throw fail(409, "Relay did not confirm revocation");
+        }
         this.forget(current);
         this.apps.remove(id);
+        this.content.removeDevice(id);
         this.db.delete(id);
         return reply({ code: 200, removed: true });
       }
@@ -260,19 +287,27 @@ export class PrivateGateway {
       registeringWatcher = ticket.watcher;
       this.registering.add(registeringWatcher);
       this.db.delete("ticket");
-      // Official managed registration is scoped to this gateway/device. Never
-      // send the private device key, watch token or pairing secret upstream.
-      const alias = current?.alias ?? token();
-      const pairing = await managed("pairings");
-      const result = await managed("register", {
-        pairingToken: pairing.pairingToken, deviceToken, deviceKey: alias, encryptionPublicKey
-      });
-      if (result.deviceKey !== alias || result.schema !== "drel.managed-encrypted-push-registration.v1") {
-        throw fail(502, "Unexpected registration response");
+      let record;
+      if (viaManagedRelay(this.env)) {
+        // Official managed registration is scoped to this gateway/device. Never
+        // send the private device key, watch token or pairing secret upstream.
+        const alias = current?.alias ?? token();
+        const pairing = await managed("pairings");
+        const result = await managed("register", {
+          pairingToken: pairing.pairingToken, deviceToken, deviceKey: alias, encryptionPublicKey
+        });
+        if (result.deviceKey !== alias || result.schema !== "drel.managed-encrypted-push-registration.v1") {
+          throw fail(502, "Unexpected registration response");
+        }
+        record = { alias };
+      } else {
+        // Delivering straight to APNs, this Worker is the only place that
+        // holds the device token; nothing about the device leaves it.
+        record = { deviceToken };
       }
       if (current) this.forget(current);
       this.db.put(id, {
-        deviceHash, alias, encryptionPublicKey, watcher: ticket.watcher, origin,
+        deviceHash, ...record, encryptionPublicKey, watcher: ticket.watcher, origin,
         reader: ticket.reader, publisher: ticket.publisher,
         namespace: current?.namespace ?? crypto.randomUUID().replaceAll("-", "").slice(0, 20)
       });
@@ -280,7 +315,8 @@ export class PrivateGateway {
       if (ticket.publisher) this.db.put("publish:" + ticket.publisher, id);
       this.db.put("watch:" + ticket.watcher, true);
       return reply({ schema: "drel.self-hosted-registration.v1", deviceKey: key,
-        pushURL: origin + "/" + key, message: "Private gateway registered for encrypted relay" });
+        pushURL: origin + "/" + key,
+        message: viaManagedRelay(this.env) ? "Private gateway registered for encrypted relay" : "Private gateway registered for direct APNs" });
     } finally {
       this.registering.delete(registeringWatcher);
       this.changing.delete(id);
@@ -308,32 +344,103 @@ export class PrivateGateway {
       encryptionPublicKey: device.encryptionPublicKey, pushPath: "/push", envelopeSchema: schema });
   }
 
+  // A push that carries content may be as large as the content limit allows
+  // for (base64 inside JSON); every other body stays small.
+  bodyLimit() {
+    return contentLimits(this.env).maxBytes * 2 + 16384;
+  }
+
   async push(input, origin) {
     const device = await this.device(input.deviceKey);
-    let envelope = input.drelEnvelope;
-    if (envelope !== undefined && (input.title || input.body ||
+    const owner = "device:" + await digest(input.deviceKey);
+    const limits = contentLimits(this.env);
+    let envelope = input.drelEnvelope, storedId;
+    if (envelope !== undefined && (input.title || input.body || input.content || input.contentRef ||
         Object.keys(input).some(k => !["deviceKey", "title", "body", "drelEnvelope"].includes(k)))) {
       return fail(400, "Do not mix plaintext with an envelope");
     }
     if (envelope === undefined) {
-      const { title = "", body = "", url } = input;
-      if (typeof title !== "string" || typeof body !== "string" || (!title && !body) ||
+      const { title = "", body = "", url, content, contentRef } = input;
+      const contentOnly = input.contentOnly === true;
+      const allowed = ["deviceKey", "content", "contentRef", ...(contentOnly ? ["contentOnly"] : ["title", "body", "url"])];
+      if (typeof title !== "string" || typeof body !== "string" || (!contentOnly && !title && !body) ||
           (url !== undefined && typeof url !== "string") ||
-          Object.keys(input).some(k => !["deviceKey", "title", "body", "url"].includes(k))) {
-        return fail(400, "Expected title, body or encrypted envelope");
+          Object.keys(input).some(k => !allowed.includes(k))) {
+        return fail(400, contentOnly ? "Expected deviceKey and content" : "Expected title, body or encrypted envelope");
       }
+      if (content !== undefined && contentRef !== undefined) return fail(400, "Send content or a stored content reference, not both");
+      // Stored content (ADR-0008): sealed here, kept here, referenced in the notification.
+      let ref;
+      if (content !== undefined) {
+        const prepared = await prepareContent(content, limits);
+        ref = await this.content.store(prepared, device, owner, limits);
+        storedId = ref.id;
+      } else if (contentRef !== undefined) {
+        ref = this.content.reference(contentRef, owner);
+        if (!ref) return fail(404, "No such content for this device");
+      }
+      if (contentOnly) return reply({ schema: contentSchema, contentRef: ref });
       envelope = await seal(device.encryptionPublicKey, {
-        title, body, url, drelSourceChannel: "drel.selfhosted." + origin
+        title, body, url, drelSourceChannel: "drel.selfhosted." + origin, ...(ref && { contentRef: ref })
       });
     }
-    return this.deliver(device, envelope);
+    try {
+      return await this.deliver(device, envelope);
+    } catch (error) {
+      // An undelivered notification must not leave its content behind.
+      if (storedId) this.content.remove(storedId);
+      throw error;
+    }
+  }
+
+  // The phone opens a message and fetches what it references (ADR-0008). The
+  // reader token is the pairing's, the one that reads the app catalog.
+  async contentFetch(url) {
+    const reader = url.searchParams.get("reader");
+    if (!reader || !/^[\w-]{43}$/.test(reader)) return unauthorized();
+    const owner = this.db.get("reader:" + reader);
+    const device = owner && this.db.get(owner);
+    if (device?.origin !== url.origin || device.reader !== reader) return unauthorized();
+    const id = url.pathname.slice("/api/v1/content/".length);
+    const envelope = this.content.fetch(id, owner);
+    if (!envelope) return notFound();
+    return reply({ schema: contentSchema, id, envelope });
   }
 
   async deliver(device, envelope) {
     if (typeof envelope === "string" && envelope.length > 3200) return fail(413, "Envelope too large");
     if (!isEnvelope(envelope)) return fail(400, "Invalid envelope");
+    if (!viaManagedRelay(this.env)) return this.deliverDirect(device, envelope);
     const result = await managed("deliveries/" + device.alias, { drelEnvelope: envelope });
     if (result.code !== 200) throw fail(502, "Delivery not confirmed");
+    return this.accepted(device);
+  }
+
+  // Straight to Apple with the hourly provider token. A 403 means Apple no
+  // longer honours that token: fetch a fresh one once and send again.
+  async deliverDirect(device, envelope) {
+    if (!device.deviceToken) throw fail(410, "Device is not registered for direct delivery");
+    const grant = await this.providerToken();
+    if (!grant) throw fail(502, "APNs provider token unavailable");
+    let status = await postAPNs(grant, device.deviceToken, envelope, envelopeMessageId(envelope));
+    if (status === 403) {
+      const fresh = await this.providerToken(true);
+      if (!fresh) throw fail(502, "APNs provider token unavailable");
+      status = await postAPNs(fresh, device.deviceToken, envelope, envelopeMessageId(envelope));
+    }
+    if (status !== 200) throw fail(...deliveryFailure(status));
+    return this.accepted(device);
+  }
+
+  async providerToken(force = false) {
+    const cached = this.db.get("apnsToken");
+    const grant = await providerToken(this.env, cached, { force });
+    // A grant the service refused to replace is the cached one itself.
+    if (grant && grant !== cached) this.db.put("apnsToken", grant);
+    return grant;
+  }
+
+  accepted(device) {
     // A concurrent revoke or re-pair must not resurrect the old capability.
     const watchKey = "watch:" + device.watcher;
     if (this.db.get(watchKey)) {

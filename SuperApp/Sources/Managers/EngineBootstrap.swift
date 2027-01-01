@@ -63,7 +63,7 @@ public final class EngineBootstrap {
             await themeManager.applyToWindow(window)
         }
 
-        await themeManager.observe { _ in
+        await themeManager.observe { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let window = self?.getCurrentWindow() else { return }
                 await themeManager.applyToWindow(window)
@@ -87,7 +87,7 @@ public final class EngineBootstrap {
         let engine = MessageEngine.shared
 
         let persistentStore = UserDefaultsMessageStore(key: "SuperCache_Messages")
-        await engine.setStore(persistentStore)
+        await engine.setStore(persistentStore, channelAliases: DrelGatewayConfiguration.messageChannelAliases)
         #if !DREL_CONTAINER_ONLY
         print("  [OK] Message Engine: UserDefaults persistent store configured")
         #endif

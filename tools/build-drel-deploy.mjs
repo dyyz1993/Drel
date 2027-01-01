@@ -29,8 +29,13 @@ if (!qr) {
 if (!qr) throw new Error("Review the new QR library before changing its pinned digest.");
 const config = JSON.parse(readFileSync(new URL("wrangler.jsonc", project)));
 const modules = {};
-for (const name of ["index.js", "apps.js", "mcp.js", "pair.js", "envelope.js"]) {
+for (const name of ["index.js", "apps.js", "mcp.js", "sample.js", "pair.js", "envelope.js", "apns.js", "content.js"]) {
   modules[name] = readFileSync(new URL("src/" + name, project), "utf8");
 }
 modules["bootstrap.js"] = readFileSync(new URL("../infra/cloudflare/drel-deploy/bootstrap.js", import.meta.url), "utf8");
-writeFileSync(new URL("snapshot.json", build), JSON.stringify({ config, modules, qr }));
+// The animated "where it goes" figure the pairing page shows (the same two
+// files the site's /self-hosted/ page loads): served by the deployed Worker
+// itself, so the page never loads anything from drel.app.
+const site = new URL("../docs/site/assets/", import.meta.url);
+const flow = { js: readFileSync(new URL("flow.js", site), "utf8"), css: readFileSync(new URL("flow.css", site), "utf8") };
+writeFileSync(new URL("snapshot.json", build), JSON.stringify({ config, modules, qr, flow }));

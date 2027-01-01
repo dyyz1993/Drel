@@ -6,7 +6,7 @@
   <meta name="description" content="Drel Bridge API reference: declared native actions, the six-step authorization chain, and graceful degradation.">
   <title>Bridge API Reference — Drel</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/reference.css">
   <link rel="canonical" href="https://drel.app/docs/bridge/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Drel">
@@ -15,72 +15,28 @@
   <meta property="og:description" content="Drel Bridge API reference: declared native actions, the six-step authorization chain, and graceful degradation.">
 </head>
 <body>
-  <header class="docs-shell nav">
-    <a class="brand" href="/" aria-label="Drel home"><img src="/assets/drel-mark.svg" alt="">Drel</a>
-    <nav class="nav-links">
-      <a href="/">Home</a>
-      <a href="/docs/" aria-current="page">Docs</a>
-      <a href="/test/">Try it</a>
-      <a href="/self-hosted/">Self-host</a>
-      <a class="nav-cta" href="https://apps.apple.com/cn/app/drel/id6802806992">App Store</a>
-    </nav>
+  <a href="#content" class="skip">Skip to content</a>
+  <header class="top">
+    <div class="bar">
+      <a class="wordmark" href="/" aria-label="Drel"><img src="/assets/drel-mark.svg" alt="" width="36" height="36">Drel</a>
+      <a href="/docs/" class="docs-link" data-zh="开发者文档">Developers</a>
+      <nav aria-label="Documentation">
+        <a href="/docs/bridge/" aria-current="page">Bridge API</a>
+        <a href="/docs/offline/" data-zh="离线应用">Offline packages</a>
+        <a href="/docs/push/" class="extra">Push API</a>
+      </nav>
+      <button class="locale" type="button" hidden></button>
+    </div>
   </header>
-
-  <div class="docs-shell">
-    <button class="docs-menu-toggle" type="button" onclick="document.getElementById('docsSidebar').classList.toggle('is-open')" aria-label="Toggle navigation menu">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      <span>Docs Menu</span>
-    </button>
-  </div>
-
-  <div class="docs-container">
-    <aside class="docs-sidebar" id="docsSidebar">
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Getting Started</div>
-        <a href="/docs/" class="sidebar-item">Overview</a>
-        <a href="/docs/app/" class="sidebar-item">Build an App <span class="sidebar-badge">Guide</span></a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Native Capabilities</div>
-        <a href="/docs/bridge/" class="sidebar-item active">Bridge API <span class="sidebar-badge highlight">v2</span></a>
-        <a href="/docs/push/" class="sidebar-item">Push API</a>
-        <a href="/compare/bark/" class="sidebar-item">Bark Migration</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Container &amp; Offline</div>
-        <a href="/docs/container/" class="sidebar-item">Web Container</a>
-        <a href="/docs/offline/" class="sidebar-item">Offline Packages</a>
-        <a href="/docs/versions/" class="sidebar-item">Versions &amp; Contract</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Deployment</div>
-        <a href="/self-hosted/" class="sidebar-item">Self-Host Guide</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Interactive Demos</div>
-        <a href="/test/" class="sidebar-item">All Demos (/test)</a>
-        <a href="/test/actions/" class="sidebar-item">Native Actions</a>
-        <a href="/test/offline/" class="sidebar-item">Strong Offline</a>
-        <a href="/test/offline-network/" class="sidebar-item">Offline + Live Data</a>
-        <a href="/test/template/" class="sidebar-item">App Template</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Agent Tooling</div>
-        <a href="/skills/drel-app-development/" class="sidebar-item">Drel Skill <span class="sidebar-badge">v1.4</span></a>
-      </div>
-    </aside>
-
-    <main class="docs-content">
-      <div class="docs-breadcrumb">
-        <a href="/">Drel</a><span>/</span><a href="/docs/">Docs</a><span>/</span><span style="color:var(--ink)">Bridge API</span>
-      </div>
-
-      <section class="docs-hero" style="border-bottom:1px solid var(--line); padding-bottom:32px;">
-        <span class="eyebrow">Reference · native actions</span>
+  <main id="content" tabindex="-1">
+    <div id="interactive" hidden></div>
+    <div class="fallback">
         <h1>Bridge API Reference</h1>
-        <p>Drel can invoke native actions on your page's behalf — but only what an Ed25519-signed manifest explicitly declares and the user allows. This is not a general, unrestricted JavaScript-to-native bridge.</p>
-      </section>
-
+        <p>Use the list below to check access rules and examples. Controlled actions need a signed declaration for the exact origin.</p>
+      <p id="load-status" role="status"></p>
+    </div>
+    <details class="guide" id="guide" open>
+      <summary>Access rules and compatibility</summary>
       <div class="docs-main">
         <section>
           <h2>The authorization chain</h2>
@@ -120,7 +76,7 @@
 
         <section>
           <h2>Declared actions (Manifest v2)</h2>
-          <p>Versioned host contract: Drel 1.5.0 exposes the seven original actions and, starting with build 130, sensors. Drel 1.5.2 build 138 adds audioLevel in TestFlight; check App Store availability before relying on it. Every action requires a signed declaration and exact origin. Build 132 and later also enforce a foreground user gesture for every controlled action. <a href="/docs/zh/">中文开发指南与 Schema 下载</a>.</p>
+          <p>Each of these actions requires a signed declaration and an exact origin. Build 132 and later also require a foreground user gesture. <a href="/docs/zh/">中文开发指南与 Schema 下载</a>.</p>
           <div class="docs-table">
             <table>
               <thead>
@@ -131,18 +87,21 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td><code>haptic</code></td><td>appSession</td><td>Brief tactile feedback following a user tap.</td></tr>
-                <tr><td><code>vibrate</code></td><td>appSession</td><td>Brief, bounded vibration.</td></tr>
-                <tr><td><code>share</code></td><td>appSession</td><td>Opens the native iOS share sheet; the user inspects content and picks the destination.</td></tr>
-                <tr><td><code>fullscreen</code></td><td>appSession</td><td>Hides host chrome while keeping a host-owned edge return control visible.</td></tr>
-                <tr><td><code>clipboard</code></td><td>always</td><td>Reads or writes the system clipboard behind a native reason prompt.</td></tr>
-                <tr><td><code>getLocation</code></td><td>always</td><td>Drel 1.5.0+: location with permission; location is a legacy manifest alias.</td></tr>
-                <tr><td><code>sensors</code></td><td>always</td><td>Drel 1.5.0 build 130: declared motion streams; build 131+: revocable user grant; build 132+: foreground tap gate.</td></tr>
-                <tr><td><code>audioLevel</code></td><td>always</td><td>Drel 1.5.2 build 138 TestFlight: normalized foreground microphone level, consent required; raw audio is not exposed.</td></tr>
-                <tr><td><code>addToHomeScreen</code></td><td>appSession</td><td>Adds the registered app shortcut to the Drel home screen.</td></tr>
+                <!-- bridge-actions:start -->
+                <tr><td><code>haptic</code></td><td>appSession</td><td>Give a short tactile response to a tap, such as saving a favorite.</td></tr>
+                <tr><td><code>vibrate</code></td><td>appSession</td><td>Trigger a short vibration on a physical iPhone.</td></tr>
+                <tr><td><code>share</code></td><td>appSession</td><td>Open the iOS share sheet with a message and a link. The user chooses the destination.</td></tr>
+                <tr><td><code>fullscreen</code></td><td>appSession</td><td>Hide or restore the host toolbar for the current web page. The host keeps an exit control.</td></tr>
+                <tr><td><code>clipboard</code></td><td>always</td><td>Read or write text on the system clipboard with the user&#x27;s consent.</td></tr>
+                <tr><td><code>getLocation</code></td><td>always</td><td>Request the current position with a specified accuracy.</td></tr>
+                <tr><td><code>addToHomeScreen</code></td><td>appSession</td><td>Add a registered web app to the user&#x27;s app center in Drel.</td></tr>
+                <tr><td><code>sensors</code></td><td>always</td><td>Subscribe to gyroscope or accelerometer samples in the foreground.</td></tr>
+                <tr><td><code>audioLevel</code></td><td>always</td><td>Read a normalized microphone level between 0 and 1. No raw audio or recording is returned.</td></tr>
+                <!-- bridge-actions:end -->
               </tbody>
             </table>
           </div>
+          <p>In Drel 1.5.0, motion arrived in build 130, revocable grants in 131 and foreground tap checks in 132. TestFlight 1.5.2 build 138 introduced microphone levels. Older manifests can use <code>location</code> for <code>getLocation</code>.</p>
         </section>
 
         <section>
@@ -194,7 +153,7 @@
 
         <section>
           <h2>Not available</h2>
-          <p>Camera scanning, photo library, raw microphone audio, speech recognition, contacts, file import/export, and generic device control are not exposed as managed actions in the Drel Store host. Bluetooth is available from Drel 1.5.9 build 183 as described below. Motion sensors and foreground audio level are separate scoped actions as listed above; audioLevel is not raw audio or speech recognition.</p>
+          <p>The Store host restricts media access to specific operations such as <code>pickImage</code> and <code>pickVideo</code> on supported builds. Raw microphone audio, speech recognition, contacts, arbitrary files and generic device control remain unavailable. Bluetooth is available from Drel 1.5.9 build 183 as described below. Motion sensors and foreground audio level are separate scoped actions as listed above; audioLevel is not raw audio or speech recognition.</p>
         </section>
 
         <section>
@@ -233,7 +192,7 @@ if (bridgeAvailable) {
   try {
     const result = await window.BarkBridge.callNative('clipboard', { action: 'read' });
     if (result?.success) {
-      input.value = result.data;
+      input.value = result.data.text;
     }
   } catch (error) {
     // Fall back to manual paste or browser fallback
@@ -280,14 +239,16 @@ try {
           </a>
         </div>
       </div>
-    </main>
-  </div>
-
-  <footer class="docs-shell footer">
-    <div class="footer-inner">
-      <span>© 2026 Drel · Built with WebBridgeKit.</span>
-      <div class="footer-links"><a href="/docs/">Docs</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a></div>
-    </div>
+    </details>
+  </main>
+  <footer>
+    <span>© 2026 Drel</span>
+    <a href="/docs/" data-zh="全部文档">All docs</a>
+    <a href="/docs/versions/" data-zh="版本说明">Versions</a>
+    <a href="/support/" data-zh="支持">Support</a>
+    <a href="/privacy/" data-zh="隐私">Privacy</a>
   </footer>
+  <div role="status" id="feedback"></div>
+  <script type="module" src="/assets/bridge-reference.js"></script>
 </body>
 </html>

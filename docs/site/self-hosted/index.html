@@ -7,6 +7,7 @@
   <title>Self-host Drel — Choose Your Option</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/flow.css">
   <link rel="canonical" href="https://drel.app/self-hosted/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Drel">
@@ -83,12 +84,16 @@
           <button id="cf-language" type="button" hidden>中文</button>
         </div>
         <h1 id="cf-title" data-zh="扫码连接推送与应用">One scan for push and apps.</h1>
-        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待，Drel 官方转发加密通知到 Apple。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Drel forwards encrypted notifications to Apple.</p>
+        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待。通知由你的 Worker 加密后直达 Apple，Drel 官方只按小时发放 APNs 令牌，不接触消息。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Your Worker sends the encrypted notification to Apple itself; Drel only issues its hourly APNs token and never sees a message.</p>
         <form id="cf-authorize" method="post" action="/deploy/start" hidden>
           <button class="button primary" type="submit" data-zh="授权 Cloudflare 并部署 ↗">Authorize Cloudflare and deploy ↗</button>
           <p data-zh="请选择一个账户。Drel 会临时使用 Workers 写入权限创建一个新网关，必要时开通随机的 workers.dev 子域名。部署完成后请求撤销授权。扫码确认即可连接。">Choose one account. Drel temporarily uses Workers write access to create a new gateway and register a random workers.dev subdomain if needed. Drel requests revocation after deployment. Scan the QR code to pair.</p>
           <button type="button" id="cf-manual" aria-expanded="false" aria-controls="cf-instructions" data-zh="手动部署或连接已有服务 ↓">Manual setup or existing Worker ↓</button>
         </form>
+        <figure class="docs-figure cf-flow">
+          <div class="flow" data-flow data-narration="caption"><noscript><p data-zh="一条通知依次经过：你的脚本 → 你的 Worker → Apple → 你的 iPhone。Drel 官方不在消息的路上，只每小时给你的 Worker 发一次送信令牌；它拿不到消息、收件人和设备。发布应用时，AI 助手通过 MCP 把应用交给你的 Worker，iPhone 再从你的 Worker 下载安装。">A notification goes from your script to your Worker, to Apple, to your iPhone. Drel is not on that road: it only hands your Worker one delivery token an hour and never sees the message, the recipient or the device. To publish an app, an AI assistant hands the package to your Worker through MCP, and the iPhone downloads it from your Worker.</p></noscript></div>
+          <figcaption><span data-zh="消息只经过你自己的 Worker 和 Apple。Drel 官方服务每小时只发放一个 APNs 令牌，不接触消息、收件人和设备令牌；离线应用也存在你的 Worker 里。">A message touches your own Worker and Apple, and nothing else. Drel hands out one APNs token an hour and never sees a message, a recipient or a device token. Offline apps live in your Worker too.</span></figcaption>
+        </figure>
         <ol class="cf-steps" id="cf-instructions">
           <li>
             <h2 data-zh="在 Cloudflare 授权部署">Deploy on Cloudflare</h2>
@@ -118,8 +123,25 @@
         </ol>
         <p data-zh="配对成功后，将 Worker 页面显示的 MCP 配置导入可信客户端，让助手调用 publish_offline_app。轻点通知，确认安装后即可离线打开。每个网页包最多 1 MiB。">Copy the MCP settings from your paired Worker into a trusted client. Ask it to call publish_offline_app, then tap the notification to approve installation. Each web bundle can be up to 1 MiB.</p>
         <p class="cf-help"><a href="https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" data-zh="查看发布示例">Publishing example</a> · <a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
+        <section id="stored-content" aria-labelledby="stored-title">
+          <h2 id="stored-title" data-zh="把完整报告发到 iPhone">Send a full report to iPhone</h2>
+          <p data-zh="从 Drel 1.5.11 起，已配对的私有 Worker 或 Go 中继可以保存长内容。向自己的网关发送 POST /push，使用下面的 JSON，把 deviceKey 替换为已配对的设备密钥。请勿公开密钥。">With Drel 1.5.11 or later, send this JSON to POST /push on your paired private Worker or Go relay. Replace deviceKey with your paired device key and keep it private.</p>
+          <pre class="docs-code">{
+  "deviceKey": "YOUR_KEY",
+  "title": "Weekly report",
+  "body": "Open to read",
+  "content": {
+    "kind": "markdown",
+    "markdown": "# Report\nOK"
+  }
+}</pre>
+          <p data-zh="也可以用 kind 为 html 的 html 字段发送网页，或用 kind 为 package 的 package 字段发送 Base64 编码的 ZIP（含 index.html）。网关收到正文后加密保存，通知只携带引用。首次打开需要联网，下载后可离线重读。官方通道不提供长内容存储。">For a web page, set kind to html and supply an html field. For a ZIP containing index.html, set kind to package and supply the Base64 data in package. Your gateway sees and encrypts the content before storing it. The notification carries a reference. Open it online once to read it offline later. Storage is available only on self-hosted channels.</p>
+          <p data-zh="默认单条上限为 Worker 8 MiB、Go 64 MiB。收到 413 请缩小内容。旧版 Go 中继升级后如返回 409，请重新配对。">Default limits per item are 8 MiB on Workers and 64 MiB on Go. Reduce the content size for a 413 response. If an upgraded Go relay returns 409, pair again.</p>
+          <p><a href="https://github.com/dyyz1993/Drel/blob/main/docs/api/drel-selfhosted-push.md" data-zh="查看完整接口与保留期限">API reference and retention settings</a></p>
+        </section>
       </section>
       <script src="/assets/private-setup.js" defer></script>
+      <script src="/assets/flow.js" defer></script>
 
       <div class="docs-main">
         <section id="server-options">
@@ -206,8 +228,8 @@ bash tools/prepare-drel-deployment.sh both --domain push.example.com</pre>
           <h2>Where every key lives</h2>
           <p>Self-hosting raises the question of which secret sits on which side. The short answer: <strong>every private key is generated once and stays where it was created</strong>. Nothing in the handshake below sends a private key over the wire.</p>
           <figure class="docs-figure">
-            <img src="/assets/diagrams/key-trust-sequence.svg" alt="Drel key and trust sequence. Phase 1: the phone generates its device key and its X25519 encryption key pair, and keeps the private half. Phase 2: the phone asks the relay for a single-use pairing ticket, then registers its APNs token, device key and public encryption key. Phase 3: the sender posts to the address, the relay signs a provider JWT locally with its APNs .p8 key, and Apple APNs delivers over HTTP/2. Phase 4: the gateway serves the signed manifest and the phone verifies it with the Ed25519 public key.">
-            <figcaption><b>The four secrets, and where each one stays.</b> The X25519 private key never leaves the phone keychain. The APNs <code>.p8</code> never leaves your relay. The Ed25519 private key never leaves your gateway. The pairing ticket is single use and short lived. The relay stores only your <em>public</em> encryption key.</figcaption>
+            <img src="/assets/diagrams/key-trust-sequence.svg" alt="Drel key and trust sequence for a private Cloudflare gateway. Phase 1: the phone generates its device key and its X25519 encryption key pair, and keeps the private half. Phase 2: the phone scans the QR code its owner's Worker shows and registers the APNs token, device key and public encryption key with that Worker; nothing goes to Drel. Phase 3: once an hour the Worker fetches the APNs provider token from Drel's token service, the only call to Drel. Phase 4: a script posts to the Worker, which seals the message to the phone's public key and sends it straight to Apple; the phone's notification extension decrypts it. Phase 5: an MCP client publishes an offline app to the same Worker, which stores it, sends the install notice the same way, and serves the signed manifest and files to the phone.">
+            <figcaption><b>Every private key stays where it was made.</b> The X25519 private key never leaves the phone. Drel's APNs <code>.p8</code> stays with Drel — your Worker only ever holds a provider token good for one hour. The Ed25519 private key never leaves your Worker. The pairing ticket is single use. A message, a recipient or a device token never reaches Drel.</figcaption>
           </figure>
         </section>
 

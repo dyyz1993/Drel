@@ -44,12 +44,16 @@ scan_pattern() {
     local severity="$3"
     shift 3
 
-    local results
-    results=$(rg -n "$pattern" SuperApp/Sources/ --glob '*.swift' "${EXEMPT_GLOBS[@]}" "$@" 2>/dev/null || true)
-
-    if [ -z "$results" ]; then
-        return
-    fi
+    local results status
+    results=$(rg --no-config -n "$pattern" SuperApp/Sources/ --glob '*.swift' "${EXEMPT_GLOBS[@]}" "$@") || {
+        status=$?
+        # Only exit 1 means there were no matches. A broken check must fail CI.
+        if [ "$status" -eq 1 ]; then
+            return 0
+        fi
+        echo "ripgrep failed for $rule (exit $status)" >&2
+        return "$status"
+    }
 
     echo "$results" | while IFS=: read -r file line_num content; do
         [ -z "$file" ] && continue
@@ -106,9 +110,10 @@ scan_pattern 'UIColor\s*\(\s*red\s*:' 'color:hardcoded-rgba' 'error'
 scan_pattern 'UIColor\s*\(\s*hex\s*:' 'color:hex-init' 'error'
 scan_pattern '#colorLiteral|colorLiteralColor' 'color:color-literal' 'error'
 scan_pattern '\.systemBlue\b|\.systemRed\b|\.systemGreen\b|\.systemOrange\b|\.systemPurple\b|\.systemPink\b|\.systemTeal\b|\.systemIndigo\b|\.systemMint\b|\.systemCyan\b|\.systemBrown\b|\.systemYellow\b' 'color:system-color' 'error'
-scan_pattern '(?<!\w)\.label\b(?!\s*[={])' 'color:semantic-label' 'error'
-scan_pattern '(?<!\w)\.secondaryLabel\b' 'color:semantic-label' 'error'
-scan_pattern '(?<!\w)\.tertiaryLabel\b' 'color:semantic-label' 'error'
+# Use ripgrep's default engine. Ignore member access and .label pattern matches.
+scan_pattern '(^|[^\w])\.label\b\s*([^\s={]|$)' 'color:semantic-label' 'error'
+scan_pattern '(^|[^\w])\.secondaryLabel\b' 'color:semantic-label' 'error'
+scan_pattern '(^|[^\w])\.tertiaryLabel\b' 'color:semantic-label' 'error'
 scan_pattern '\bWKColor\.' 'deprecated:WKColor' 'error'
 
 # ── Rule 2: Deprecated API ────────────────────────────────────

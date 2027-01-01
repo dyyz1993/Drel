@@ -843,9 +843,7 @@ final class PWAAppCenterViewController: UIViewController {
         // its result natively; do not retry because APNs may already have
         // accepted a timed-out alert request.
         sendDrelTestPush(to: url)
-        return
-        #endif
-        #if !DREL_CONTAINER_ONLY
+        #else
         if Self.isOfficialPushUITest {
             homeViewModel.pushState = .ready
             return
@@ -858,8 +856,8 @@ final class PWAAppCenterViewController: UIViewController {
             WebBrowserManager.shared.openBrowser(url: url, params: WebBrowserParams(), from: self)
             return
         }
-        #endif
         UIApplication.shared.open(url)
+        #endif
     }
 
     private func sendDrelTestPush(to url: URL) {

@@ -433,15 +433,15 @@ class PushNotificationManager: NSObject {
     configuration: SelfHostedPushConfiguration, pairingToken: String, publicKey: String,
     completion: @escaping (SelfHostedPushActivationResult) -> Void
   ) {
-    pendingSelfHostedRegistration = .init(
+    let pending = PendingSelfHostedRegistration(
       configuration: configuration, pairingToken: pairingToken, publicKey: publicKey,
       completion: completion)
     if let deviceToken = deviceToken ?? Self.uiTestingSelfHostedDeviceToken {
-      let pending = pendingSelfHostedRegistration!
       pendingSelfHostedRegistration = nil
       registerSelfHostedToken(token: deviceToken, pending: pending)
       return
     }
+    pendingSelfHostedRegistration = pending
     registerForPushNotifications { [weak self] granted in
       if !granted {
         self?.pendingSelfHostedRegistration = nil
@@ -475,15 +475,23 @@ class PushNotificationManager: NSObject {
     let session = pending.configuration.appGatewayID == nil ? URLSession.shared : PrivateAppPairing.session
     session.dataTask(with: request) { data, response, error in
       guard error == nil, let http = response as? HTTPURLResponse,
-        (200...299).contains(http.statusCode)
+            (200...299).contains(http.statusCode)
       else {
         pending.completion(
           .failed(Self.selfHostedRegistrationFailureMessage(
             statusCode: (response as? HTTPURLResponse)?.statusCode, responseData: data)))
         return
       }
-      pending.configuration.save()
-      pending.completion(.ready(pending.configuration))
+      // A Go relay hands out the reader token for stored content with the
+      // registration (ADR-0008); a Cloudflare private gateway answers
+      // without one and the catalog path carries it instead.
+      var configuration = pending.configuration
+      if let reader = (try? JSONSerialization.jsonObject(with: data ?? Data())) as? [String: Any],
+         let token = reader["reader"] as? String, SelfHostedPushDescriptor.isURLToken(token) {
+        configuration.readerToken = token
+      }
+      configuration.save()
+      pending.completion(.ready(configuration))
     }.resume()
   }
 

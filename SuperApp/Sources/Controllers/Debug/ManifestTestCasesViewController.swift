@@ -25,6 +25,7 @@ class ManifestTestCasesViewController: UIViewController {
     private let viewModel: ManifestTestCasesViewModel
     private let disposeBag = DisposeBag()
     private let previewController = QLPreviewController()
+    private var logPreview: LogPreviewDataSource?
 
     // MARK: - UI Components
 
@@ -211,16 +212,13 @@ class ManifestTestCasesViewController: UIViewController {
     }
 
     private func showLogFile(url: URL) {
-        previewController.dataSource = self
+        let preview = LogPreviewDataSource(url: url)
+        logPreview = preview
+        previewController.dataSource = preview
         previewController.currentPreviewItemIndex = 0
-
-        // 临时存储日志文件 URL
-        logFileURL = url
-
+        previewController.reloadData()
         present(previewController, animated: true)
     }
-
-    private var logFileURL: URL?
 }
 
 // MARK: - UITableViewDataSource
@@ -266,13 +264,19 @@ extension ManifestTestCasesViewController: UITableViewDelegate {
 
 // MARK: - QLPreviewControllerDataSource
 
-extension ManifestTestCasesViewController: QLPreviewControllerDataSource {
+private final class LogPreviewDataSource: NSObject, QLPreviewControllerDataSource {
+    private let url: NSURL
+
+    init(url: URL) {
+        self.url = url as NSURL
+    }
+
     func numberOfPreviewItems(in previewController: QLPreviewController) -> Int {
         return 1
     }
 
     func previewController(_ previewController: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-        return logFileURL! as QLPreviewItem
+        return url
     }
 }
 

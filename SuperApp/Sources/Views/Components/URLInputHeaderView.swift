@@ -68,7 +68,7 @@ class URLInputHeaderView: UICollectionReusableView {
         btn.setTitle("添加", for: .normal)
         btn.titleLabel?.font = ThemeTokens.Typography.subheadline
         btn.setTitleColor(ThemeTokens.Color.primary, for: .normal)
-        btn.contentEdgeInsets = UIEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+        btn.setContentPadding(vertical: 6, leading: 8)
         return btn
     }()
 

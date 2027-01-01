@@ -1,16 +1,13 @@
 name: CI
 
-# The repository is public, so every job here runs on GitHub-hosted runners.
-# `xcode-27` is the arm64 image with Xcode 27.2 and the iOS 27.x simulators,
-# the same toolchain the project is developed against; the `macos-26` image
-# only carries Xcode 26.x. Nothing in this workflow depends on a machine the
-# maintainers own; neither does build-ipa.yml, which signs from secrets.
+# Use a standard hosted macOS image on PRs, including stacked PRs.
+# Mainline pushes retain Xcode 27 for the iOS 27 simulator checks.
+# Release signing stays in build-ipa.yml.
 
 on:
   push:
     branches: [main, master, develop]
   pull_request:
-    branches: [main, master, develop]
 
 permissions:
   contents: read
@@ -21,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
   CI_START_TIME: ${{ github.event.head_commit.timestamp }}
 
 jobs:
@@ -28,7 +26,7 @@ jobs:
   swiftlint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: SwiftLint
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -42,27 +40,39 @@ jobs:
 
       - name: Run SwiftLint
         run: |
-          brew install swiftlint
+          command -v swiftlint || brew install swiftlint
           swiftlint lint --config .swiftlint.yml --reporter github-actions-logging SuperApp/Sources/ NotificationServiceExtension/
 
   # ─── Job 2: Build ───────────────────────────────────────────────
   build:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: Build
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The shell verification gates (deliverable boundaries, template gate,
       # design lint) rely on ripgrep.
       - name: Install ripgrep
-        run: brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
+
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
 
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Verify the hosted SDK and generated project
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          bash tools/verify-project-generated.sh
 
       - name: Reclaim build disk
         shell: bash
@@ -87,6 +97,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
 
+      - name: Run Drel unit tests on a clean simulator
+        timeout-minutes: 40
+        run: bash tools/ci/verify-macos.sh --unit-tests-only
+
       - name: Upload Build Artifacts
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -94,6 +108,7 @@ jobs:
           name: build-results
           path: |
             build/BuildResults.xcresult
+            build/verification/
           retention-days: 7
 
       - name: Upload DerivedData
@@ -111,7 +126,12 @@ jobs:
 
   # ─── Job 3: Smoke Tests (with retry) ────────────────────────────
   smoke-tests:
-    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Opt-in on pull requests (the `ui-tests` label); automatic on main. The
+    # simulator suites take hours on the same macOS runner group as the five
+    # required checks, and on 2026-12-31 three pull requests' suites kept
+    # those checks queued for 75 minutes and more — the checks that gate the
+    # merge waited on ones that do not.
+    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ui-tests'))
     # Two legs. `Drel Smoke Tests` is blocking: no `continue-on-error`, because
     # a job marked with it reports success when its tests fail, which would
     # also let the release gate (tools/require-ci-green.sh) publish.
@@ -123,7 +143,7 @@ jobs:
     # result bundle, screenshots and app-link log uploaded on pull requests:
     # they are what made the failure readable.
     name: ${{ matrix.title }}
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     continue-on-error: ${{ matrix.reportOnly }}
     timeout-minutes: ${{ matrix.timeout }}
     needs: build
@@ -153,10 +173,24 @@ jobs:
           name: derived-data
           path: ~/Library/Developer/Xcode/DerivedData/
 
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Start and verify local simulator services
+        timeout-minutes: 5
+        env:
+          SWIFT_PORT: '8080'  # Compatible with branches before the Go port cleanup.
+        run: |
+          bash scripts/services.sh start
+          bash scripts/services.sh verify
 
       - name: Cleanup & Prepare Simulator
         id: prep
@@ -451,9 +485,14 @@ jobs:
 
   # ─── Job 4: UI Fidelity Tests (with retry) ──────────────────────
   ui-fidelity:
-    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Opt-in on pull requests (the `ui-tests` label); automatic on main. The
+    # simulator suites take hours on the same macOS runner group as the five
+    # required checks, and on 2026-12-31 three pull requests' suites kept
+    # those checks queued for 75 minutes and more — the checks that gate the
+    # merge waited on ones that do not.
+    if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ui-tests'))
     name: Drel UI Fidelity Tests
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     # 20 section tests at 20–110 s each on a hosted runner (the first launch
     # of the catalog is a cold one) plus one retry did not fit in 30 minutes.
     # On the image of 2026-12-16 a first attempt can lose a quarter of an
@@ -476,10 +515,24 @@ jobs:
           name: derived-data
           path: ~/Library/Developer/Xcode/DerivedData/
 
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
       - name: Setup Project
         uses: ./.github/actions/setup-project
         env:
           WBK_FRAMEWORK_PATH: ${{ vars.WBK_FRAMEWORK_PATH || '../WebBridgeKit-Framework' }}
+
+      - name: Start and verify local simulator services
+        timeout-minutes: 5
+        env:
+          SWIFT_PORT: '8080'  # Compatible with branches before the Go port cleanup.
+        run: |
+          bash scripts/services.sh start
+          bash scripts/services.sh verify
 
       - name: Cleanup & Prepare Simulator
         id: prep
@@ -723,14 +776,14 @@ jobs:
   design-lint:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🎨 Design System Lint
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 10
     needs: build
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install ripgrep
-        run: brew install ripgrep
+        run: bash tools/ci/install-ripgrep.sh
 
       - name: Fetch WebBridgeKit Framework
         shell: bash
@@ -790,6 +843,11 @@ jobs:
       - name: Repository hygiene (no large files, no credentials)
         run: python3 tools/verify-repo-hygiene.py --check-history
 
+      # go test builds the package even when a shipping script accidentally
+      # compiles only main.go. Exercise both public packaging commands.
+      - name: Verify Linux relay packages (amd64, arm64, arm)
+        run: bash tools/test-build-drel-selfhosted.sh
+
       - name: Documentation links resolve
         run: python3 tools/verify-docs-links.py
 
@@ -818,6 +876,23 @@ jobs:
           DREL_SKIP_DIAGRAMS: "1"
         run: bash tools/build-drel-site.sh
 
+      # The one-click deploy route runs in workerd, not Node: on 2026-12-30
+      # the production runtime refused a fetch option Node accepts, while the
+      # route had only ever been tested under Node. This is the README's
+      # 本地验证, against a stand-in for Cloudflare's endpoints — no account.
+      - name: Website deploy route (workerd, no account)
+        run: |
+          npm ci --prefix infra/cloudflare/drel-private --no-fund --no-audit
+          node --test infra/cloudflare/drel-deploy/provision.test.mjs
+
+      # The private gateway itself — its routes in workerd, and the build
+      # wrangler runs from the template directory. That build was broken by
+      # #198 on 2026-12-31 and nothing in CI ran it: `wrangler dev` and the
+      # Deploy button failed at a copy until a local run noticed.
+      - name: Private gateway (workerd, no account)
+        run: node --test test/*.test.js
+        working-directory: infra/cloudflare/drel-private
+
       # The lab page is loaded from the site, so its behaviour is checked by
       # running its real script against a scripted host: no browser needed.
       - name: SDK Lab page behaviour (Node, no browser)
@@ -837,6 +912,12 @@ jobs:
       # that a test is never skipped without a recorded pass.
       - name: UI test retry tool (Python, no Xcode)
         run: python3 tools/test-ci-test-retry.py
+
+      - name: Check simulator selection and verification driver with stubs
+        run: python3 -m unittest discover -s tools/ci -p 'test_*.py'
+
+      - name: Simulator service ports (stubbed lsof and curl)
+        run: python3 scripts/tests/test_services.py
 
       # A test run that cannot reach the simulator is stopped, so the retry
       # gets its turn inside the job's time; these cases pin when it is stopped.
@@ -865,6 +946,31 @@ jobs:
       - name: Push discovery and dispatch regression
         run: node --test infra/cloudflare/drel-api-proxy/test/official-push.test.js
 
+      # The "where it goes" figure is on the self-hosted page and on every
+      # gateway's pairing page. On 2026-12-31 its story tabs changed the stage
+      # and kept the highlight on the first tab, and nothing read the page.
+      # This serves the site built above and has the runner's Chrome choose
+      # every story, return to the first and switch the language.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: The figure's story tabs follow the chosen story (Chrome, on the built site)
+        run: |
+          python3 tools/serve-drel-site.py --port 8788 &
+          for _ in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8788/self-hosted/ && break; sleep 0.5; done
+          curl -s -o /dev/null -w "preview %{http_code}\n" http://127.0.0.1:8788/self-hosted/
+          BROWSER=local CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)" \
+            node tools/verify-site-flow.mjs http://127.0.0.1:8788/self-hosted/ 430
+
+      # The reference pages are built from generated catalogs; nothing else
+      # reads them in a browser. On 2027-01-01 /docs/zh/ still asked for a
+      # favicon it did not declare, and only this check saw the 404.
+      - name: The reference pages mount without overflow or errors (Chrome, on the built site)
+        timeout-minutes: 3
+        run: |
+          BROWSER=local CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)" \
+            SHOT_DIR="$RUNNER_TEMP/site-shots" node tools/verify-site-pages.mjs http://127.0.0.1:8788
+
       - name: Upload site staging output
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -880,7 +986,7 @@ jobs:
   release-purity:
     if: github.repository == 'dyyz1993/Drel' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: 🔒 Release Purity
-    runs-on: xcode-27
+    runs-on: ${{ github.event_name == 'push' && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 20
     needs: build
     steps:

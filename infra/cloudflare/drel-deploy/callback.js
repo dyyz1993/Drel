@@ -16,6 +16,16 @@ const failures={
   enable:"Worker 已创建，请在 Cloudflare 中启用它的 workers.dev 路由，并保存下方配对密钥。",
   network:"无法确认部署结果。请在 Cloudflare 中检查 Worker 列表，避免重复创建。"
 };
+function showFailure(error){
+  title.textContent=base?"请检查网关地址":"未完成自动部署";
+  info.textContent=Object.hasOwn(failures,error.message)?failures[error.message]:failures.network;
+  if(base){
+    retry.textContent="重新检查网关";
+    retry.hidden=false;
+  }
+  loading.hidden=true;
+  find("#cancel").hidden=false;
+}
 async function setup(){
   info.textContent="正在确认授权并部署私有网关，请保持页面打开。";
   try{
@@ -26,13 +36,22 @@ async function setup(){
     });
     const result=await response.json();
     find("#revoke").hidden=!result.revokeFailed;
-    if(result.secret && /^https:\/\/drel-[a-f0-9]{22}\.[a-z0-9-]+\.workers\.dev$/.test(result.origin)){
+    if(/^[\w-]{43}$/.test(result.secret) && result.deployment && /^https:\/\/drel-[a-f0-9]{22}\.[a-z0-9-]+\.workers\.dev$/.test(result.origin)){
       base=result.origin;
       find("#host").textContent=base;
       find("#backup").hidden=false;
       find("#owner").value=result.secret;
+      // Retries only revisit this Worker, never the OAuth exchange or upload.
+      retry.onclick=()=>checkGateway(result);
     }
     if(!response.ok || !base) throw Error(result.error || "network");
+    await checkGateway(result);
+  }catch(e){showFailure(e)}
+}
+async function checkGateway(result){
+  retry.hidden=true;
+  loading.hidden=false;
+  try{
     title.textContent="网关已创建";
     info.textContent="正在等待 Cloudflare 启用地址并验证服务…";
     for(let attempt=0;attempt<12;attempt++){
@@ -40,8 +59,7 @@ async function setup(){
         const health=await fetch(base+"/health",{credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(4000)});
         const data=await health.json();
         if(health.ok && data.status==="ok" && data.deployment===result.deployment){
-          form.querySelector("input").value=result.secret;
-          form.requestSubmit();
+          await createCode(result.secret);
           return;
         }
       }catch{}
@@ -49,8 +67,7 @@ async function setup(){
     }
     throw Error("enable");
   }catch(e){
-    title.textContent=base?"请检查网关地址":"未完成自动部署";
-    info.textContent=Object.hasOwn(failures,e.message)?failures[e.message]:failures.network;
+    showFailure(e);
   }finally{
     loading.hidden=true;
     find("#cancel").hidden=false;

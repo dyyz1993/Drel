@@ -36,7 +36,7 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
         /// directory itself avoids depending on an `index.html` redirect.
         static let pagePath = "/lab/v1/"
         static let examplePathPrefix = "/lab/examples/"
-        static let pageURL = URL(string: "https://\(host)\(pagePath)")!
+        static let pageURL = URL(string: "https://\(host)\(pagePath)")
 
         /// Only the lab's own pages may drive this web view. The lab is the
         /// one place allowed to call protected actions without a registered
@@ -159,7 +159,7 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             forName: .webBridgeKitFullscreenChanged, object: webView, queue: .main
         ) { [weak self] note in
             guard let enabled = note.userInfo?["enabled"] as? Bool else { return }
-            self?.onFullscreen?(enabled)
+            MainActor.assumeIsolated { self?.onFullscreen?(enabled) }
         }
         if let gestureHandler = bridge.getHandler(for: "gesture") as? WebGestureHandler {
             gestureHandler.setCurrentWebView(webView)
@@ -175,8 +175,11 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             NotificationCenter.default.removeObserver(fullscreenObserver)
         }
         // WKUserContentController retains handlers strongly.
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.tapHandlerName)
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "barkBridge")
+        DispatchQueue.main.async { [webView] in
+            let controller = webView.configuration.userContentController
+            controller.removeScriptMessageHandler(forName: Self.tapHandlerName)
+            controller.removeScriptMessageHandler(forName: "barkBridge")
+        }
     }
 
     /// Loads (or reloads) the lab page, bypassing the cache so an update on
@@ -188,7 +191,11 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
     }
 
     private func loadPage() {
-        var request = URLRequest(url: LabSite.pageURL)
+        guard let pageURL = LabSite.pageURL else {
+            loadState = .failed(L10n.tr("web_access.invalid_url"))
+            return
+        }
+        var request = URLRequest(url: pageURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         loadTimer?.invalidate()
         finishedLoading = false

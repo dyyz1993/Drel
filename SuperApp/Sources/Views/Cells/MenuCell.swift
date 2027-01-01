@@ -122,7 +122,7 @@ class MenuCell: UITableViewCell {
         btn.setTitleColor(ThemeTokens.Color.background, for: .normal)
         btn.isHidden = true
         btn.accessibilityLabel = "复制令牌"
-        btn.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        btn.setContentPadding(vertical: 6, leading: 10)
         return btn
     }()
 

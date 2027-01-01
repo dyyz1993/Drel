@@ -272,7 +272,7 @@ final class ScreenshotAnnotationDock: UIView {
         gripButton.accessibilityHint = L10n.tr("annotation.grip.hint")
         gripButton.setImage(LucideIcon.gripVertical.templateImage(), for: .normal)
         gripButton.tintColor = UIColor.white.withAlphaComponent(0.72)
-        gripButton.adjustsImageWhenHighlighted = false
+        gripButton.setImage(gripButton.image(for: .normal), for: .highlighted)
         gripButton.addTarget(self, action: #selector(tapGrip), for: .touchUpInside)
     }
 

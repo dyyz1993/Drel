@@ -45,7 +45,7 @@ enum PendingMessageImporter {
 
             let payload = NotificationPayloadMapper.makePayload(
                 identifier: fileURL.lastPathComponent,
-                userInfo: PushCipher.decryptingUserInfoIfEncrypted(dict)
+                userInfo: DrelStoredContent.flattening(PushCipher.decryptingUserInfoIfEncrypted(dict))
             )
             DrelPushAppCatalogCoordinator.shared.activateIfTrusted(userInfo: dict)
             try? await MessageEngine.shared.receive(payload)
@@ -86,7 +86,7 @@ enum PendingMessageImporter {
 
                 let payload = NotificationPayloadMapper.makePayload(
                     identifier: "server-\(message.timestamp)",
-                    userInfo: PushCipher.decryptingUserInfoIfEncrypted(userInfo)
+                    userInfo: DrelStoredContent.flattening(PushCipher.decryptingUserInfoIfEncrypted(userInfo))
                 )
                 DrelPushAppCatalogCoordinator.shared.activateIfTrusted(userInfo: userInfo)
                 try? await MessageEngine.shared.receive(payload)

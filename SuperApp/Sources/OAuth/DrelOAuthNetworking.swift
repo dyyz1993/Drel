@@ -40,13 +40,21 @@ public final class DrelOAuthService {
         self.httpClient = httpClient
     }
 
+    private func endpoint(_ operation: String, resourceBaseURL: String) throws -> URL {
+        guard let url = URL(string: resourceBaseURL + "/api/v1/auth/drel/" + operation),
+              url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty else {
+            throw DrelOAuthError.manifestInvalid(.invalidResourceOrigin)
+        }
+        return url
+    }
+
     public func completeGrant(
         resourceBaseURL: String,
         pairingRequestID: String?,
         displayName: String,
         request: DrelOAuthAuthorizationRequest
     ) async throws -> DrelOAuthGrantResponse {
-        let grantURL = URL(string: resourceBaseURL + "/api/v1/auth/drel/grants")!
+        let grantURL = try endpoint("grants", resourceBaseURL: resourceBaseURL)
         _ = try keyStore.currentIdentity() ?? { try keyStore.generateIdentity() }()
         var claims: [String: Any] = [
             "aud": request.clientID,
@@ -84,7 +92,7 @@ public final class DrelOAuthService {
 
     public func refresh(resourceBaseURL: String, grantID: String, refreshToken: String) async throws -> DrelOAuthGrantResponse {
         let body: [String: Any] = ["grantId": grantID, "refreshToken": refreshToken]
-        let url = URL(string: resourceBaseURL + "/api/v1/auth/drel/refresh")!
+        let url = try endpoint("refresh", resourceBaseURL: resourceBaseURL)
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -96,7 +104,7 @@ public final class DrelOAuthService {
 
     public func revoke(resourceBaseURL: String, grantID: String, refreshToken: String) async throws {
         let body: [String: Any] = ["grantId": grantID, "refreshToken": refreshToken]
-        let url = URL(string: resourceBaseURL + "/api/v1/auth/drel/revoke")!
+        let url = try endpoint("revoke", resourceBaseURL: resourceBaseURL)
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -1,20 +1,38 @@
 name: CI (fork pull requests)
 
+run-name: >-
+  ${{ inputs.revision && format('macOS verification {0}', inputs.revision) || github.event.pull_request.title || github.ref_name }}
+
 on:
   pull_request:
     branches: [main, master, develop]
   workflow_dispatch:
+    inputs:
+      revision:
+        description: 'Full commit SHA to build and test in isolation. Leave empty for the fork checks.'
+        type: string
+        required: false
+      image:
+        description: 'GitHub-hosted image for revision verification'
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+          - macos-15-intel
+          - macos-26-intel
+        default: macos-26
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-fork-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
+  # A revision can be verified on multiple hosted images at the same time.
+  group: ci-fork-${{ inputs.revision && format('{0}-{1}', inputs.revision, inputs.image || 'macos-26') || '' }}-${{ github.event.pull_request.head.repo.full_name }}-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
+    if: (github.event_name == 'workflow_dispatch' && !inputs.revision) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
     name: Hosted Linux checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,9 +89,9 @@ jobs:
           node --test tools/test-drel-lab-page.mjs
 
   macos:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
+    if: (github.event_name == 'workflow_dispatch' && !inputs.revision) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
     name: Hosted macOS lint and build
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -124,3 +142,97 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+  verify-revision:
+    if: github.event_name == 'workflow_dispatch' && inputs.revision != ''
+    # Restrict dispatches to standard hosted images, even when sent via the API.
+    runs-on: >-
+      ${{ inputs.image == 'macos-15-intel' && 'macos-15-intel' ||
+          inputs.image == 'macos-26-intel' && 'macos-26-intel' ||
+          inputs.image == 'macos-15' && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 240
+    env:
+      EXPECTED_SHA: ${{ inputs.revision }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - name: Validate commit ID
+        run: '[[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]'
+
+      - name: Check out verification tools from the workflow commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: driver
+          sparse-checkout: tools/ci
+          persist-credentials: false
+
+      - name: Check out the exact revision under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: candidate
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+
+      - name: Select the latest installed Xcode 26 on macOS 15
+        if: inputs.image == 'macos-15' || inputs.image == 'macos-15-intel'
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '26'
+
+      - name: Set up Go for simulator services
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Prepare hosted Xcode toolchain
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = "$EXPECTED_SHA"
+          echo "::notice::$(xcodebuild -version | paste -sd ' ' -), iOS SDK $(xcrun --sdk iphonesimulator --show-sdk-version), $(uname -m)"
+          echo "::notice::$(go version)"
+          xcrun simctl list runtimes
+          if ! command -v pod; then
+            gem install --user-install --no-document cocoapods --version 1.17.0
+            export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+            echo "${PATH%%:*}" >> "$GITHUB_PATH"
+          fi
+          pod --version
+
+      # Avoid Homebrew compiling XcodeGen and its dependencies on Intel.
+      - name: Install the verified universal XcodeGen release
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
+          cd "$dir"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          test -d "$dir/xcodegen/share/xcodegen/SettingPresets"
+          "$dir/xcodegen/bin/xcodegen" version
+          echo "$dir/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Build app and test bundles before booting the simulator
+        id: compile
+        working-directory: candidate
+        run: bash ../driver/tools/ci/verify-macos.sh --prepare-tests
+
+      - name: Run prebuilt tests on the isolated simulator
+        if: ${{ !cancelled() && steps.compile.outputs.device_id != '' }}
+        working-directory: candidate
+        env:
+          PREPARED_DEVICE: ${{ steps.compile.outputs.device_id }}
+        run: bash ../driver/tools/ci/verify-macos.sh --run-tests
+
+      - name: Retain test reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-${{ inputs.revision }}-${{ github.run_attempt }}
+          path: |
+            candidate/build/verification/*.xcresult
+            candidate/build/verification/*.json
+            candidate/build/verification/*.md
+          if-no-files-found: warn
+          retention-days: 5
