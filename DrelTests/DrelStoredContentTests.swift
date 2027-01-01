@@ -20,6 +20,7 @@ final class DrelStoredContentTests: XCTestCase {
         SelfHostedPushConfiguration.remove()
         StubProtocol.handler = nil
         StubProtocol.script = nil
+        StubProtocol.started = 0
     }
 
     override func tearDown() {
@@ -431,9 +432,12 @@ final class DrelStoredContentTests: XCTestCase {
     private final class StubProtocol: URLProtocol {
         nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
         nonisolated(unsafe) static var script: StreamScript?
+        /// Requests the gateway has seen.
+        nonisolated(unsafe) static var started = 0
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
+            Self.started += 1
             if let script = Self.script {
                 client?.urlProtocol(
                     self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
@@ -591,6 +595,44 @@ final class DrelStoredContentTests: XCTestCase {
             sealed.reference, store: store(), session: stubSession(), gateway: gateway, privateKey: sealed.privateKey, maxBytes: 8 * 1024 * 1024)
         XCTAssertEqual(failure(of: result), .offline)
         XCTAssertEqual(script.deliveredBytes, 3 * 16 * 1024)
+    }
+
+    func testLoaderSharesTheDownloadAndLetsItOutliveTheScreen() async throws {
+        let sealed = try sealedMarkdown("# 周报")
+        let gateway = DrelStoredContentLoader.Gateway(baseURL: try XCTUnwrap(URL(string: "https://push.example.test")), readerToken: String(repeating: "r", count: 43))
+        // 16 KiB at a time, twenty of them, one every 50 ms: a slow gateway
+        // whose answer the phone will not be able to check.
+        let script = StreamScript(chunk: Data(repeating: 0x41, count: 16 * 1024), chunks: 20)
+        StubProtocol.script = script
+        let session = stubSession()
+        let store = store()
+        let first = Task {
+            await DrelStoredContentLoader.load(sealed.reference, store: store, session: session, gateway: gateway, privateKey: sealed.privateKey)
+        }
+        // The first screen's download is under way when a second screen opens.
+        for _ in 0..<500 where script.deliveredChunks < 2 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertGreaterThanOrEqual(script.deliveredChunks, 2)
+        let second = Task {
+            await DrelStoredContentLoader.load(sealed.reference, store: store, session: session, gateway: gateway, privateKey: sealed.privateKey)
+        }
+        // The first screen is closed.
+        first.cancel()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(StubProtocol.started, 1, "a second screen joins the download under way")
+        XCTAssertFalse(script.isStopped, "closing a screen does not stop the download")
+        let secondResult = await second.value
+        XCTAssertEqual(failure(of: secondResult), .invalidContent)
+        XCTAssertEqual(script.deliveredChunks, script.chunks, "the download ran to the end for the screen still open")
+        // What is asked afterwards is a download of its own.
+        StubProtocol.script = nil
+        StubProtocol.handler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, try self.answer(sealed))
+        }
+        let third = await DrelStoredContentLoader.load(sealed.reference, store: store, session: session, gateway: gateway, privateKey: sealed.privateKey)
+        XCTAssertEqual(try third.get(), .markdown("# 周报"))
+        XCTAssertEqual(StubProtocol.started, 2)
     }
 
     private final class RequestBox {

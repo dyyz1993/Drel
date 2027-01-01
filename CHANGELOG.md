@@ -18,6 +18,20 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+### Fixed
+
+- A stored content that is still downloading is no longer lost when the
+  message is closed. The detail screen cancelled the download with itself, so
+  on a slow link — where a 22 KB Markdown is 29 KB on the wire and takes
+  longer than a user waits — opening the message again started the download
+  over and it never finished (seen on 2027-01-01: an iPhone 13 made three
+  attempts in thirty seconds, the first two cancelled by the app seven and
+  two seconds in). The download now belongs to the loader: a screen opened
+  while it is under way joins it, it goes on after the first screen is
+  closed, and what it fetched is kept for the next time.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [stored content download](docs/testing/results/stored-content-download-resume.md)
+
 ## [1.5.11] — 2027-01-01
 
 ### Added
