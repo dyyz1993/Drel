@@ -93,7 +93,8 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
     /// The frame tool's pixelated tiles, by the mark's rect. A tile depends
     /// on nothing but the picture and that rect, and the marks are drawn
     /// again on every scroll frame.
-    private var mosaicTiles: [CGRect: CGImage] = [:]
+    /// NSValue keeps the full rectangle on iOS 15–17, before CGRect was Hashable.
+    private var mosaicTiles: [NSValue: CGImage] = [:]
 
     private var fittedScale: CGFloat = 1
     private var laidOutBoundsSize: CGSize = .zero
@@ -369,10 +370,11 @@ final class ScreenshotAnnotationCanvasView: UIView, UIScrollViewDelegate {
             case .mosaic(let imageRect):
                 guard let image else { continue }
                 let tile: CGImage
-                if let made = mosaicTiles[imageRect] {
+                let key = NSValue(cgRect: imageRect)
+                if let made = mosaicTiles[key] {
                     tile = made
                 } else if let made = ScreenshotAnnotationMosaic.render(image: image, imageRect: imageRect) {
-                    mosaicTiles[imageRect] = made
+                    mosaicTiles[key] = made
                     tile = made
                 } else {
                     continue
