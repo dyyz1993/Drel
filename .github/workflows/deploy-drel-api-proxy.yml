@@ -70,10 +70,15 @@ jobs:
           python3 - <<'PY'
           import os
           import json
+          import re
           health = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "health.json")))
           assert health["status"] == "ok"
           assert health["servedBy"] == "edge"
-          assert health["version"] == "2026.12.25-push-key-path"
+          # The live version must be the one this commit ships, so the check
+          # follows DREL_EDGE_VERSION instead of a literal that goes stale.
+          config = open(os.path.join(os.environ["GITHUB_WORKSPACE"], "infra/cloudflare/drel-api-proxy/wrangler.jsonc")).read()
+          expected = re.search(r'"DREL_EDGE_VERSION"\s*:\s*"([^"]+)"', config).group(1)
+          assert health["version"] == expected, (health["version"], expected)
           PY
           KEY="ci-route-$(date +%s)-$RANDOM"
           printf '%s' "{\"deviceKey\":\"$KEY\",\"title\":\"route validation\",\"body\":\"missing appId\",\"route\":\"/tasks/42\"}" > "$RUNNER_TEMP/missing.json"
