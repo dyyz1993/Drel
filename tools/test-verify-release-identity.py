@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove the bluetooth cases of ``verify-release-identity.py`` without a build.
+"""Prove the Store launch and bluetooth cases of ``verify-release-identity.py`` without a build.
 
 The identity gate reads the Store allowlist from source. ``bluetooth`` is
 the one action a helper adds, so the gate counts it only when the shipped
@@ -112,6 +112,15 @@ def main() -> int:
         print(f"  [{status}] {name}" + (f" — {detail}" if detail and not condition else ""))
         if not condition:
             failures.append(name)
+
+    # Store builds must observe message deletion, even with the demo fixtures disabled.
+    flags = gate.parse_config_conditions(gate.PROJECT_YML.read_text(encoding="utf-8"))["Drel15Release"]
+    launch = gate.APP_DELEGATE.read_text(encoding="utf-8").split("didFinishLaunchingWithOptions launchOptions:", 1)[1]
+    launch = launch.split("runLaunchFixturesIfRequested()", 1)[0]
+    case(
+        "Store launch registers stored-content cleanup exactly once",
+        sum(line.strip() == "DrelStoredContent.followMessages()" for _, line in gate.compiled_lines(launch, flags)) == 1,
+    )
 
     # Old tags contain all policy code in AppDelegate.swift. Splitting the
     # launch code must not make a tagged build inherit new working-tree rules.
@@ -226,9 +235,9 @@ def main() -> int:
 
     print()
     if failures:
-        print(f"FAIL: {len(failures)} of the bluetooth allowlist cases failed: {failures}")
+        print(f"FAIL: {len(failures)} of the Store launch and allowlist cases failed: {failures}")
         return 1
-    print("PASS: all bluetooth allowlist cases hold (helper compiled, called after the assignment, or not counted).")
+    print("PASS: all Store launch and bluetooth allowlist cases hold.")
     return 0
 
 
