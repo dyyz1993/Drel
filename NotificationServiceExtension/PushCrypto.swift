@@ -72,8 +72,7 @@ enum PushCrypto {
     ) -> (content: UNMutableNotificationContent, recordedUserInfo: [AnyHashable: Any]) {
         var decrypted = userInfo
         decrypted.removeValue(forKey: field)
-        for (rawKey, value) in plain {
-            guard let key = rawKey as? String else { continue }
+        for (key, value) in plain {
             decrypted[key] = value
         }
 
