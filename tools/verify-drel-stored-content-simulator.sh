@@ -27,7 +27,8 @@ BUNDLE="com.webbridgekit.superapp"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/drel-stored-content-e2e.XXXXXX")"
 REPORT_DIR="$ROOT/build/reports/stored-content-e2e/$(date +%Y%m%d-%H%M%S)"
-SHOTS="/tmp/drel-stored-content-e2e"
+SHOTS="$WORK/captures"
+export TEST_RUNNER_DREL_STORED_CAPTURE_PATH="$SHOTS"
 RELAY_PID=""
 XCODE_PID=""
 MARKER=""
@@ -35,12 +36,13 @@ FAIL=0
 PASS=0
 
 [[ -n "$UDID" ]] || { echo "FAIL: 未找到已启动的模拟器（先 boot 一个，或传入 UDID）"; exit 1; }
-rm -rf "$SHOTS"; mkdir -p "$SHOTS" "$REPORT_DIR"
+mkdir -p "$SHOTS" "$REPORT_DIR"
 
 cleanup() {
   [[ -n "$XCODE_PID" ]] && kill "$XCODE_PID" 2>/dev/null
   relay_stop
   wait 2>/dev/null
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 
@@ -108,7 +110,7 @@ REGISTERED="$(curl -sS -m 10 -X POST "http://127.0.0.1:$PORT/self-hosted/registe
   --data "{\"pairingToken\":\"$TICKET\",\"deviceToken\":\"stored-content-e2e-device-token\",\"deviceKey\":\"$DEVICE_KEY\",\"encryptionPublicKey\":\"$PUBLIC\",\"platform\":\"ios\",\"appVersion\":\"e2e\"}")"
 READER="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("reader", ""))' "$REGISTERED")"
 check "登记拿到 reader 令牌（${#READER} 字符，应为 43）" '[[ ${#READER} == 43 ]]'
-[[ ${#READER} == 43 ]] || { echo "登记响应：$REGISTERED"; exit 1; }
+[[ ${#READER} == 43 ]] || { echo "FAIL: 登记响应没有有效读取令牌"; exit 1; }
 # App 在 UI 测试模式下把身份私钥和自托管配置都放在标准默认值里；通道选中项决定收件箱显示哪一段。
 # `defaults write -data` 对长十六进制会判成多余参数，所以整份 plist 走 `defaults import`（按键合并，经 cfprefsd）。
 python3 - "$WORK/seed-prefs.plist" "$DEVICE_KEY" "$READER" "$PRIVATE" "$PORT" <<'PY'
@@ -212,7 +214,7 @@ echo "== 5/5 跑 UI 测试，按标记停/起中继"
 printf '' | xcrun simctl pbcopy "$UDID"
 LEFTOVER="$(xcrun simctl pbpaste "$UDID" 2>/dev/null | tr -d '\r\n')"
 check "开跑前模拟器剪贴板是空的（上一轮的标记不串场）" '[[ -z "$LEFTOVER" ]]'
-[[ -z "$LEFTOVER" ]] || { echo "FAIL: 剪贴板里还有「${LEFTOVER}」，中继会被误停"; exit 1; }
+[[ -z "$LEFTOVER" ]] || { echo "FAIL: 剪贴板未清空，中继会被误停"; exit 1; }
 xcodebuild test-without-building -workspace "$ROOT/Drel.xcworkspace" -scheme Drel \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DD" \
   -only-testing:DrelUITests/StoredContentUITests > "$WORK/xcodebuild.log" 2>&1 &
