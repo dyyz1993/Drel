@@ -398,9 +398,7 @@ class AppDetailViewController: UIViewController {
             btn.layer.borderColor = ThemeTokens.Color.primary.cgColor
         }
         btn.imageView?.contentMode = .scaleAspectFit
-        btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-        btn.titleEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 0)
-        btn.imageEdgeInsets = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 4)
+        btn.setContentPadding(vertical: 8, leading: 12, imagePadding: 4)
 
         return btn
     }

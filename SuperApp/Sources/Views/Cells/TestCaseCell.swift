@@ -73,7 +73,7 @@ class TestCaseCell: UITableViewCell {
         button.tintColor = ThemeTokens.Color.primary
         button.backgroundColor = ThemeTokens.Color.primary.withAlphaComponent(0.1)
         button.layer.cornerRadius = ThemeTokens.CornerRadius.md
-        button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16)
+        button.setContentPadding(vertical: 6, leading: 16)
         button.accessibilityIdentifier = "testCaseCell.runButton"
         return button
     }()
