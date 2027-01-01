@@ -13,7 +13,8 @@ struct UIAuditTool {
     private static let logger = Logger(subsystem: "com.webbridgekit.superapp", category: "UIAudit")
 
     static func auditCurrentScreen() {
-        guard let window = UIApplication.shared.windows.first(where: { $0.isKeyWindow }) else {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow else {
             NSLog("[UIAudit] No key window found")
             return
         }

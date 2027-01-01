@@ -159,7 +159,7 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             forName: .webBridgeKitFullscreenChanged, object: webView, queue: .main
         ) { [weak self] note in
             guard let enabled = note.userInfo?["enabled"] as? Bool else { return }
-            self?.onFullscreen?(enabled)
+            MainActor.assumeIsolated { self?.onFullscreen?(enabled) }
         }
         if let gestureHandler = bridge.getHandler(for: "gesture") as? WebGestureHandler {
             gestureHandler.setCurrentWebView(webView)
@@ -175,8 +175,11 @@ final class SDKLabBridgeHost: NSObject, ObservableObject, WKScriptMessageHandler
             NotificationCenter.default.removeObserver(fullscreenObserver)
         }
         // WKUserContentController retains handlers strongly.
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.tapHandlerName)
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "barkBridge")
+        DispatchQueue.main.async { [webView] in
+            let controller = webView.configuration.userContentController
+            controller.removeScriptMessageHandler(forName: Self.tapHandlerName)
+            controller.removeScriptMessageHandler(forName: "barkBridge")
+        }
     }
 
     /// Loads (or reloads) the lab page, bypassing the cache so an update on
