@@ -69,10 +69,24 @@ final class StoredContentUITests: XCTestCase {
     /// The same screen in dark mode, then back to light.
     private func shotInDark(_ name: String) {
         XCUIDevice.shared.appearance = .dark
-        waitUntil { XCUIDevice.shared.appearance == .dark }
+        defer { XCUIDevice.shared.appearance = .light }
+        waitUntil { self.hasDarkBackground() == true }
         saveShot(name)
         XCUIDevice.shared.appearance = .light
-        waitUntil { XCUIDevice.shared.appearance == .light }
+        waitUntil { self.hasDarkBackground() == false }
+    }
+
+    // The device setting changes before the app has drawn the new appearance.
+    // These fixtures have a full-screen, theme-dependent background.
+    private func hasDarkBackground() -> Bool? {
+        guard let image = app.screenshot().image.cgImage,
+              let sample = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                     bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(),
+                                     bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let pixel = sample.data else { return nil }
+        sample.interpolationQuality = .high
+        sample.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel.load(as: UInt8.self) < 128
     }
 
     private func saveShot(_ name: String) {
