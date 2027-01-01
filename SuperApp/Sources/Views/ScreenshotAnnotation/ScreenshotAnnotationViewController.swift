@@ -465,7 +465,7 @@ enum ScreenshotAnnotationDebugLaunch {
             } else {
                 name = "cancelled"
             }
-            showResult(name)
+            Task { @MainActor in showResult(name) }
         }
         // Only an identifier: making the container itself an accessibility
         // element would hide every button inside it from UI automation.
