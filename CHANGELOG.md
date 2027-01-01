@@ -18,6 +18,8 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+## [1.5.11] — 2027-01-01
+
 ### Added
 
 - The "where it goes" figure is now a click-to-play animation instead of a
@@ -58,7 +60,7 @@ Each release line carries three pieces of evidence:
   the gateway keeps at most 200 MiB; retention and both limits are settings
   (`DREL_CONTENT_*`). Deleting a pairing deletes its content, and a
   notification Apple refuses takes its content with it. The official
-  service is unchanged; the Go relay and the app are the next two changes.
+  channel continues to support short notifications only.
   — Scope: `Gateway` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
@@ -96,6 +98,23 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- The browser diagnostic overlay is compiled only in Debug builds. The
+  archive and export checks now reject the overlay and stored-content test
+  seed in distribution binaries.
+  — Scope: `App, Bridge` — Verified: `manual` —
+  Evidence: [docs/release/1.5.11/verification-189.md](docs/release/1.5.11/verification-189.md)
+
+- The Store build now observes inbox deletions so the local copy of stored
+  content can be removed when the last reference is deleted. Downloads
+  stop when the response exceeds the limit.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [Store and simulator checks](docs/release/1.5.11/verification-189.md)
+
+- Message updates and withdrawals stay in their source channel. Deleting
+  a group now targets the messages selected when the dialog opened.
+  — Scope: `App, Push` — Verified: `simulator` —
+  Evidence: [integration verification](docs/verification/architecture-refactor-mac.md)
+
 - Choosing the second story of the "where it goes" figure left the highlight
   on the first tab: the stage changed, and the selected tab — which the
   highlight is drawn from — did not. It is set with the story now. The
@@ -119,8 +138,7 @@ Each release line carries three pieces of evidence:
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
 - The two simulator suites no longer run on every pull request: they are
-  opt-in with the `ui-tests` label and still run on main. They share the
-  macOS runner group with the five required checks, and on 2026-12-31 the
+  opt-in with the `ui-tests` label and still run on main. On 2026-12-31 the
   suites of three pull requests held it for hours while those checks — a
   few minutes of work each — waited 75 minutes and more; a job cancelled
   while queued cannot be re-run on its own, so the only way through was to

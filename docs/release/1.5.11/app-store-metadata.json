@@ -1,0 +1,42 @@
+{
+  "zh-Hans": {
+    "description": "Drel 可以接收脚本、自动化工具和自建服务发来的通知。你可以在收件箱查看消息，打开 HTTPS 链接，收藏常用页面。\n\n默认通道开箱即用。你也可以部署自己的 Cloudflare 网关或 Go 中继，扫码或粘贴配置进行配对。长内容由兼容的自托管网关加密保存，首次点开需要联网。\n\n可信网页应用可在你操作时请求分享、全屏、触感、剪贴板、定位、运动传感器、实时音量或附近蓝牙设备扫描。你可以管理授权，选择照片或视频，拍照，或在发送前标注网页截图。",
+    "keywords": "开发者,推送,通知,Webhook,HTML,开发者工具",
+    "marketingUrl": "https://drel.app/",
+    "promotionalText": "从脚本或自动化发送通知，在 iPhone 收件箱里阅读报告。",
+    "supportUrl": "https://drel.app/support/",
+    "whatsNew": "• 扫码或粘贴配置，连接自己的推送服务和签名应用目录。\n• 点开自托管通知，阅读 Markdown 报告、HTML 页面或 ZIP 内容包，下载后可离线重读。旧版 Go 中继升级后需重新配对。\n• 网页截图支持编号说明、马赛克和缩放标注。\n• 改进收件箱的消息排序、分组删除和通道隔离。"
+  },
+  "en-US": {
+    "description": "Drel receives notifications from scripts, automations and services you run. Review messages in your inbox, open HTTPS links and save pages as favorites.\n\nUse the default channel immediately or pair a Cloudflare gateway or Go relay you deploy. A compatible self-hosted gateway stores long messages encrypted. Opening one for the first time requires a connection.\n\nTrusted web apps can request sharing, fullscreen, haptics, clipboard access, location, motion sensors, sound level or nearby Bluetooth scans when you interact with them. Manage your grants, choose photos and videos, use the camera or annotate a page screenshot before sharing it.",
+    "keywords": "developer,push,notification,webhook,HTML,WebBridgeKit",
+    "marketingUrl": "https://drel.app/",
+    "promotionalText": "Read notifications and reports from your scripts and automations on iPhone.",
+    "supportUrl": "https://drel.app/support/",
+    "whatsNew": "• Scan or paste a configuration to pair your push service and signed app catalog.\n• Open Markdown reports, HTML pages and ZIP bundles from self-hosted notifications. Read downloaded content offline. Pair again after upgrading an older Go relay.\n• Add numbered notes, pixelate details and zoom while marking up a page screenshot.\n• Improved inbox ordering, group deletion and separation between channels."
+  },
+  "ja": {
+    "description": "Drel はスクリプトや自動化ツール、自分のサーバーからの通知を受信します。受信箱から HTTPS リンクを開いたり、よく見るページをお気に入りに登録したりできます。\n\n標準チャンネルはすぐに使えます。自分で構築した Cloudflare ゲートウェイや Go リレーにも接続できます。長い本文は対応する自分のゲートウェイに暗号化して保存され、初回の閲覧には通信が必要です。\n\n信頼済みの Web アプリは、操作に応じて共有、全画面表示、触覚フィードバック、クリップボード、位置情報、モーションセンサー、音量測定、近くの Bluetooth 機器のスキャンを要求できます。権限の管理、写真や動画の選択、撮影、ページのスクリーンショットへの書き込みもできます。",
+    "keywords": "開発者,プッシュ通知,通知,Webhook,HTML,WebBridgeKit,自動化",
+    "marketingUrl": "https://drel.app/",
+    "promotionalText": "スクリプトや自動化ツールから届く通知やレポートを iPhone で確認できます。",
+    "supportUrl": "https://drel.app/support/",
+    "whatsNew": "• コードのスキャンまたは設定の貼り付けで、自分の通知サービスと署名済みアプリのカタログに接続できます。\n• 自分のゲートウェイから届いた Markdown、HTML、ZIP をダウンロード後にオフラインで読めます。旧版の Go リレーを更新した場合は再度ペアリングしてください。\n• スクリーンショットに番号付きのメモやモザイクを追加でき、拡大しながら編集できます。\n• 受信箱の並び順、グループ削除、チャンネルごとのメッセージ管理を改善しました。"
+  },
+  "ko": {
+    "description": "Drel은 스크립트, 자동화 도구, 직접 운영하는 서비스에서 알림을 받습니다. 받은 편지함에서 메시지를 확인하고 HTTPS 링크를 열거나 자주 보는 페이지를 즐겨찾기에 저장하세요.\n\n기본 채널은 바로 사용할 수 있습니다. 직접 배포한 Cloudflare 게이트웨이나 Go 릴레이를 연결할 수도 있습니다. 긴 본문은 호환되는 자체 게이트웨이에 암호화되어 저장되며 처음 열 때는 인터넷 연결이 필요합니다.\n\n신뢰하는 웹 앱은 사용자 조작에 따라 공유, 전체 화면, 햅틱, 클립보드, 위치, 동작 센서, 소리 크기 측정, 주변 Bluetooth 기기 검색을 요청할 수 있습니다. 권한을 관리하고 사진 및 동영상을 선택하거나 카메라로 촬영하고 페이지 스크린샷에 주석을 달 수 있습니다.",
+    "keywords": "개발자,푸시,알림,Webhook,HTML,WebBridgeKit,자동화",
+    "marketingUrl": "https://drel.app/",
+    "promotionalText": "스크립트와 자동화 도구에서 보낸 알림과 보고서를 iPhone에서 확인하세요.",
+    "supportUrl": "https://drel.app/support/",
+    "whatsNew": "• 코드를 스캔하거나 설정을 붙여 넣어 직접 운영하는 알림 서비스와 서명된 앱 카탈로그를 연결하세요.\n• 자체 서버에서 보낸 Markdown 보고서, HTML 페이지, ZIP 콘텐츠를 다운로드한 뒤 오프라인에서 읽을 수 있습니다. 이전 Go 릴레이를 업데이트했다면 다시 페어링하세요.\n• 스크린샷을 확대하고 번호가 매겨진 메모와 모자이크를 추가할 수 있습니다.\n• 메시지 정렬, 그룹 삭제, 채널별 메시지 관리를 개선했습니다."
+  },
+  "de-DE": {
+    "description": "Drel empfängt Mitteilungen von Skripten, Automationen und eigenen Diensten. Öffne HTTPS-Links im Posteingang und speichere häufig genutzte Seiten als Favoriten.\n\nDer Standardkanal ist sofort einsatzbereit. Du kannst auch ein eigenes Cloudflare-Gateway oder Go-Relay koppeln. Ein kompatibles eigenes Gateway speichert lange Inhalte verschlüsselt. Beim ersten Öffnen ist eine Verbindung erforderlich.\n\nVertrauenswürdige Web-Apps können bei einer Interaktion das Teilen, Vollbild, Haptik, die Zwischenablage, den Standort, Bewegungssensoren, den Schallpegel oder die Suche nach Bluetooth-Geräten anfordern. Verwalte Berechtigungen, wähle Fotos und Videos aus, nimm Bilder auf oder markiere Screenshots vor dem Teilen.",
+    "keywords": "Entwickler,Push,Benachrichtigung,Webhook,HTML,WebBridgeKit",
+    "marketingUrl": "https://drel.app/",
+    "promotionalText": "Lies Mitteilungen und Berichte aus deinen Skripten und Automationen auf dem iPhone.",
+    "supportUrl": "https://drel.app/support/",
+    "whatsNew": "• Kopple deinen Push-Dienst und deinen signierten App-Katalog per Scan oder durch Einfügen der Konfiguration.\n• Lies Markdown-Berichte, HTML-Seiten und ZIP-Inhalte von deinem Gateway nach dem Download auch offline. Kopple ältere Go-Relays nach dem Update erneut.\n• Ergänze Screenshots um nummerierte Hinweise, verpixle Bereiche und zoome beim Bearbeiten.\n• Sortierung, Gruppenlöschung und Kanaltrennung im Posteingang wurden verbessert."
+  }
+}
