@@ -36,7 +36,7 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
         defer { lock.unlock() }
         try deleteIdentityLocked()
 
-        let key = try P256.Signing.PrivateKey()
+        let key = P256.Signing.PrivateKey()
         let identity = DrelOAuthDeviceIdentity(deviceID: UUID().uuidString, usesSecureEnclave: false)
         try save(identity: identity, data: key.rawRepresentation, isSecureEnclave: false)
         try DrelOAuthKeychainStore(service: service).save(
@@ -63,8 +63,7 @@ public final class DrelOAuthSecureEnclaveKeyStore: DrelOAuthDeviceKeyStoring {
     }
 
     public func publicKeyJWK() throws -> [String: String] {
-        let identity = try queryIdentity()
-        guard let identity else { throw DrelOAuthDeviceKeyError.unavailable }
+        guard try queryIdentity() != nil else { throw DrelOAuthDeviceKeyError.unavailable }
         guard let data = try keychainData(account: "public"),
               let object = try? JSONSerialization.jsonObject(with: data),
               let jwk = object as? [String: String] else {

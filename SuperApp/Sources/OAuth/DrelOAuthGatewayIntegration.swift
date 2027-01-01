@@ -271,7 +271,7 @@ public enum DrelOAuthLaunchIntegration {
         _ target: HTMLAppLaunchTarget,
         gatewayIdentity: String
     ) -> DrelOAuthManagedContext? {
-        var oauthContext = try? context(for: target, gatewayIdentity: gatewayIdentity)
+        let oauthContext = try? context(for: target, gatewayIdentity: gatewayIdentity)
         if oauthContext == nil {
             do { _ = try context(for: target, gatewayIdentity: gatewayIdentity) }
             catch { NSLog("[OAuthLaunch] context failed app=%@ gateway=%@ error=%@", target.manifest.appID, gatewayIdentity, String(describing: error)) }
