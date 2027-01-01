@@ -12,6 +12,7 @@ import XCTest
 final class StoredContentUITests: XCTestCase {
 
     let app = XCUIApplication()
+    private let capturePath = ProcessInfo.processInfo.environment["DREL_STORED_CAPTURE_PATH"] ?? "/tmp/drel-stored-content-e2e"
     static let relay = "http://127.0.0.1:18090"
 
     override func setUpWithError() throws {
@@ -20,11 +21,11 @@ final class StoredContentUITests: XCTestCase {
         app.terminate()
         app.launchArguments = [
             "--UITesting", "-UITesting",
-            "--seed-stored-content-inbox=/tmp/drel-stored-content-e2e/seed.json"
+            "--seed-stored-content-inbox=\(capturePath)/seed.json"
         ]
         app.launchEnvironment = ["AppleLanguages": "(zh-Hans)", "AppleLocale": "zh_CN"]
         app.launch()
-        sleep(3)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
     }
 
     override func tearDown() {
@@ -57,7 +58,6 @@ final class StoredContentUITests: XCTestCase {
     }
 
     private func shot(_ name: String) {
-        sleep(1)
         saveShot(name)
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -68,15 +68,28 @@ final class StoredContentUITests: XCTestCase {
 
     /// The same screen in dark mode, then back to light.
     private func shotInDark(_ name: String) {
-        XCUIDevice.shared.appearance = .dark
-        sleep(1)
+        mark("DREL_E2E:DARK")
+        waitUntil(timeout: 20) { self.hasDarkBackground() == true }
         saveShot(name)
-        XCUIDevice.shared.appearance = .light
-        sleep(1)
+        mark("DREL_E2E:LIGHT")
+        waitUntil(timeout: 20) { self.hasDarkBackground() == false }
+    }
+
+    // The device setting changes before the app has drawn the new appearance.
+    // These fixtures have a full-screen, theme-dependent background.
+    private func hasDarkBackground() -> Bool? {
+        guard let image = app.screenshot().image.cgImage,
+              let sample = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                                     bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(),
+                                     bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let pixel = sample.data else { return nil }
+        sample.interpolationQuality = .high
+        sample.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel.load(as: UInt8.self) < 128
     }
 
     private func saveShot(_ name: String) {
-        let directory = URL(fileURLWithPath: "/tmp/drel-stored-content-e2e", isDirectory: true)
+        let directory = URL(fileURLWithPath: capturePath, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let screenshot = app.screenshot()
         let path = directory.appendingPathComponent(name + ".png").path
@@ -89,12 +102,12 @@ final class StoredContentUITests: XCTestCase {
         let tab = tabBar.buttons[name]
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "Tab '\(name)' should exist")
         tab.tap()
-        sleep(2)
+        XCTAssertTrue(app.segmentedControls["inbox.displayMode"].waitForExistence(timeout: 15))
     }
 
-    private func waitForNav() {
-        sleep(2)
-        if app.state != .runningForeground { app.activate(); sleep(1) }
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: @escaping () -> Bool) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed)
     }
 
     /// The inbox row of a message, by its title: the title label itself,
@@ -111,23 +124,22 @@ final class StoredContentUITests: XCTestCase {
         let row = inboxRow(title)
         let deadline = Date().addingTimeInterval(timeout)
         var swipes = 0
-        while !row.exists && Date() < deadline {
+        while Date() < deadline && !row.waitForExistence(timeout: 0.5) {
             app.tables.firstMatch.swipeUp()
             swipes += 1
             // Reach the bottom, start over from the top.
             if swipes % 10 == 0 { for _ in 0..<10 { app.tables.firstMatch.swipeDown() } }
-            usleep(300_000)
         }
         XCTAssertTrue(row.exists, "Message '\(title)' should be in the inbox")
         row.tap()
-        waitForNav()
+        waitUntil { !self.app.segmentedControls["inbox.displayMode"].exists }
     }
 
     private func back() {
         let backButton = app.navigationBars.buttons.element(boundBy: 0)
         XCTAssertTrue(backButton.waitForExistence(timeout: 5))
         backButton.tap()
-        waitForNav()
+        XCTAssertTrue(app.segmentedControls["inbox.displayMode"].waitForExistence(timeout: 10))
     }
 
     /// The inbox opens on its「未读」segment; once everything has been read
@@ -136,7 +148,7 @@ final class StoredContentUITests: XCTestCase {
         let recent = app.segmentedControls["inbox.displayMode"].buttons["最近"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5), "the inbox should have a「最近」segment")
         recent.tap()
-        sleep(1)
+        waitUntil { recent.isSelected }
     }
 
     /// The message's web view, once it shows `phrase`.
@@ -154,7 +166,7 @@ final class StoredContentUITests: XCTestCase {
 
     /// Waits until the relay answers `/health` — or stops answering.
     private func waitForRelay(up: Bool) {
-        for _ in 0..<60 {
+        waitUntil(timeout: 60) {
             var responds = false
             var request = URLRequest(url: URL(string: Self.relay + "/health")!)
             request.timeoutInterval = 2
@@ -163,11 +175,8 @@ final class StoredContentUITests: XCTestCase {
                 responds = (response as? HTTPURLResponse)?.statusCode == 200
                 semaphore.signal()
             }.resume()
-            _ = semaphore.wait(timeout: .now() + 3)
-            if responds == up { return }
-            sleep(1)
+            return semaphore.wait(timeout: .now() + 3) == .success && responds == up
         }
-        XCTFail("the relay did not come \(up ? "up" : "down") within a minute")
     }
 
     // MARK: - The journey
@@ -187,7 +196,7 @@ final class StoredContentUITests: XCTestCase {
 
         // A package: unpacked, then opened from its directory.
         openMessage("应用包 E2E C")
-        XCTAssertTrue(statusLabel().waitForExistence(timeout: 10))
+        waitUntil { self.statusLabel().exists && self.statusLabel().label.contains("可以离线打开") }
         XCTAssertTrue(
             statusLabel().label.contains("可以离线打开"), "a downloaded package says so, got: \(statusLabel().label)")
         shot("03-package-card")
@@ -203,7 +212,7 @@ final class StoredContentUITests: XCTestCase {
         let close = app.buttons["message.stored.page.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         close.tap()
-        waitForNav()
+        waitUntil { !page.exists && open.isHittable }
         back()
 
         // A markdown report, opened while the relay is up.
@@ -218,7 +227,7 @@ final class StoredContentUITests: XCTestCase {
         mark("DREL_E2E:RELAY_OFF")
         waitForRelay(up: false)
         openMessage("周报 E2E D")
-        XCTAssertTrue(statusLabel().waitForExistence(timeout: 10))
+        waitUntil { self.statusLabel().exists && self.statusLabel().label.contains("需要联网查看") }
         XCTAssertTrue(statusLabel().label.contains("需要联网查看"), "expected the offline state, got: \(statusLabel().label)")
         XCTAssertTrue(app.buttons["message.detail.storedContent.retry"].waitForExistence(timeout: 5))
         shot("06-offline")
