@@ -93,8 +93,10 @@ DREL_PRIVACY_REQUIRE_LOCATION=1 bash "$ROOT/tools/privacy-surface-check.sh" "$AP
     || fail "shipped binary needs a purpose string that the Store build strips"
 [[ -z "$(value NSAppTransportSecurity:NSAllowsArbitraryLoads)" ]] || fail "arbitrary HTTP loading leaked"
 
-for marker in '--pwa-v2-actions' 'fixture-share-demo' 'v2-actions.html' '--pwa-offline-query' 'OfflineQueryUITestFixture'; do
-    ! strings -a "$APP_PATH/Drel" | grep -qF -- "$marker" || fail "debug fixture leaked into Store binary: $marker"
+for marker in 'wb-debug-panel' '--seed-stored-content-inbox=' '--pwa-v2-actions' 'fixture-share-demo' 'v2-actions.html' '--pwa-offline-query' 'OfflineQueryUITestFixture'; do
+    if LC_ALL=C grep -aF -- "$marker" "$APP_PATH/Drel" >/dev/null; then
+        fail "debug fixture leaked into Store binary: $marker"
+    fi
 done
 
 echo "PASS: signed Drel $EXPECTED_VERSION ($EXPECTED_BUILD) $SIGNING_MODE app identity, privacy strings, and fixture boundary verified."
