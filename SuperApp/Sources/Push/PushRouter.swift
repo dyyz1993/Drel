@@ -129,7 +129,7 @@ class PushRouter {
                 return
             }
             guard let self, let rootVC, (try? result.get()) == true else { return }
-            Task { @MainActor in
+            Task { @MainActor [rootVC] in
                 PrivateOfflineInstall.open(envelope: envelope, from: rootVC) { [weak rootVC] in
                     guard let rootVC else { return }
                     self.openResolvedTrustedHTMLApp(envelope: envelope, payload: payload, from: rootVC)

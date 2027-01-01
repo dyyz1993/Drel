@@ -260,7 +260,7 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
         let descriptorURL = base.appendingPathComponent("api/v1/gateway")
         var request = URLRequest(url: descriptorURL)
         request.timeoutInterval = 10
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+        URLSession.shared.dataTask(with: request) { data, response, _ in
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
                   let data,
