@@ -3,14 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FRAMEWORK="${WBK_FRAMEWORK_PATH:-$ROOT/../WebBridgeKit-Framework}"
-# Default to the build number the project currently declares, so the gate
-# follows the release train instead of expiring on every version bump.
-if [[ -z "${DREL_V2_EXPECTED_BUILD:-}" ]]; then
-  EXPECTED_BUILD="$(rg -A 7 '^        Drel15Release:$' "$ROOT/project.yml" \
-    | rg -o 'CURRENT_PROJECT_VERSION: "[0-9]+"' \
-    | rg -o '[0-9]+' | head -1)"
-fi
-EXPECTED_BUILD="${DREL_V2_EXPECTED_BUILD:-$EXPECTED_BUILD}"
+EXPECTED_VERSION="${DREL_V2_EXPECTED_VERSION:-1.5.11}"
+EXPECTED_BUILD="${DREL_V2_EXPECTED_BUILD:-189}"
 cd "$ROOT"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -19,8 +13,22 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 rg -q '^  Drel15Release: release$' project.yml || fail "Drel 1.5 release configuration missing"
 rg -q '^  Drel15Store:$' project.yml || fail "Drel 1.5 Store scheme missing"
-rg -A 7 '^        Drel15Release:$' project.yml | rg -q 'MARKETING_VERSION: "1.5.6"' || fail "Drel 1.5.6 version mismatch"
-rg -A 7 '^        Drel15Release:$' project.yml | rg -q "CURRENT_PROJECT_VERSION: \"$EXPECTED_BUILD\"" || fail "Drel 1.5.6 build mismatch"
+# The app and its embedded notification service must ship together.
+python3 - "$EXPECTED_VERSION" "$EXPECTED_BUILD" <<'PYCODE'
+import re
+import sys
+from pathlib import Path
+
+project = Path("project.yml").read_text(encoding="utf-8")
+for target in ("Drel", "NotificationServiceExtension"):
+    block = re.search(rf"^  {target}:\n((?:^    .*\n|^\n)+)", project, re.M)
+    config = block and re.search(r"^        Drel15Release:\n((?:^          .*\n)+)", block[1], re.M)
+    if not config:
+        sys.exit(f"FAIL: {target} has no Drel15Release settings")
+    for key, expected in zip(("MARKETING_VERSION", "CURRENT_PROJECT_VERSION"), sys.argv[1:]):
+        if re.findall(rf'^          {key}: "([^"\n]+)"$', config[1], re.M) != [expected]:
+            sys.exit(f"FAIL: {target} must declare {key} {expected} in Drel15Release")
+PYCODE
 rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_CONTAINER_ONLY DREL_RELEASE_MINIMAL_SETTINGS DREL_V2_MANAGED_ACTIONS_ONLY' || fail "Drel 1.5 host policy flags missing"
 rg -A 2 '^        Drel15Release:$' project.yml | rg -q 'DREL_151_MICROPHONE' || fail "Drel 1.5 microphone allowlist flag missing"
 rg -A 8 '^        Drel15Release:$' project.yml | rg -q 'CODE_SIGN_STYLE: Manual' || fail "Drel 1.5 must use manual App Store signing"
@@ -88,4 +96,4 @@ rg -q 'testV2ShareUsesSystemSheetWithoutExtraPermissionPrompt' SuperAppUITests/P
 rg -q 'testV2FullscreenUsesGestureWithoutPermissionPromptAndKeepsNativeExit' SuperAppUITests/PWAPermissionTests.swift || fail "fullscreen UI regression test missing"
 rg -q '^#if !DREL_CONTAINER_ONLY && !DREL_V2_MANAGED_ACTIONS_ONLY' SuperApp/Sources/Managers/TestDataSeeder.swift || fail "development fixture seeder is not excluded from Drel 1.5"
 
-echo "PASS: Drel 1.5.6 ($EXPECTED_BUILD) keeps signed actions; 1.5.1 (135), 1.5.2 (138), and 1.5.3 (142) preserve their gated action surfaces; 1.4.1 remains 1.4.1 (89); the 1.5.8 train enables native media picking."
+echo "PASS: Drel $EXPECTED_VERSION ($EXPECTED_BUILD) keeps signed actions; 1.5.1 (135), 1.5.2 (138), and 1.5.3 (142) preserve their gated action surfaces; 1.4.1 remains 1.4.1 (89); the 1.5.8 train enables native media picking."
