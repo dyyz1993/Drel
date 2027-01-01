@@ -67,11 +67,31 @@ enum DrelStoredContentLoader {
         let envelope: String
     }
 
+    /// The downloads under way; see `Downloads`.
+    private static let downloads = Downloads()
+
+    /// Where a fetch keeps what it gets, how it talks to the gateway, and
+    /// with what it opens the answer.
+    fileprivate struct Ask {
+        let store: DrelStoredContent.Store
+        let session: URLSession
+        let gateway: Gateway?
+        let privateKey: Data?
+        let maxBytes: Int
+        let now: Date
+    }
+
     /// Returns what is cached; otherwise fetches, opens and keeps it. The
     /// reader token travels in the query string, so the request follows no
     /// redirect. The answer is read as it comes and abandoned at `maxBytes`,
     /// so a gateway that sends more than a content can be never has the
     /// phone hold it.
+    ///
+    /// One download serves every screen that asks: a second screen opened
+    /// while the first still waits gets the same answer, and the download
+    /// goes on after the screen that started it is closed. On a slow link a
+    /// long content takes seconds; closing the message and opening it again
+    /// used to cancel the download and start it over.
     static func load(
         _ reference: DrelStoredContent.Reference,
         store: DrelStoredContent.Store = DrelStoredContent.Store(),
@@ -82,7 +102,21 @@ enum DrelStoredContentLoader {
         now: Date = Date()
     ) async -> Result<DrelStoredContent.Content, Failure> {
         if let cached = store.cached(reference) { return .success(cached) }
-        guard let gateway = configured ?? Self.gateway(),
+        let ask = Ask(
+            store: store, session: session, gateway: configured,
+            privateKey: privateKey, maxBytes: maxBytes, now: now)
+        let download = downloads.task(for: Downloads.Key(reference: reference, ask: ask)) {
+            await fetch(reference, ask)
+        }
+        return await download.value
+    }
+
+    /// Everything of `load` after the cache: asks the gateway, opens and
+    /// keeps.
+    private static func fetch(
+        _ reference: DrelStoredContent.Reference, _ ask: Ask
+    ) async -> Result<DrelStoredContent.Content, Failure> {
+        guard let gateway = ask.gateway ?? Self.gateway(),
               let url = fetchURL(for: reference, gateway: gateway) else {
             return .failure(.noGateway)
         }
@@ -92,7 +126,7 @@ enum DrelStoredContentLoader {
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
-            (bytes, response) = try await session.bytes(for: request)
+            (bytes, response) = try await ask.session.bytes(for: request)
         } catch {
             return .failure(.offline)
         }
@@ -118,7 +152,7 @@ enum DrelStoredContentLoader {
         }
         let data: Data
         do {
-            data = try await Self.read(bytes, maxBytes: maxBytes)
+            data = try await Self.read(bytes, maxBytes: ask.maxBytes)
         } catch let failure as Failure {
             return .failure(failure)
         } catch {
@@ -128,10 +162,10 @@ enum DrelStoredContentLoader {
               answer.schema == DrelStoredContent.schema, answer.id == reference.id else {
             return .failure(.invalidContent)
         }
-        guard let key = privateKey ?? DrelStoredContent.privateKeyData() else { return .failure(.invalidContent) }
+        guard let key = ask.privateKey ?? DrelStoredContent.privateKeyData() else { return .failure(.invalidContent) }
         let plain: Data
         do {
-            plain = try DrelStoredContent.open(envelope: answer.envelope, privateKey: key, now: now)
+            plain = try DrelStoredContent.open(envelope: answer.envelope, privateKey: key, now: ask.now)
         } catch DrelStoredContent.OpenError.expired {
             return .failure(.gone)
         } catch {
@@ -139,7 +173,7 @@ enum DrelStoredContentLoader {
         }
         do {
             let document = try DrelStoredContent.document(plain: plain, for: reference)
-            return .success(try store.save(plain: plain, document: document, for: reference))
+            return .success(try ask.store.save(plain: plain, document: document, for: reference))
         } catch is DrelStoredContent.PackageError {
             return .failure(.packageRejected)
         } catch {
@@ -161,5 +195,58 @@ enum DrelStoredContentLoader {
             data.append(byte)
         }
         return data
+    }
+}
+
+private typealias DownloadResult = Result<DrelStoredContent.Content, DrelStoredContentLoader.Failure>
+
+private extension DrelStoredContentLoader {
+
+    /// The downloads under way, keyed by content, session and cache: only
+    /// asks that lead to the same place share one. The task is detached, so
+    /// closing a message cancels that screen's wait, not the download.
+    final class Downloads: @unchecked Sendable {
+        struct Key: Hashable {
+            let id: String
+            let session: ObjectIdentifier
+            let directory: String
+            let maxBytes: Int
+
+            fileprivate init(reference: DrelStoredContent.Reference, ask: Ask) {
+                id = reference.id
+                session = ObjectIdentifier(ask.session)
+                directory = ask.store.root.path
+                maxBytes = ask.maxBytes
+            }
+        }
+
+        private struct Entry {
+            let token: UUID
+            let task: Task<DownloadResult, Never>
+        }
+
+        private let lock = NSLock()
+        private var running: [Key: Entry] = [:]
+
+        func task(for key: Key, make: @escaping @Sendable () async -> DownloadResult) -> Task<DownloadResult, Never> {
+            lock.lock()
+            defer { lock.unlock() }
+            if let entry = running[key] { return entry.task }
+            let token = UUID()
+            let task = Task.detached(priority: .userInitiated) { [self] in
+                // Off the list before the answer is out, so what is asked
+                // afterwards starts a download of its own.
+                defer { forget(key, token) }
+                return await make()
+            }
+            running[key] = Entry(token: token, task: task)
+            return task
+        }
+
+        private func forget(_ key: Key, _ token: UUID) {
+            lock.lock()
+            defer { lock.unlock() }
+            if running[key]?.token == token { running[key] = nil }
+        }
     }
 }

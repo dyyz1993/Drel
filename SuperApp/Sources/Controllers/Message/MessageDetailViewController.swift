@@ -78,8 +78,10 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
     var isSubmittingApproval = false
 
     /// Stored push content (ADR-0008): the card that stands in for text
-    /// still on the gateway, the one button it may add, and the load in
-    /// flight — cancelled when the screen goes away.
+    /// still on the gateway, the one button it may add, and this screen's
+    /// wait for the load in flight — given up when the screen goes away.
+    /// The download itself goes on (`DrelStoredContentLoader`), so opening
+    /// the message again finds it under way or already kept.
     let storedContentCard = StoredContentCard()
     weak var storedContentActionButton: UIButton?
     var storedContentTask: Task<Void, Never>?
