@@ -425,7 +425,7 @@ final class PWAPermissionCenterViewController: UIViewController {
             actionButton.setTitleColor(ThemeTokens.Color.textTertiary, for: .normal)
             actionButton.isEnabled = false
         }
-        actionButton.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 0)
+        actionButton.setContentPadding(vertical: 6, leading: 10, trailing: 0)
 
         let row0 = UIStackView(arrangedSubviews: [iconContainer, textColumn, actionButton])
         row0.axis = .horizontal

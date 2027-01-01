@@ -100,7 +100,7 @@ class CacheSubsystemDetailViewController: UIViewController {
                 btn.backgroundColor = ThemeTokens.Color.surface
                 btn.layer.borderWidth = 1
                 btn.layer.borderColor = ThemeTokens.Color.border.cgColor
-                btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+                btn.setContentPadding(vertical: 8, leading: 12)
                 btn.rx.tap.subscribe(onNext: { _ in action.action() }).disposed(by: disposeBag)
                 actionBar.addArrangedSubview(btn)
                 actionBarButtons.append(btn)
