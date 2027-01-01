@@ -3,9 +3,11 @@
 
 The rule: in the jobs that run the UI tests, every step from the test step on
 has a time limit, and the limits with the setup and the runner's own teardown
-stay under the job's — for each leg of a matrix on its own. These cases pin what the check refuses, and
-that it reads a step's limit wherever in the step it stands and takes a
-script's lines for what they are.
+stay under the job's — for each leg of a matrix on its own. A step before the
+tests that has a limit of its own — the smoke legs' build — is counted too,
+and one that is not a setup step must have one. These cases pin what the check
+refuses, and that it reads a step's limit wherever in the step it stands and
+takes a script's lines for what they are.
 
 Usage:
     python3 tools/test-ci-time-budget.py
@@ -33,10 +35,11 @@ def job(
     later: list[tuple[str, str | None]] | None = None,
     legs: list[int] | None = None,
     test_name: str | None = None,
+    earlier: list[tuple[str, str | None]] | None = None,
 ) -> str:
     """One job shaped like the real ones: the same indentation, a script with a
     comment and a matrix-like line in it, and a last step whose limit follows
-    its script."""
+    its script. `earlier` are steps between the setup and the tests."""
     lines = [f"  {job_id}:", f"    timeout-minutes: {limit}"]
     if legs is not None:
         lines += ["    strategy:", "      matrix:", "        include:"]
@@ -48,8 +51,13 @@ def job(
         "      - name: Setup Project",
         "        run: |",
         "          make ready",
-        f"      - name: {test_name or TEST_STEPS[job_id]}",
     ]
+    for name, step_limit in earlier or []:
+        lines.append(f"      - name: {name}")
+        if step_limit is not None:
+            lines.append(f"        timeout-minutes: {step_limit}")
+        lines += ["        run: |", "          xcodebuild build-for-testing"]
+    lines.append(f"      - name: {test_name or TEST_STEPS[job_id]}")
     if test is not None:
         lines.append(f"        timeout-minutes: {test}")
     lines += [
@@ -97,8 +105,66 @@ def main() -> int:
         finished = check(workflow(good))
         case(
             "limits that fit pass, with the last step's read after its script",
-            finished.returncode == 0 and "Summary: all checks passed." in finished.stdout and "test 50 + 3 later steps 19 + setup 12 + teardown 30 = 111" in finished.stdout,
+            finished.returncode == 0 and "Summary: all checks passed." in finished.stdout and "test 50 + 0 earlier steps 0 + 3 later steps 19 + setup 12 + teardown 30 = 111" in finished.stdout,
             f"exit={finished.returncode} out={finished.stdout!r} err={finished.stderr!r}",
+        )
+
+        finished = check(
+            workflow(
+                job("smoke-tests", limit="130", earlier=[("Build for testing", "40")]) + "\n" + job("ui-fidelity", limit="130")
+            )
+        )
+        case(
+            "a limited step before the tests is counted in the budget",
+            finished.returncode == 1
+            and refused(finished)
+            == ["FAIL smoke-tests: the 1 step before the tests, the test step, the 3 steps after it, the setup and the runner's teardown may take 151 minutes in a job limited to 130"],
+            f"exit={finished.returncode} out={finished.stdout!r}",
+        )
+
+        finished = check(
+            workflow(
+                job("smoke-tests", limit="160", earlier=[("Build for testing", "40")]) + "\n" + job("ui-fidelity", limit="130")
+            )
+        )
+        case(
+            "and is on the line when it fits",
+            finished.returncode == 0
+            and "test 50 + 1 earlier step 40 + 3 later steps 19 + setup 12 + teardown 30 = 151, against the job's 160" in finished.stdout,
+            f"exit={finished.returncode} out={finished.stdout!r}",
+        )
+
+        finished = check(
+            workflow(
+                job("smoke-tests", limit="160", earlier=[("Build for testing", None)]) + "\n" + job("ui-fidelity", limit="130")
+            )
+        )
+        case(
+            "a step before the tests that has no limit is refused by name; the setup steps are the exception",
+            finished.returncode == 1
+            and refused(finished) == ['FAIL smoke-tests: "Build for testing" comes before the tests and has no timeout-minutes'],
+            f"exit={finished.returncode} out={finished.stdout!r}",
+        )
+
+        finished = check(
+            workflow(
+                job(
+                    "smoke-tests",
+                    limit="${{ matrix.timeout }}",
+                    legs=[200, 150],
+                    earlier=[("Build for testing", "40"), ("Upload the build log", "5")],
+                )
+                + "\n"
+                + job("ui-fidelity", limit="130")
+            )
+        )
+        case(
+            "every limited step before the tests is counted, for each matrix leg on its own",
+            finished.returncode == 1
+            and refused(finished)
+            == ["FAIL smoke-tests: the 2 steps before the tests, the test step, the 3 steps after it, the setup and the runner's teardown may take 156 minutes in a job limited to 150"]
+            and "test 50 + 2 earlier steps 45 + 3 later steps 19 + setup 12 + teardown 30 = 156, against the job's 200, 150" in finished.stdout,
+            f"exit={finished.returncode} out={finished.stdout!r}",
         )
 
         finished = check(workflow(job("smoke-tests", later=[("Upload Test Results", None)]) + "\n" + job("ui-fidelity", limit="130")))
@@ -164,7 +230,7 @@ def main() -> int:
     if failures:
         print(f"FAIL: {len(failures)} of the ci-time-budget cases failed: {failures}")
         return 1
-    print("PASS: all 7 ci-time-budget cases hold.")
+    print("PASS: all 11 ci-time-budget cases hold.")
     return 0
 
 
