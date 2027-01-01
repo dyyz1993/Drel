@@ -962,6 +962,15 @@ jobs:
           BROWSER=local CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)" \
             node tools/verify-site-flow.mjs http://127.0.0.1:8788/self-hosted/ 430
 
+      # The reference pages are built from generated catalogs; nothing else
+      # reads them in a browser. On 2027-01-01 /docs/zh/ still asked for a
+      # favicon it did not declare, and only this check saw the 404.
+      - name: The reference pages mount without overflow or errors (Chrome, on the built site)
+        timeout-minutes: 3
+        run: |
+          BROWSER=local CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)" \
+            SHOT_DIR="$RUNNER_TEMP/site-shots" node tools/verify-site-pages.mjs http://127.0.0.1:8788
+
       - name: Upload site staging output
         if: github.event_name == 'workflow_dispatch'  # PR/push CI skips quota-blocked artifact storage.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
