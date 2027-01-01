@@ -99,28 +99,7 @@ run_xcode() {
 # Create a disposable device compatible with an installed runtime. Never erase
 # or change a developer's existing simulator, including on a local Mac.
 create_device() {
-    python3 - <<'PY'
-import json, os, subprocess, sys
-
-def simctl(*args):
-    return subprocess.check_output(["xcrun", "simctl", *args], text=True, timeout=180).strip()
-
-devices = json.loads(simctl("list", "devices", "available", "-j"))["devices"]
-options = []
-for runtime, items in devices.items():
-    if ".iOS-" not in runtime:
-        continue
-    version = tuple(int(part) for part in runtime.split(".iOS-")[-1].split("-"))
-    for item in items:
-        model = item.get("deviceTypeIdentifier", "")
-        if ".iPhone-" in model and item.get("isAvailable"):
-            options.append((version, runtime, model))
-if not options:
-    sys.exit("No installed iPhone simulator runtime. Tests cannot run.")
-_, runtime, model = max(options)
-print(f"Testing on {runtime} {model}", file=sys.stderr)
-print(simctl("create", f"PR-check-{os.getpid()}", model, runtime))
-PY
+    python3 "$(dirname "${BASH_SOURCE[0]}")/create-simulator.py"
 }
 cleanup() {
     xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
