@@ -98,6 +98,12 @@ Each release line carries three pieces of evidence:
 
 ### Fixed
 
+- The browser diagnostic overlay is compiled only in Debug builds. The
+  archive and export checks now reject the overlay and stored-content test
+  seed in distribution binaries.
+  — Scope: `App, Bridge` — Verified: `manual` —
+  Evidence: [docs/release/1.5.11/verification-189.md](docs/release/1.5.11/verification-189.md)
+
 - The Store build now observes inbox deletions so the local copy of stored
   content can be removed when the last reference is deleted. Downloads
   stop when the response exceeds the limit.
