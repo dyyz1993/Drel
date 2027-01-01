@@ -161,6 +161,28 @@ Each release line carries three pieces of evidence:
   — Scope: `Website, Server` — Verified: `server-test` —
   Evidence: [private push verification](docs/testing/results/private-cloudflare-push.md)
 
+- The Worker deploy workflow compares the live `/health` version with the
+  `DREL_EDGE_VERSION` of the commit it deploys instead of a literal that had
+  stayed at its 2026-12-25 value; since #197 every deploy had succeeded and
+  then failed this check before its route checks ran. The version is bumped
+  to `2027.01.01-approval-id`, which also records that the approval-ID fix
+  (request IDs are percent-decoded on every approval route) is live.
+  — Scope: `Server` — Verified: `server-test` —
+  Evidence: [edge version check](docs/testing/results/edge-version-check.md)
+
+- Seven site pages that carried no icon link (`/launch/`, `/docs/zh/`, the
+  lab page and four test pages) declare the site icon, so a browser stops
+  asking for a `/favicon.ico` that does not exist, and the Chinese developer
+  guide states the current release status instead of calling 1.5.5 "in
+  review". A browser check (`tools/verify-site-pages.mjs`) now reads the
+  Bridge API reference, the offline packages reference, the self-hosted
+  guide and the docs index pages on the built site in the Repository
+  Conventions job: each must mount without a load error, a console error or
+  horizontal overflow at 390 and 1280, the Bridge search must narrow its
+  catalog and the language toggle must translate the stored-content guide.
+  — Scope: `Website, CI` — Verified: `manual` —
+  Evidence: [site reference pages](docs/testing/results/site-reference-pages.md)
+
 ## [1.5.10] — 2026-12-30
 
 ### Added
