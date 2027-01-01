@@ -75,7 +75,7 @@ class PinnedURLManagementViewController: BaseViewController<PinnedURLViewModel> 
         btn.backgroundColor = ThemeTokens.Color.surface
         btn.layer.borderWidth = 1
         btn.layer.borderColor = ThemeTokens.Color.primary.cgColor
-        btn.contentEdgeInsets = UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+        btn.setContentPadding(vertical: 10, leading: 16)
         return btn
     }()
 

@@ -34,7 +34,7 @@ class MainViewController: BaseViewController<MainViewModel> {
         btn.backgroundColor = ThemeTokens.Color.cardBackground
         btn.layer.cornerRadius = ThemeTokens.CornerRadius.card
         btn.clipsToBounds = true
-        btn.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+        btn.setContentPadding(vertical: 6, leading: 12)
         btn.addTarget(self, action: #selector(clearCacheTapped), for: .touchUpInside)
         btn.accessibilityLabel = "清理缓存"
         btn.layer.borderWidth = 1

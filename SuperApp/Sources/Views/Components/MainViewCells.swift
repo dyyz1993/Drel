@@ -66,7 +66,7 @@ class PushTokenCardCell: UICollectionViewCell {
         button.setTitleColor(ThemeTokens.Color.primary, for: .normal)
         button.backgroundColor = ThemeTokens.Color.primary.withAlphaComponent(0.1)
         button.layer.cornerRadius = ThemeTokens.CornerRadius.card
-        button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16)
+        button.setContentPadding(vertical: 6, leading: 16)
         return button
     }()
 
@@ -77,7 +77,7 @@ class PushTokenCardCell: UICollectionViewCell {
         button.setTitleColor(ThemeTokens.Color.background, for: .normal)
         button.backgroundColor = ThemeTokens.Color.primary
         button.layer.cornerRadius = ThemeTokens.CornerRadius.sm
-        button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16)
+        button.setContentPadding(vertical: 6, leading: 16)
         button.isHidden = true
         return button
     }()

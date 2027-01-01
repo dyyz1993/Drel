@@ -260,7 +260,7 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
         button.layer.borderColor = ThemeTokens.Color.separator.cgColor
         button.layer.borderWidth = 1
         button.layer.cornerRadius = 14
-        button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+        button.setContentPadding(vertical: 6, leading: 12)
         button.isUserInteractionEnabled = true
         button.accessibilityIdentifier = accessibilityID
         button.addTarget(self, action: action, for: .touchUpInside)
@@ -815,7 +815,7 @@ class MessageDetailViewController: UIViewController, UIGestureRecognizerDelegate
         #endif
         button.titleLabel?.font = ThemeTokens.Typography.rowTitle
         button.setTitleColor(ThemeTokens.Color.primary, for: .normal)
-        button.contentEdgeInsets = UIEdgeInsets(top: 14, left: 12, bottom: 14, right: 12)
+        button.setContentPadding(vertical: 14, leading: 12)
         button.layer.cornerRadius = ThemeTokens.CornerRadius.card
         button.clipsToBounds = true
         button.backgroundColor = ThemeTokens.Color.primarySoft

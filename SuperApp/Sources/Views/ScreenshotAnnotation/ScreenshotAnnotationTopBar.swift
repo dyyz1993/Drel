@@ -90,7 +90,7 @@ private func makeTextButton(_ title: String, identifier: String) -> UIButton {
     button.setTitleColor(ThemeTokens.Color.textOnColor, for: .normal)
     button.setTitleColor(ThemeTokens.Color.textOnColor, for: .disabled)
     button.titleLabel?.font = ScreenshotAnnotationChromeFont.barTitle
-    button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+    button.setContentPadding(vertical: 0, leading: 12)
     button.accessibilityLabel = title
     button.accessibilityIdentifier = identifier
     return button
@@ -98,7 +98,9 @@ private func makeTextButton(_ title: String, identifier: String) -> UIButton {
 
 private func makeIconButton(_ icon: LucideIcon, label: String, identifier: String) -> UIButton {
     let button = HighlightButton(type: .custom)
-    button.setImage(icon.templateImage(), for: .normal)
+    let image = icon.templateImage()
+    button.setImage(image, for: .normal)
+    button.setImage(image, for: .highlighted)
     button.tintColor = ThemeTokens.Color.textOnColor
     button.accessibilityLabel = label
     button.accessibilityIdentifier = identifier
@@ -121,7 +123,6 @@ private final class HighlightButton: UIButton {
         layer.cornerRadius = 15
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
-        adjustsImageWhenHighlighted = false
     }
 
     @available(*, unavailable)
