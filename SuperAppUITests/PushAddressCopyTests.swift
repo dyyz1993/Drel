@@ -93,7 +93,13 @@ final class PushAddressCopyTests: XCTestCase {
     // MARK: - Settings > 推送通道
 
     func testChannelPageCopiesPlainAndHasAUsageExamplesButton() {
-        let app = launch()
+        // The channel page's copy buttons follow the real registration flag,
+        // so this test goes through "启用通知" rather than the ready fixture.
+        let app = launch(state: "ready")
+        let enable = app.buttons["home.push.enable"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 15))
+        enable.tap()
+        XCTAssertTrue(app.buttons["home.push.copy"].waitForExistence(timeout: 15), "enabling must make the address copyable")
         _ = shownAddress(in: app)
         openChannelPage(app)
 
@@ -122,7 +128,7 @@ final class PushAddressCopyTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func launch() -> XCUIApplication {
+    private func launch(state: String = "initial-ready") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "--UITesting", "-UITesting",
@@ -135,7 +141,7 @@ final class PushAddressCopyTests: XCTestCase {
         app.launchEnvironment = [
             "AppleLanguages": "(zh-Hans)",
             "AppleLocale": "zh_CN",
-            "WBK_OFFICIAL_PUSH_TEST_STATE": "initial-ready",
+            "WBK_OFFICIAL_PUSH_TEST_STATE": state,
             "WBK_OFFICIAL_PUSH_TEST_IDENTITY": fixtureIdentity
         ]
         app.launch()
@@ -196,7 +202,7 @@ final class PushAddressCopyTests: XCTestCase {
         app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", text))
             .firstMatch
-            .waitForExistence(timeout: 3)
+            .waitForExistence(timeout: 6)
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
