@@ -38,19 +38,70 @@ p { color: #60636a; text-wrap: pretty }
 .screen::before { inset: 0; background: url(waves.webp) center/cover; z-index: -1 }
 .screen::after { top: 9px; left: 35%; width: 30%; height: 4.4%; border-radius: 40px; background: #040405 }
 .clock { display: block; color: white; text-align: center; font-size: 63px; font-weight: 430; letter-spacing: -.055em; padding-top: 18% }
-.alert { position: absolute; top: 32%; left: 4%; width: 92%; display: flex; align-items: center; gap: 9px; border-radius: 17px; text-align: left; padding: 13px 10px; background: #ffffffeb; box-shadow: 0 7px 25px #03208426; font-size: 12px; line-height: 1.5 }
+.alert { -webkit-tap-highlight-color: transparent; position: absolute; top: 32%; left: 4%; width: 92%; display: flex; align-items: center; gap: 9px; border-radius: 17px; text-align: left; padding: 13px 10px; background: #ffffffeb; box-shadow: 0 7px 25px #03208426; font-size: 12px; line-height: 1.5 }
 .alert b { display: block; font-size: 14px }
 .alert small { position: absolute; top: 14px; right: 12px; color: #585e70 }
 .alert img { width: 34px }
-.alert:hover { transform: scale(1.035) }
+@media (hover:hover) {
+  .alert:hover { transform: scale(1.025) }
+}
+.alert:active { transform: scale(.96) }
 .alert:focus-visible { outline-color: white }
-#trip { position: absolute; inset: 0; padding: 23% 8% 0; background: #f6f8fc; clip-path: inset(32% 4% 55% round 18px); opacity: 0 }
-#trip:not([inert]) { clip-path: inset(0 round 0); opacity: 1 }
-.close { color: var(--blue); min-height: 40px }
-#trip h2 { margin: 18px 0 }
-#trip label { display: flex; gap: 10px; align-items: center; background: white; border-radius: 13px; margin: 8px 0; padding: 13px; cursor: pointer }
-#trip input { width: 19px; height: 19px; accent-color: var(--blue) }
-#trip :checked + span { color: #67697a; text-decoration: line-through }
+.screen { container-type: inline-size }
+#trip {
+  position: absolute; inset: 0; color: #14223e; background: white;
+  clip-path: inset(32% 4% 55% round 17px); opacity: 0;
+}
+#trip:not([inert]) { clip-path: inset(0 round 15cqw); opacity: 1 }
+.vista { height: 44%; background: #a2cbf6 url(voyage.webp) center/cover }
+.close {
+  -webkit-tap-highlight-color: transparent;
+  position: absolute; top: 9%; right: 5%; display: grid; place-items: center;
+  width: 17cqw; height: 17cqw; border-radius: 50%;
+}
+.close svg {
+  width: 13cqw; border-radius: 50%; padding: 2.5cqw; background: #ffffffd9;
+  stroke: #1a2a44; stroke-width: 2; stroke-linecap: round;
+}
+.close span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.packing {
+  position: absolute; inset: 39% 0 0; padding: 10cqw 9cqw 0;
+  background: white; border-radius: 12cqw 12cqw 0 0;
+}
+.packing::after {
+  content: ""; position: absolute; bottom: 3cqw; left: 33%; width: 34%;
+  height: 1.4cqw; border-radius: 10px; background: #16181c;
+}
+.trip-title { display: flex; align-items: center; justify-content: space-between }
+.trip-title h2 { font-size: 9cqw; letter-spacing: -.04em; line-height: 1.4 }
+.trip-title output { color: #576985; font-size: 6cqw; font-variant-numeric: tabular-nums }
+.meter { height: 2cqw; background: #e9eff8; border-radius: 10px; overflow: hidden; margin: 5cqw 0 }
+.meter::before {
+  content: ""; display: block; height: 100%; background: var(--blue);
+  transform: scaleX(var(--packed)); transform-origin: left;
+}
+.ready .meter::before { background: #139275 }
+.packing label {
+  display: flex; align-items: center; gap: 5cqw; height: 21cqw; cursor: pointer;
+  font-size: 7.4cqw; font-weight: 500; -webkit-tap-highlight-color: transparent;
+}
+.packing label + label { border-top: 1px solid #eef1f6 }
+.packing input {
+  margin: 0; appearance: none; width: 10cqw; aspect-ratio: 1; border-radius: 50%;
+  border: 1.5px solid #bbc7da; display: grid; place-items: center; cursor: pointer;
+}
+.packing input:checked { background: var(--blue); border-color: var(--blue) }
+.packing input:checked::after {
+  content: ""; width: 4cqw; height: 2.1cqw; border: solid white; border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-.5cqw) rotate(-45deg);
+}
+.packing label span { position: relative }
+.packing label span::before {
+  position: absolute; content: ""; top: 50%; width: 100%; height: 1px;
+  background: currentColor; transform: scaleX(0); transform-origin: left;
+}
+.packing :checked + span { color: #76849c }
+.packing :checked + span::before { transform: scaleX(1) }
 footer { gap: 28px; padding-block: 32px; flex-wrap: wrap; font-size: 15px }
 footer { border-top: 1px solid #dedfe3; color: #64666e; font-size: 14px }
 footer span { margin-right: auto }
@@ -77,12 +128,26 @@ footer span { margin-right: auto }
   .hero > div:first-child { animation: rise .7s ease-out both }
   .phone { animation: rise .85s cubic-bezier(.2,.8,.3,1) both }
   .screen::before { animation: drift 4.5s ease-out both }
-  .alert { animation: arrive .86s .52s cubic-bezier(.2,.75,.25,1) backwards; transition: transform .28s }
-  #trip { transition: clip-path .5s cubic-bezier(.2,.85,.2,1),opacity .22s .12s }
-  #trip:not([inert]) { transition-delay: 0s }
-  #trip:not([inert]) label { animation: rise .48s .14s backwards }
-  #trip:not([inert]) label:nth-of-type(2) { animation-delay: .21s }
-  #trip:not([inert]) label:nth-of-type(3) { animation-delay: .28s }
+  .alert { animation: arrive .86s .52s cubic-bezier(.2,.75,.25,1) backwards; transition: transform .28s, opacity .17s .3s }
+  .alert[inert] { opacity: 0; transition-delay: 0s; transition-duration: .09s }
+  #trip[inert] .packing { opacity: 0; transition: opacity .18s }
+  #trip { transition: clip-path .46s cubic-bezier(.45,0,.18,1), opacity .18s .23s }
+  #trip:not([inert]) { transition: clip-path .62s cubic-bezier(.19,.85,.22,1), opacity .15s }
+  .screen .clock { transition: opacity .3s, transform .5s }
+  .screen:has(.alert[inert]) .clock { opacity: 0; transform: translateY(-14px) }
+  #trip:not([inert]) .vista { animation: drift 1.1s ease-out both }
+  #trip:not([inert]) .packing { animation: rise .46s .07s backwards }
+  #trip:not([inert]) label { animation: rise .42s .12s backwards }
+  #trip:not([inert]) label:nth-of-type(2) { animation-delay: .18s }
+  #trip:not([inert]) label:nth-of-type(3) { animation-delay: .24s }
+  .meter::before { transition: transform .46s cubic-bezier(.18,.78,.2,1), background .36s }
+  .packing input, .packing span, .packing span::before { transition: .26s ease }
+  .packing input:active,.close:active { transform: scale(.84) }
+  .packing input:checked::after { animation: tick .32s ease-out }
+}
+@keyframes tick {
+  from { transform: scale(.25) rotate(-45deg) }
+  65% { transform: scale(1.2) translateY(-.5cqw) rotate(-45deg) }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(24px) } }
 @keyframes drift { from { transform: scale(1.16) translateY(4%) } }

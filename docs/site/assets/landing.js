@@ -81,15 +81,25 @@
   const notice = document.querySelector(".alert");
   const trip = document.querySelector("#trip");
   const back = trip.querySelector(".close");
-  function showApp(open) {
+  const items = [...trip.querySelectorAll("input")];
+  function updatePacking() {
+    const count = items.filter(item => item.checked).length;
+    trip.querySelector("output").value = count + " / " + items.length;
+    trip.style.setProperty("--packed", count / items.length);
+    trip.classList.toggle("ready", count === items.length);
+  }
+  trip.addEventListener("change", updatePacking);
+  updatePacking();
+
+  function showApp(open, focus) {
     notice.setAttribute("aria-expanded", String(open));
     trip.inert = !open;
     notice.inert = open;
-    (open ? back : notice).focus({preventScroll: true});
+    if (focus) (open ? back : notice).focus({preventScroll: true});
   }
-  notice.onclick = () => showApp(true);
-  back.onclick = () => showApp(false);
+  notice.onclick = event => showApp(true, event.detail === 0);
+  back.onclick = event => showApp(false, event.detail === 0);
   trip.onkeydown = event => {
-    if (event.key === "Escape") showApp(false);
+    if (event.key === "Escape") showApp(false, true);
   };
 })();
