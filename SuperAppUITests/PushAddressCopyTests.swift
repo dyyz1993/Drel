@@ -22,11 +22,7 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(expected.contains(fixtureIdentity), expected)
         shot(app, "home-ready")
 
-        let generation = armPasteboard()
-        app.buttons["home.push.copy"].tap()
-
-        XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
-        XCTAssertTrue(feedback(app, "推送地址已复制"))
+        XCTAssertTrue(copy(app, app.buttons["home.push.copy"], says: "推送地址已复制"))
         // Until 2027-01-02 the usage sheet slid over that confirmation, which
         // read as "copy did not copy the address".
         sleep(2)
@@ -40,11 +36,7 @@ final class PushAddressCopyTests: XCTestCase {
         let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
         _ = shownAddress(in: app)
 
-        let generation = armPasteboard()
-        address.tap()
-
-        XCTAssertTrue(pasteboardChanged(since: generation))
-        XCTAssertTrue(feedback(app, "推送地址已复制"))
+        XCTAssertTrue(copy(app, address, says: "推送地址已复制"))
         sleep(2)
         XCTAssertFalse(app.buttons["pushExample.copy"].exists)
     }
@@ -62,32 +54,23 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(menu.buttons["使用示例"].exists, "the usage sheet needs an entry of its own")
         shot(app, "manage-menu")
 
-        var generation = armPasteboard()
-        menu.buttons["复制完整地址"].tap()
-        XCTAssertTrue(pasteboardChanged(since: generation))
-        XCTAssertTrue(feedback(app, "推送地址已复制"))
+        XCTAssertTrue(copy(app, menu.buttons["复制完整地址"], says: "推送地址已复制"))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         app.buttons["home.push.manage"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        generation = armPasteboard()
-        menu.buttons["复制推送标识"].tap()
-        XCTAssertTrue(pasteboardChanged(since: generation))
-        XCTAssertTrue(feedback(app, "推送标识已复制"))
+        XCTAssertTrue(copy(app, menu.buttons["复制推送标识"], says: "推送标识已复制"))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         app.buttons["home.push.manage"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
         menu.buttons["使用示例"].tap()
-        let copyAddress = app.buttons["pushExample.copyAddress"]
-        XCTAssertTrue(copyAddress.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["pushExample.address"].label.contains(fixtureIdentity))
+        let sheet = usageSheet(in: app)
+        XCTAssertTrue(sheet.address.label.contains(fixtureIdentity))
         shot(app, "usage-sheet")
 
-        generation = armPasteboard()
-        copyAddress.tap()
-        XCTAssertTrue(pasteboardChanged(since: generation))
-        XCTAssertTrue(feedback(app, "推送地址已复制"))
+        XCTAssertTrue(copy(app, sheet.copyAddress, says: "推送地址已复制"))
+        XCTAssertTrue(sheet.copyAddress.exists, "copying inside the sheet keeps it open")
     }
 
     // MARK: - Settings > 推送通道
@@ -111,19 +94,23 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(makeVisible(examples, in: app), "the usage sheet needs an entry of its own")
         shot(app, "channel-page")
 
-        var generation = armPasteboard()
-        copyAddress.tap()
-        XCTAssertTrue(pasteboardChanged(since: generation))
+        XCTAssertTrue(copy(app, copyAddress, says: "已复制 官方 Drel 的完整地址"))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
-        generation = armPasteboard()
-        copyKey.tap()
-        XCTAssertTrue(pasteboardChanged(since: generation))
+        XCTAssertTrue(copy(app, copyKey, says: "已复制推送标识"))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         examples.tap()
-        XCTAssertTrue(app.buttons["pushExample.copyAddress"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["pushExample.address"].label.contains(fixtureIdentity))
+        let sheet = usageSheet(in: app)
+        // The page reads the identity from the identity store, which the home
+        // card's fixture does not touch, so the key here is the store's own.
+        XCTAssertNotNil(
+            sheet.address.label.range(
+                of: #"^https://api\.drel\.app/[A-Za-z0-9_-]+$"#, options: .regularExpression
+            ),
+            sheet.address.label
+        )
+        XCTAssertTrue(copy(app, sheet.copyAddress, says: "推送地址已复制"))
     }
 
     // MARK: - Helpers
@@ -146,6 +133,17 @@ final class PushAddressCopyTests: XCTestCase {
         ]
         app.launch()
         return app
+    }
+
+    private struct UsageSheet {
+        let address: XCUIElement
+        let copyAddress: XCUIElement
+    }
+
+    private func usageSheet(in app: XCUIApplication) -> UsageSheet {
+        let copyAddress = app.buttons["pushExample.copyAddress"]
+        XCTAssertTrue(copyAddress.waitForExistence(timeout: 5))
+        return UsageSheet(address: app.staticTexts["pushExample.address"], copyAddress: copyAddress)
     }
 
     private func shownAddress(in app: XCUIApplication) -> String {
@@ -180,6 +178,19 @@ final class PushAddressCopyTests: XCTestCase {
             app.swipeUp()
         }
         return target.exists
+    }
+
+    /// Taps a copy control and confirms both halves of what a user sees: the
+    /// confirmation, then a new pasteboard generation. The confirmation is
+    /// looked for first — it leaves after 1.5 s, and one accessibility
+    /// snapshot of a loaded screen takes a good second — so the test asserts
+    /// it, never that it is still there later.
+    private func copy(_ app: XCUIApplication, _ control: XCUIElement, says text: String) -> Bool {
+        let generation = armPasteboard()
+        control.tap()
+        let confirmed = feedback(app, text)
+        XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
+        return confirmed
     }
 
     /// Writes a known value and returns the pasteboard's generation, so a
