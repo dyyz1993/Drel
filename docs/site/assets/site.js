@@ -82,7 +82,7 @@
           key: "plain",
           label: "Plain text",
           hint: "The simplest possible notification.",
-          fields: { title: "Build complete", body: "Open the report" },
+          fields: { title: "Drel", body: "Your first notification!" },
         },
         {
           key: "badge",
@@ -232,7 +232,20 @@
 
     const addressHost = el("div", "playground-address");
     const templateHost = el("div", "playground-fields");
-    const form = el("div", "playground-form");
+    let chinese = /^zh/i.test(navigator.language);
+    try {
+      const preference = localStorage.getItem("drel-home-language");
+      if (preference) chinese = preference === "zh";
+    } catch { /* Storage is optional. */ }
+    const t = (en, zh) => chinese ? zh : en;
+    if (chinese) {
+      root.parentElement.querySelector("h2").textContent = "试发通知";
+      root.previousElementSibling.textContent = "从 Drel 复制推送地址。浏览器将直接向该地址发送消息，请勿分享地址。";
+      root.lang = "zh-CN";
+    }
+    const templates = el("details");
+    const summary = el("summary", "", t("More templates", "更多模板"));
+    const sendLabel = t("Send test push", "发送测试通知");
     const picker = el("div", "playground-groups");
 
     let active = "plain";
@@ -242,7 +255,7 @@
     // self-hosted relay use the same <base>/<key> shape, so pasting the
     // address the user copied out of Drel is always enough.
     const addressField = el("label", "playground-field");
-    addressField.appendChild(el("span", "playground-field-label", "Push address"));
+    addressField.appendChild(el("span", "playground-field-label", t("Push address", "推送地址")));
     const addressInput = el("input", "playground-input playground-input-lg");
     addressInput.type = "text";
     addressInput.placeholder = "https://api.drel.app/YOUR_KEY";
@@ -250,25 +263,33 @@
     addressInput.spellcheck = false;
     addressField.appendChild(addressInput);
     addressHost.appendChild(addressField);
-    addressHost.appendChild(el("p", "playground-hint",
-      "Copy it from Drel. The official address starts with " + officialBase +
-      "; your own relay starts with its own hostname. The key is the last path segment."));
-
     // -- Template picker, grouped by intent -------------------------------
     function renderTemplateFields() {
       const template = TEMPLATES[active];
       templateHost.innerHTML = "";
+      const labels = chinese ? { ...FIELD_LABELS, title: "标题", body: "内容" } : FIELD_LABELS;
       Object.keys(template.fields).forEach(function (key) {
+        if (key === "display") return;
         const row = el("label", "playground-field");
-        row.appendChild(el("span", "playground-field-label", FIELD_LABELS[key] || key));
+        row.appendChild(el("span", "playground-field-label", labels[key] || key));
         const input = el("input", "playground-input");
         input.type = "text";
         input.name = key;
         input.value = template.fields[key];
+        if (chinese && active === "plain" && key === "body") input.value = "你好，推送已送达！";
         row.appendChild(input);
         templateHost.appendChild(row);
       });
 
+      if (!("url" in template.fields)) {
+        if (active !== "plain") templateHost.appendChild(el("p", "playground-hint", template.hint));
+        return;
+      }
+      const display = el("input", "playground-input");
+      display.name = "display";
+      display.type = "hidden";
+      display.value = template.fields.display || "";
+      templateHost.appendChild(display);
       // The display choice is a clickable segmented control, not a <select>.
       const displayRow = el("div", "playground-field");
       displayRow.appendChild(el("span", "playground-field-label", "Presentation"));
@@ -285,8 +306,8 @@
             node.classList.remove("active");
           });
           chip.classList.add("active");
-          const target = templateHost.querySelector('[name="display"]');
-          if (target) target.value = option.value;
+          display.value = option.value;
+          updatePreview();
         });
         segment.appendChild(chip);
       });
@@ -312,6 +333,9 @@
         if (template.key === active) chip.classList.add("active");
         chip.addEventListener("click", function () {
           active = template.key;
+          summary.textContent = t("Template: ", "模板 · ") + template.label;
+          templates.open = false;
+          summary.focus();
           picker.querySelectorAll(".playground-chip").forEach(function (node) {
             node.classList.remove("active");
           });
@@ -327,7 +351,7 @@
 
     // -- Request preview --------------------------------------------------
     const preview = el("pre", "playground-preview");
-    const sendButton = el("button", "playground-send", "Send test push");
+    const sendButton = el("button", "playground-send", sendLabel);
     sendButton.type = "button";
     const result = el("p", "playground-result");
 
@@ -339,20 +363,20 @@
     function resolveTarget() {
       const raw = addressInput.value.trim();
       if (!raw) {
-        return { error: "Paste the push address from Drel first." };
+        return { error: t("Paste the push address from Drel first.", "请先粘贴 Drel 中的推送地址。") };
       }
       let parsed;
       try {
         parsed = new URL(raw);
       } catch (error) {
-        return { error: "That is not a valid address." };
+        return { error: t("That is not a valid address.", "请输入完整的推送地址。") };
       }
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        return { error: "The address must use http or https." };
+        return { error: t("The address must use http or https.", "推送地址应以 http 或 https 开头。") };
       }
       const segments = parsed.pathname.split("/").filter(Boolean);
       if (!segments.length) {
-        return { error: "The address is missing a device key." };
+        return { error: t("The address is missing a device key.", "地址缺少设备密钥。") };
       }
       const key = segments[segments.length - 1];
       const base = parsed.origin + "/" + segments.slice(0, -1).join("/");
@@ -420,7 +444,7 @@
       const url = buildUrl(target, collectFields());
 
       sendButton.disabled = true;
-      sendButton.textContent = "Sending…";
+      sendButton.textContent = t("Sending…", "发送中…");
       result.textContent = "";
       result.className = "playground-result";
       try {
@@ -437,11 +461,11 @@
           result.textContent +=
             " — the server may have blocked the request because it does not allow " +
             "cross-origin requests from this page. A self-hosted relay needs the " +
-            "browser origin added to its CORS allowlist, or use the curl command above.";
+            "browser origin added to its CORS allowlist, or expand the cURL request below.";
         }
       } finally {
         sendButton.disabled = false;
-        sendButton.textContent = "Send test push";
+        sendButton.textContent = sendLabel;
         updatePreview();
       }
     });
@@ -449,19 +473,11 @@
     addressInput.addEventListener("input", updatePreview);
     templateHost.addEventListener("input", updatePreview);
 
-    root.appendChild(el("h3", "playground-heading", "Try a push"));
-    root.appendChild(el("p", "playground-lede",
-      "Paste your push address, pick what to send, and try it. The request goes " +
-      "from your browser straight to the server in that address."));
-    root.appendChild(addressHost);
-    root.appendChild(el("h4", "playground-subheading", "What to send"));
-    root.appendChild(picker);
-    root.appendChild(templateHost);
-    root.appendChild(form);
-    root.appendChild(el("h4", "playground-subheading", "Request preview"));
-    root.appendChild(preview);
-    root.appendChild(sendButton);
-    root.appendChild(result);
+    result.setAttribute("role", "status");
+    templates.append(summary, picker);
+    const request = el("details");
+    request.append(el("summary", "", t("View cURL request (contains your key)", "查看 cURL 请求（含密钥）")), preview);
+    root.append(addressHost, templates, templateHost, sendButton, result, request);
 
     renderTemplateFields();
     updatePreview();

@@ -139,7 +139,7 @@ response.raise_for_status()`;
 
   function localize() {
     document.documentElement.lang = chinese ? "zh-CN" : "en";
-    document.title = chinese ? "Drel — iPhone 推送与 Bridge API" : englishTitle;
+    document.title = chinese ? "Drel — 推送与 Bridge API 交互演示" : englishTitle;
     language.textContent = chinese ? "EN" : "中文";
     language.lang = chinese ? "en" : "zh-CN";
     menu.setAttribute("aria-label", chinese ? "菜单" : "Menu");

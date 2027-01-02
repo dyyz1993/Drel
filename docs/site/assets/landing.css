@@ -1,0 +1,109 @@
+@font-face {
+  font-family: Inter;
+  src: url(inter-latin.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+* { box-sizing: border-box }
+body { margin: 0; color: #101114; font: 16px/1.5 Inter,system-ui,sans-serif; --blue: #1258ec }
+h1,h2,p { margin: 0 }
+button { background: none; color: inherit; padding: 0; border: 0; cursor: pointer; font: inherit }
+a { color: inherit; text-decoration: none }
+:focus-visible { outline: 3px solid #508aff; outline-offset: 3px }
+.wrap { width: min(84%,1152px); margin: auto }
+header,nav,.brand,.actions,.developers,footer { display: flex; align-items: center }
+header { justify-content: space-between; height: 78px }
+.brand { gap: 9px; font-size: 28px; font-weight: 750; letter-spacing: -.055em }
+.brand img,.alert img { width: 38px; background: white; border-radius: 27%; box-shadow: 0 1px 7px #1013281a; padding: 2px }
+nav { gap: clamp(18px,3vw,44px); font-weight: 550; font-size: 15px }
+nav a:hover,nav button:hover,footer a:hover,.features a:hover { color: var(--blue) }
+.hero { display: grid; grid-template-columns: 58% 42%; align-items: center; padding: 28px 3% 64px }
+h1 { font-size: clamp(44px,5.45vw,83px); line-height: 1.16; letter-spacing: -.055em; font-weight: 750 }
+:lang(zh) h1 { line-height: 1.24; letter-spacing: -.04em }
+em { font-style: normal; color: var(--blue) }
+p { color: #60636a; text-wrap: pretty }
+.hero p { margin: 25px 0 36px; font-size: clamp(16px,1.39vw,20px); max-width: 37ch }
+.actions { gap: 32px; font-weight: 600; font-size: 17px; color: var(--blue) }
+.download { background: #101114; color: white; border-radius: 40px; padding: 15px 34px; transition: transform .25s }
+.download:hover { transform: translateY(-3px) }
+.actions a + a:hover,.developers a:hover { text-decoration: underline; text-underline-offset: 5px }
+.phone {
+  width: clamp(246px,19.5vw,298px); aspect-ratio: 1/2; justify-self: center;
+  padding: 9px; border-radius: 18% / 9%; background: #080809;
+  box-shadow: inset 0 0 0 1px #121318,inset 0 0 0 2px #bfbfc2,inset 0 0 0 3px #58585f,
+    3px 6px 9px #05112424,21px 25px 40px -10px #09143438;
+}
+.screen { position: relative; isolation: isolate; height: 100%; border-radius: 16% / 8%; overflow: hidden; background: #143cbb }
+.screen::before,.screen::after { content: ""; position: absolute }
+.screen::before { inset: 0; background: url(waves.webp) center/cover; z-index: -1 }
+.screen::after { top: 9px; left: 35%; width: 30%; height: 4.4%; border-radius: 40px; background: #040405 }
+.clock { display: block; color: white; text-align: center; font-size: 63px; font-weight: 430; letter-spacing: -.055em; padding-top: 18% }
+.alert { position: absolute; top: 32%; left: 4%; width: 92%; display: flex; align-items: center; gap: 9px; border-radius: 17px; text-align: left; padding: 13px 10px; background: #ffffffeb; box-shadow: 0 7px 25px #03208426; font-size: 12px; line-height: 1.5 }
+.alert b { display: block; font-size: 14px }
+.alert small { position: absolute; top: 14px; right: 12px; color: #585e70 }
+.alert img { width: 34px }
+.alert:hover { transform: scale(1.035) }
+.alert:focus-visible { outline-color: white }
+#trip { position: absolute; inset: 0; padding: 23% 8% 0; background: #f6f8fc; clip-path: inset(32% 4% 55% round 18px); opacity: 0 }
+#trip:not([inert]) { clip-path: inset(0 round 0); opacity: 1 }
+.close { color: var(--blue); min-height: 40px }
+#trip h2 { margin: 18px 0 }
+#trip label { display: flex; gap: 10px; align-items: center; background: white; border-radius: 13px; margin: 8px 0; padding: 13px; cursor: pointer }
+#trip input { width: 19px; height: 19px; accent-color: var(--blue) }
+#trip :checked + span { color: #67697a; text-decoration: line-through }
+.band { background: #f7f8fa }
+.features { padding: 46px 2%; display: grid; grid-template-columns: repeat(3,1fr); gap: 8% }
+.features svg { width: 38px; stroke: var(--blue); stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round }
+.features h2 { margin: 10px 0 8px; letter-spacing: -.03em; font-size: 23px }
+.features p { line-height: 1.65 }
+.developers,footer { gap: 28px; padding-block: 32px; flex-wrap: wrap; font-size: 15px }
+.developers a { color: var(--blue) }
+.developers h2 { font-size: inherit }
+footer { border-top: 1px solid #dedfe3; color: #64666e; font-size: 14px }
+footer span { margin-right: auto }
+@media (max-width: 800px) {
+  .wrap { width: 90% }
+  header { height: 64px }
+  nav { font-size: 13px; gap: 14px }
+  .brand { font-size: 21px; gap: 5px }
+  .brand img { width: 29px }
+  .hero { grid-template-columns: 1fr; text-align: center; gap: 38px; padding: 40px 0 48px }
+  h1 { font-size: clamp(36px,11.6vw,62px) }
+  .hero p { margin: 18px auto 23px; font-size: 15px }
+  .actions { justify-content: center; font-size: 15px; gap: 22px }
+  .download { padding: 13px 24px }
+  .phone { width: 238px; text-align: left }
+  .features { grid-template-columns: 1fr; gap: 32px; padding-block: 38px }
+  .features a { display: grid; grid-template-columns: 36px 1fr; gap: 4px 16px }
+  .features svg { grid-row: span 2; width: 31px }
+  .features h2 { font-size: 19px; margin: 0 }
+  .features p { font-size: 15px }
+  .developers { display: grid; grid-template-columns: 1fr 1fr; gap: 18px }
+  .developers h2 { grid-column: 1/-1 }
+  footer { gap: 16px }
+}
+@media (max-width: 370px) {
+  nav { gap: 9px; font-size: 12px }
+  .actions { gap: 14px }
+  .download { padding-inline: 17px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hero > div:first-child { animation: rise .7s ease-out both }
+  .phone { animation: rise .85s cubic-bezier(.2,.8,.3,1) both }
+  .screen::before { animation: drift 4.5s ease-out both }
+  .alert { animation: arrive .86s .52s cubic-bezier(.2,.75,.25,1) backwards; transition: transform .28s }
+  #trip { transition: clip-path .5s cubic-bezier(.2,.85,.2,1),opacity .22s .12s }
+  #trip:not([inert]) { transition-delay: 0s }
+  #trip:not([inert]) label { animation: rise .48s .14s backwards }
+  #trip:not([inert]) label:nth-of-type(2) { animation-delay: .21s }
+  #trip:not([inert]) label:nth-of-type(3) { animation-delay: .28s }
+  .features svg { transition: transform .45s cubic-bezier(.16,1.8,.5,1) }
+  .features a:hover svg { transform: translateY(-4px) rotate(-8deg) }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(24px) } }
+@keyframes drift { from { transform: scale(1.16) translateY(4%) } }
+@keyframes arrive {
+  0% { opacity: 0; transform: translateY(-150px) scale(.35,.45); border-radius: 50px }
+  60% { opacity: 1; transform: translateY(6px) scale(1.015) }
+  82% { transform: translateY(-2px) }
+}
