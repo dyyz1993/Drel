@@ -179,19 +179,48 @@ final class PushAddressCopyTests: XCTestCase {
     }
 
     /// Taps a copy control and confirms both halves of what a user sees: the
-    /// confirmation, then a new pasteboard generation. The confirmation is
-    /// looked for first — it leaves after 1.5 s, and one accessibility
-    /// snapshot of a loaded screen takes a good second — so the test asserts
-    /// it, never that it is still there later.
+    /// confirmation, then a new pasteboard generation.
+    ///
+    /// The confirmation leaves after 1.5 s, and an accessibility snapshot of
+    /// this app answers with the state at the end of a good second on a loaded
+    /// machine — a lookup that begins after the tap answered after the HUD was
+    /// gone, every time, with the usage sheet up (three runs). So the watch
+    /// starts before the tap and snapshots continuously beside it: one answer
+    /// lands within a second of the tap, inside the HUD's life.
     private func copy(
         _ app: XCUIApplication, _ control: XCUIElement, says text: String, hudShot: String? = nil
     ) -> Bool {
+        let confirmation = watchFor(app, text)
         let generation = armPasteboard()
         control.tap()
-        let confirmed = feedback(app, text)
         if let hudShot { shot(app, hudShot) }
+        let confirmed = XCTWaiter().wait(for: [confirmation.seen], timeout: 12) == .completed
         XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
         return confirmed
+    }
+
+    private struct ConfirmationWatch {
+        let seen: XCTestExpectation
+    }
+
+    /// Looks for the HUD from a background queue until it shows or the
+    /// timeout passes; `exists` is what the predicate expectations of
+    /// `wait(for:)` evaluate off the main thread, so this is a supported call.
+    private func watchFor(_ app: XCUIApplication, _ text: String) -> ConfirmationWatch {
+        let hud = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", text))
+            .firstMatch
+        let seen = XCTestExpectation(description: "HUD \"\(text)\"")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let deadline = Date().addingTimeInterval(12)
+            while Date() < deadline {
+                if hud.exists {
+                    seen.fulfill()
+                    return
+                }
+            }
+        }
+        return ConfirmationWatch(seen: seen)
     }
 
     /// Writes a known value and returns the pasteboard's generation, so a
@@ -208,13 +237,6 @@ final class PushAddressCopyTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         return UIPasteboard.general.changeCount > generation
-    }
-
-    private func feedback(_ app: XCUIApplication, _ text: String) -> Bool {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", text))
-            .firstMatch
-            .waitForExistence(timeout: 6)
     }
 
     /// Taken once the caller's condition has been met; no time of its own.
