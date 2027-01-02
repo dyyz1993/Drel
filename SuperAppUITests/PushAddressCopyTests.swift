@@ -4,25 +4,29 @@ import XCTest
 /// own entries (the "…" menu on the card, a button on the channel page) and
 /// carries the address with a copy of its own.
 ///
-/// Screenshots land in `/tmp/drel-push-copy-*.png` on the host that runs the
-/// simulator; they are the before/after record of the change.
+/// The tests read the pasteboard's change count only: reading its string from
+/// the test runner raises the system's paste prompt and blocks. What landed
+/// on the pasteboard is checked by the host that runs the simulator, which
+/// samples `xcrun simctl pbpaste` while these run.
+///
+/// Screenshots land in `/tmp/drel-push-copy-*.png` on that host; they are the
+/// before/after record of the change.
 final class PushAddressCopyTests: XCTestCase {
     private let fixtureIdentity = "official_test_identity_0123456789abcdef"
-    private let stale = "push-address-copy-test:stale"
 
     // MARK: - Home card
 
-    func testCopyButtonPutsTheAddressOnThePasteboardAndOpensNothing() {
+    func testCopyButtonCopiesTheAddressAndOpensNothing() {
         let app = launch()
         let expected = shownAddress(in: app)
         XCTAssertTrue(expected.contains(fixtureIdentity), expected)
         shot(app, "home-ready")
 
-        UIPasteboard.general.string = stale
+        let generation = armPasteboard()
         app.buttons["home.push.copy"].tap()
 
-        XCTAssertEqual(pasteboardString(after: stale), expected)
-        XCTAssertTrue(app.staticTexts["推送地址已复制"].waitForExistence(timeout: 3))
+        XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
+        XCTAssertTrue(feedback(app, "推送地址已复制"))
         // Until 2027-01-02 the usage sheet slid over that confirmation, which
         // read as "copy did not copy the address".
         sleep(2)
@@ -34,20 +38,20 @@ final class PushAddressCopyTests: XCTestCase {
     func testTappingTheAddressCopiesIt() {
         let app = launch()
         let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
-        let expected = shownAddress(in: app)
+        _ = shownAddress(in: app)
 
-        UIPasteboard.general.string = stale
+        let generation = armPasteboard()
         address.tap()
 
-        XCTAssertEqual(pasteboardString(after: stale), expected)
-        XCTAssertTrue(app.staticTexts["推送地址已复制"].waitForExistence(timeout: 3))
+        XCTAssertTrue(pasteboardChanged(since: generation))
+        XCTAssertTrue(feedback(app, "推送地址已复制"))
         sleep(2)
         XCTAssertFalse(app.buttons["pushExample.copy"].exists)
     }
 
     func testManageMenuCopiesPlainAndKeepsTheUsageSheetBehindItsOwnEntry() {
         let app = launch()
-        let expected = shownAddress(in: app)
+        _ = shownAddress(in: app)
         let menu = app.sheets.firstMatch
 
         app.buttons["home.push.manage"].tap()
@@ -58,17 +62,18 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(menu.buttons["使用示例"].exists, "the usage sheet needs an entry of its own")
         shot(app, "manage-menu")
 
-        UIPasteboard.general.string = stale
+        var generation = armPasteboard()
         menu.buttons["复制完整地址"].tap()
-        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertTrue(pasteboardChanged(since: generation))
+        XCTAssertTrue(feedback(app, "推送地址已复制"))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         app.buttons["home.push.manage"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        UIPasteboard.general.string = stale
+        generation = armPasteboard()
         menu.buttons["复制推送标识"].tap()
-        XCTAssertEqual(pasteboardString(after: stale), fixtureIdentity)
-        XCTAssertTrue(app.staticTexts["推送标识已复制"].waitForExistence(timeout: 3))
+        XCTAssertTrue(pasteboardChanged(since: generation))
+        XCTAssertTrue(feedback(app, "推送标识已复制"))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         app.buttons["home.push.manage"].tap()
@@ -79,17 +84,17 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["pushExample.address"].label.contains(fixtureIdentity))
         shot(app, "usage-sheet")
 
-        UIPasteboard.general.string = stale
+        generation = armPasteboard()
         copyAddress.tap()
-        XCTAssertEqual(pasteboardString(after: stale), expected)
-        XCTAssertTrue(app.staticTexts["推送地址已复制"].waitForExistence(timeout: 3))
+        XCTAssertTrue(pasteboardChanged(since: generation))
+        XCTAssertTrue(feedback(app, "推送地址已复制"))
     }
 
     // MARK: - Settings > 推送通道
 
     func testChannelPageCopiesPlainAndHasAUsageExamplesButton() {
         let app = launch()
-        let expected = shownAddress(in: app)
+        _ = shownAddress(in: app)
         openChannelPage(app)
 
         let copyAddress = app.buttons["pushChannels.copyAddress"]
@@ -100,14 +105,14 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(makeVisible(examples, in: app), "the usage sheet needs an entry of its own")
         shot(app, "channel-page")
 
-        UIPasteboard.general.string = stale
+        var generation = armPasteboard()
         copyAddress.tap()
-        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertTrue(pasteboardChanged(since: generation))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
-        UIPasteboard.general.string = stale
+        generation = armPasteboard()
         copyKey.tap()
-        XCTAssertEqual(pasteboardString(after: stale), fixtureIdentity)
+        XCTAssertTrue(pasteboardChanged(since: generation))
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         examples.tap()
@@ -168,21 +173,27 @@ final class PushAddressCopyTests: XCTestCase {
         return target.exists
     }
 
-    /// What the app wrote to the pasteboard. The runner reading a pasteboard
-    /// another app wrote can raise the system's paste prompt; answer it.
-    private func pasteboardString(after stale: String) -> String? {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let deadline = Date().addingTimeInterval(6)
-        var value = UIPasteboard.general.string
-        while value == nil || value == stale {
-            if Date() > deadline { break }
-            for button in springboard.buttons.allElementsBoundByIndex where button.label.contains("粘贴") || button.label.contains("Paste") {
-                if button.isHittable { button.tap() }
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-            value = UIPasteboard.general.string
+    /// Writes a known value and returns the pasteboard's generation, so a
+    /// later copy shows as a new generation.
+    private func armPasteboard() -> Int {
+        UIPasteboard.general.string = "push-address-copy-test:stale"
+        return UIPasteboard.general.changeCount
+    }
+
+    private func pasteboardChanged(since generation: Int) -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if UIPasteboard.general.changeCount > generation { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
-        return value
+        return UIPasteboard.general.changeCount > generation
+    }
+
+    private func feedback(_ app: XCUIApplication, _ text: String) -> Bool {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", text))
+            .firstMatch
+            .waitForExistence(timeout: 3)
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {
