@@ -141,8 +141,13 @@ final class PushAddressCopyTests: XCTestCase {
     }
 
     private func openChannelPage(_ app: XCUIApplication) {
-        let tab = app.tabBars.firstMatch.buttons["设置"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 15))
+        // The tab carries an identifier; on the iOS 27 runtime XCUITest does
+        // not expose its title (the smoke tests look it up the same way).
+        let byIdentifier = tabBar.buttons["tab.settings"]
+        let tab = byIdentifier.waitForExistence(timeout: 2) ? byIdentifier : tabBar.buttons["设置"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
         tab.tap()
         let row = app.staticTexts["推送通道"].firstMatch
         var attempts = 0
