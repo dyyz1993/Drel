@@ -168,9 +168,10 @@ enum PushExampleCommand {
         + "\"title\":\"MCP test\",\"body\":\"Sent from the Drel usage sheet\",\"group\":\"Drel\"}}}"
 }
 
-/// Bark-style usage sheet shown when the user copies a push address: the
-/// sample command for each posture, a copy button, and a real test send so
-/// the address is proven before it is pasted anywhere.
+/// Usage sheet for one push address, opened from the management menu and the
+/// channel page (no longer on copy, 2027-01-02): the address with a copy of
+/// its own, the sample command for each posture, a copy button, and a real
+/// test send so the address is proven before it is pasted anywhere.
 final class PushExampleSheetViewController: UIViewController {
 
     private let pushURL: String
@@ -178,6 +179,8 @@ final class PushExampleSheetViewController: UIViewController {
 
     private let titleLabel = UILabel()
     private let channelLabel = UILabel()
+    private let addressLabel = UILabel()
+    private let copyAddressButton = UIButton(type: .system)
     private let segment: UISegmentedControl
     private let codeView = UITextView()
     private let copyButton = UIButton(type: .system)
@@ -233,6 +236,7 @@ final class PushExampleSheetViewController: UIViewController {
         segment.selectedSegmentIndex = PushExamplePosture.post.rawValue
         #endif
         segment.addTarget(self, action: #selector(exampleChanged), for: .valueChanged)
+        copyAddressButton.addTarget(self, action: #selector(copyAddressTapped), for: .touchUpInside)
         copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         sendButton.addTarget(self, action: #selector(sendTapped), for: .touchUpInside)
         renderExample()
@@ -281,6 +285,14 @@ final class PushExampleSheetViewController: UIViewController {
         channelLabel.font = ThemeTokens.Typography.caption
         channelLabel.textColor = ThemeTokens.Color.textSecondary
 
+        // The address is spelled out here with a copy of its own: a user who
+        // looks for "where do I copy the address" finds it, not only commands.
+        addressLabel.text = pushURL
+        addressLabel.font = ThemeTokens.Typography.monospaceMeta
+        addressLabel.textColor = ThemeTokens.Color.textSecondary
+        addressLabel.lineBreakMode = .byTruncatingMiddle
+        addressLabel.accessibilityIdentifier = "pushExample.address"
+
         segment.selectedSegmentTintColor = ThemeTokens.Color.cardBackground
         segment.setTitleTextAttributes([.foregroundColor: ThemeTokens.Color.textSecondary], for: .normal)
         segment.setTitleTextAttributes([.foregroundColor: ThemeTokens.Color.text], for: .selected)
@@ -295,8 +307,10 @@ final class PushExampleSheetViewController: UIViewController {
         codeView.textContainerInset = UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
         codeView.accessibilityIdentifier = "pushExample.code"
 
-        configureActionButton(copyButton, title: "复制", icon: .copy, filled: false)
+        configureActionButton(copyAddressButton, title: "复制地址", icon: .copy, filled: false)
+        configureActionButton(copyButton, title: "复制命令", icon: .copy, filled: false)
         configureActionButton(sendButton, title: "发送测试", icon: .send, filled: true)
+        copyAddressButton.accessibilityIdentifier = "pushExample.copyAddress"
         copyButton.accessibilityIdentifier = "pushExample.copy"
         sendButton.accessibilityIdentifier = "pushExample.send"
 
@@ -305,36 +319,46 @@ final class PushExampleSheetViewController: UIViewController {
         resultLabel.isHidden = true
         resultLabel.accessibilityIdentifier = "pushExample.result"
 
+        let titleRow = UIStackView(arrangedSubviews: [titleLabel, UIView(), copyAddressButton])
+        titleRow.axis = .horizontal
+        titleRow.alignment = .center
+        copyAddressButton.heightAnchor.constraint(equalToConstant: 36).isActive = true
+
         let buttonRow = UIStackView(arrangedSubviews: [copyButton, sendButton])
         buttonRow.axis = .horizontal
         buttonRow.spacing = 12
         buttonRow.distribution = .fillEqually
 
-        view.addSubview(titleLabel)
+        view.addSubview(titleRow)
         view.addSubview(channelLabel)
+        view.addSubview(addressLabel)
         view.addSubview(segment)
         view.addSubview(codeView)
         view.addSubview(buttonRow)
         view.addSubview(resultLabel)
 
-        titleLabel.snp.makeConstraints { make in
+        titleRow.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(18)
             make.leading.equalToSuperview().offset(20)
             make.trailing.equalToSuperview().offset(-20)
         }
         channelLabel.snp.makeConstraints { make in
-            make.top.equalTo(titleLabel.snp.bottom).offset(4)
-            make.leading.trailing.equalTo(titleLabel)
+            make.top.equalTo(titleRow.snp.bottom).offset(6)
+            make.leading.trailing.equalTo(titleRow)
+        }
+        addressLabel.snp.makeConstraints { make in
+            make.top.equalTo(channelLabel.snp.bottom).offset(2)
+            make.leading.trailing.equalTo(titleRow)
         }
         segment.snp.makeConstraints { make in
-            make.top.equalTo(channelLabel.snp.bottom).offset(14)
-            make.leading.trailing.equalTo(titleLabel)
+            make.top.equalTo(addressLabel.snp.bottom).offset(14)
+            make.leading.trailing.equalTo(titleRow)
             make.height.equalTo(34)
         }
         codeView.snp.makeConstraints { make in
             make.top.equalTo(segment.snp.bottom).offset(14)
-            make.leading.trailing.equalTo(titleLabel)
-            make.height.equalTo(170)
+            make.leading.trailing.equalTo(titleRow)
+            make.height.equalTo(152)
         }
         buttonRow.snp.makeConstraints { make in
             make.top.equalTo(codeView.snp.bottom).offset(16)
@@ -374,6 +398,12 @@ final class PushExampleSheetViewController: UIViewController {
 
     @objc private func exampleChanged() {
         renderExample()
+    }
+
+    @objc private func copyAddressTapped() {
+        UIPasteboard.general.string = pushURL
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        HUDService.shared.showSuccess(withStatus: "推送地址已复制")
     }
 
     @objc private func copyTapped() {

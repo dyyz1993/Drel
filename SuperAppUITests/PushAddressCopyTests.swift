@@ -1,0 +1,193 @@
+import XCTest
+
+/// "复制" copies the push address and nothing else. The usage sheet has its
+/// own entries (the "…" menu on the card, a button on the channel page) and
+/// carries the address with a copy of its own.
+///
+/// Screenshots land in `/tmp/drel-push-copy-*.png` on the host that runs the
+/// simulator; they are the before/after record of the change.
+final class PushAddressCopyTests: XCTestCase {
+    private let fixtureIdentity = "official_test_identity_0123456789abcdef"
+    private let stale = "push-address-copy-test:stale"
+
+    // MARK: - Home card
+
+    func testCopyButtonPutsTheAddressOnThePasteboardAndOpensNothing() {
+        let app = launch()
+        let expected = shownAddress(in: app)
+        XCTAssertTrue(expected.contains(fixtureIdentity), expected)
+        shot(app, "home-ready")
+
+        UIPasteboard.general.string = stale
+        app.buttons["home.push.copy"].tap()
+
+        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertTrue(app.staticTexts["推送地址已复制"].waitForExistence(timeout: 3))
+        // Until 2027-01-02 the usage sheet slid over that confirmation, which
+        // read as "copy did not copy the address".
+        sleep(2)
+        XCTAssertFalse(app.buttons["pushExample.copy"].exists, "the usage sheet must not open on copy")
+        XCTAssertFalse(app.staticTexts["使用示例"].exists)
+        shot(app, "home-after-copy")
+    }
+
+    func testTappingTheAddressCopiesIt() {
+        let app = launch()
+        let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
+        let expected = shownAddress(in: app)
+
+        UIPasteboard.general.string = stale
+        address.tap()
+
+        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertTrue(app.staticTexts["推送地址已复制"].waitForExistence(timeout: 3))
+        sleep(2)
+        XCTAssertFalse(app.buttons["pushExample.copy"].exists)
+    }
+
+    func testManageMenuCopiesPlainAndKeepsTheUsageSheetBehindItsOwnEntry() {
+        let app = launch()
+        let expected = shownAddress(in: app)
+        let menu = app.sheets.firstMatch
+
+        app.buttons["home.push.manage"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.buttons["复制完整地址"].exists)
+        XCTAssertTrue(menu.buttons["复制推送标识"].exists)
+        XCTAssertTrue(menu.buttons["重新生成推送地址"].exists)
+        XCTAssertTrue(menu.buttons["使用示例"].exists, "the usage sheet needs an entry of its own")
+        shot(app, "manage-menu")
+
+        UIPasteboard.general.string = stale
+        menu.buttons["复制完整地址"].tap()
+        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
+
+        app.buttons["home.push.manage"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        UIPasteboard.general.string = stale
+        menu.buttons["复制推送标识"].tap()
+        XCTAssertEqual(pasteboardString(after: stale), fixtureIdentity)
+        XCTAssertTrue(app.staticTexts["推送标识已复制"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
+
+        app.buttons["home.push.manage"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.buttons["使用示例"].tap()
+        let copyAddress = app.buttons["pushExample.copyAddress"]
+        XCTAssertTrue(copyAddress.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["pushExample.address"].label.contains(fixtureIdentity))
+        shot(app, "usage-sheet")
+
+        UIPasteboard.general.string = stale
+        copyAddress.tap()
+        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertTrue(app.staticTexts["推送地址已复制"].waitForExistence(timeout: 3))
+    }
+
+    // MARK: - Settings > 推送通道
+
+    func testChannelPageCopiesPlainAndHasAUsageExamplesButton() {
+        let app = launch()
+        let expected = shownAddress(in: app)
+        openChannelPage(app)
+
+        let copyAddress = app.buttons["pushChannels.copyAddress"]
+        let copyKey = app.buttons["pushChannels.copyKey"]
+        let examples = app.buttons["pushChannels.examples"]
+        XCTAssertTrue(makeVisible(copyAddress, in: app))
+        XCTAssertTrue(makeVisible(copyKey, in: app))
+        XCTAssertTrue(makeVisible(examples, in: app), "the usage sheet needs an entry of its own")
+        shot(app, "channel-page")
+
+        UIPasteboard.general.string = stale
+        copyAddress.tap()
+        XCTAssertEqual(pasteboardString(after: stale), expected)
+        XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
+
+        UIPasteboard.general.string = stale
+        copyKey.tap()
+        XCTAssertEqual(pasteboardString(after: stale), fixtureIdentity)
+        XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
+
+        examples.tap()
+        XCTAssertTrue(app.buttons["pushExample.copyAddress"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["pushExample.address"].label.contains(fixtureIdentity))
+    }
+
+    // MARK: - Helpers
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--UITesting", "-UITesting",
+            "-AppleLanguages", "(zh-Hans)",
+            "-AppleLocale", "zh_CN"
+        ]
+        app.launchEnvironment = [
+            "AppleLanguages": "(zh-Hans)",
+            "AppleLocale": "zh_CN",
+            "WBK_OFFICIAL_PUSH_TEST_STATE": "initial-ready",
+            "WBK_OFFICIAL_PUSH_TEST_IDENTITY": fixtureIdentity
+        ]
+        app.launch()
+        return app
+    }
+
+    private func shownAddress(in app: XCUIApplication) -> String {
+        let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 15))
+        return address.label.replacingOccurrences(of: "我的推送地址 ", with: "")
+    }
+
+    private func openChannelPage(_ app: XCUIApplication) {
+        let tab = app.tabBars.firstMatch.buttons["设置"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let row = app.staticTexts["推送通道"].firstMatch
+        var attempts = 0
+        while !(row.exists && row.isHittable) && attempts < 8 {
+            app.swipeUp()
+            attempts += 1
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.navigationBars["推送通道"].waitForExistence(timeout: 10))
+    }
+
+    private func makeVisible(_ target: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<8 {
+            if target.exists, target.isHittable { return true }
+            app.swipeUp()
+        }
+        return target.exists
+    }
+
+    /// What the app wrote to the pasteboard. The runner reading a pasteboard
+    /// another app wrote can raise the system's paste prompt; answer it.
+    private func pasteboardString(after stale: String) -> String? {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(6)
+        var value = UIPasteboard.general.string
+        while value == nil || value == stale {
+            if Date() > deadline { break }
+            for button in springboard.buttons.allElementsBoundByIndex where button.label.contains("粘贴") || button.label.contains("Paste") {
+                if button.isHittable { button.tap() }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            value = UIPasteboard.general.string
+        }
+        return value
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        sleep(1)
+        let screenshot = app.screenshot()
+        let path = "/tmp/drel-push-copy-\(name).png"
+        try? screenshot.image.pngData()?.write(to: URL(fileURLWithPath: path))
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = URL(fileURLWithPath: path).lastPathComponent
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
