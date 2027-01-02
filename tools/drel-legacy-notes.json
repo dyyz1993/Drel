@@ -1,0 +1,13 @@
+{
+  "1.5.10": ["Pair a private gateway with one scan and publish offline apps through MCP.", "扫码连接私有网关，通过 MCP 发布离线应用。"],
+  "1.5.9": ["Annotate screenshots with numbered notes, colours and mosaic.", "截图支持编号说明、彩色标记和马赛克。"],
+  "1.5.8": ["Try native actions and check compatibility in the SDK Lab.", "新增 SDK 体验室，可试用原生能力、查看接口兼容性。"],
+  "1.5.7": ["Add an app from your local network by typing or scanning its address.", "输入地址或扫码，添加局域网里的应用。"],
+  "1.5.6": ["If an app cannot launch from a notification, Drel opens its website.", "通知无法启动应用时，改为打开对应网页。"],
+  "1.5.3": ["Added Japanese, Korean and German App Store listings. No binary changes.", "新增日语、韩语和德语商店介绍，应用功能未变。"],
+  "1.5.2": ["Prepared the audioLevel action and two voice demos.", "为音量检测接口和两个语音交互示例做准备。"],
+  "1.5.1": ["Maintenance release.", "维护更新。"],
+  "1.4.1": ["Added App Store links and Bark comparison guides to the website.", "官网新增 App Store 下载入口和 Bark 对比指南。"],
+  "1.4.0": ["Added trusted HTML apps, offline packages and deep links.", "支持受信任的 HTML 应用、离线包和深度链接。"],
+  "1.0.1": ["Restored the default startup app.", "恢复默认启动应用。"]
+}

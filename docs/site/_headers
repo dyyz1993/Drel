@@ -121,3 +121,6 @@
 
 /sound/*
   X-Robots-Tag: noindex
+
+/docs/api/*.md
+  Content-Type: text/markdown; charset=utf-8

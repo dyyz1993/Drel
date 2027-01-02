@@ -9,7 +9,7 @@
   // of a zone's "Automatic setup" site is refused by the cross-origin
   // endpoint a manually installed beacon reports to, so the site records
   // nothing (that was the case from 2026-10-27 to 2027-01-02).
-  if (!document.querySelector("script[data-cf-beacon]")) {
+  if (location.origin === "https://drel.app" && !document.querySelector("script[data-cf-beacon]")) {
     const analytics = document.createElement("script");
     analytics.defer = true;
     analytics.type = "module";

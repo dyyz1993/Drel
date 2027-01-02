@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Send iPhone push notifications from scripts and CI with Drel. Use Bark-compatible requests and explore native iOS actions for signed web apps with the Bridge API.">
   <meta name="theme-color" content="#ffffff">
-  <title>Drel — iPhone Push Notifications &amp; Bridge API</title>
+  <title data-zh="Drel — iPhone 推送与应用">Drel — iPhone Push Notifications &amp; Bridge API</title>
   <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/landing.css">
 <link rel="canonical" href="https://drel.app/">
@@ -20,9 +20,8 @@
   <header class="wrap">
     <a class="brand" href="/"><img src="/assets/drel-mark.svg" alt="">Drel</a>
     <nav>
-      <a href="/docs/" data-zh-href="/docs/zh/" data-zh="文档">Docs</a>
-      <a href="/self-hosted/" data-zh="私有部署">Self-host</a>
-      <a href="https://github.com/dyyz1993/Drel">GitHub</a>
+      <a href="/docs/" data-zh="开发文档">Docs</a>
+      <a href="/changelog/" data-zh="更新日志">Changelog</a>
       <button id="language" hidden>中文</button>
     </nav>
   </header>
@@ -33,8 +32,15 @@
         <p data-zh="用 Drel 接收 AI 发来的通知，轻点打开应用。">Get alerts from your AI assistant. Tap to open an app.</p>
         <div class="actions">
           <a class="download" href="https://apps.apple.com/cn/app/drel/id6802806992" data-zh="下载 iOS 版">Get Drel for iOS</a>
-          <a href="/docs/push/#send-a-test-push-now"><span data-zh="试发通知">Try a push</span> ↗</a>
+          <a href="/self-hosted/"><span data-zh="私有部署">Self-host</span> ↗</a>
         </div>
+        <button id="skill" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+          <span data-zh="复制 Skill 安装命令">Copy Skill install command</span>
+        </button>
+        <span id="feedback" role="status"></span>
+        <code id="command" hidden>npx skills add dyyz1993/Drel --skill drel-app-development</code>
+        <noscript><a href="/skills/drel-app-development/">Skill</a></noscript>
       </div>
       <div class="phone">
         <div class="screen">
@@ -54,35 +60,10 @@
         </div>
       </div>
     </section>
-    <div class="band">
-      <div class="features wrap">
-        <a href="/docs/push/">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18q2-3 2-7a7 7 0 0 1 14 0q0 4 2 7zM12 4V2M10 21q2 2 4 0"/></svg>
-          <h2 data-zh="推送">Notifications</h2>
-          <p data-zh="构建完成、报告出炉，消息直达手机。">Know when a build finishes or a report is ready.</p>
-        </a>
-        <a href="/docs/offline/">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2"/><rect x="14" y="2" width="8" height="8" rx="2"/><rect x="2" y="14" width="8" height="8" rx="2"/><rect x="14" y="14" width="8" height="8" rx="2"/></svg>
-          <h2 data-zh="应用">Apps</h2>
-          <p data-zh="把 AI 做的小应用装进手机，离线也能用。">Install an app your AI built and use it offline.</p>
-        </a>
-        <a href="/self-hosted/#cloudflare">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
-          <h2 data-zh="私有部署">Self-hosting</h2>
-          <p data-zh="用自己的 Cloudflare 部署，扫码连接。">Deploy to your Cloudflare account and scan to connect.</p>
-        </a>
-      </div>
-    </div>
-    <section class="developers wrap">
-      <h2 data-zh="开发者">Developers</h2>
-      <a href="/docs/bridge/" data-zh-href="/docs/bridge/?lang=zh">Bridge API ↗</a>
-      <a href="/demo/#bridge" data-zh="交互演示 ↗">Interactive demos ↗</a>
-      <a href="/docs/app/" data-zh="开发应用 ↗">Build an app ↗</a>
-      <a href="/self-hosted/#cloudflare" data-zh="一键部署 ↗">Deploy ↗</a>
-    </section>
   </main>
   <footer class="wrap">
     <span>© Drel</span>
+    <a href="https://github.com/dyyz1993/Drel">GitHub</a>
     <a href="/support/" data-zh="支持">Support</a>
     <a href="/privacy/" data-zh="隐私">Privacy</a>
     <a href="/terms/" data-zh="条款">Terms</a>

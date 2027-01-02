@@ -3,13 +3,18 @@
   const toggle = panel.querySelector("#cf-language");
   const form = panel.querySelector("#cf-open");
   const error = panel.querySelector("#cf-error");
-  const labels = [...panel.querySelectorAll("[data-zh]")].map(el => [el, el.textContent]);
+  const labels = [...document.querySelectorAll("[data-zh]")].map(el => [el, el.textContent]);
   function translate(zh) {
     for (const [el, en] of labels) el.textContent = zh ? el.dataset.zh : en;
     panel.lang = zh ? "zh-CN" : "en";
     toggle.textContent = zh ? "English" : "中文";
   }
-  translate(navigator.language.toLowerCase().startsWith("zh"));
+  let chinese = /^zh/i.test(navigator.language);
+  try {
+    const saved = localStorage.getItem("drel-home-language");
+    if (saved) chinese = saved === "zh";
+  } catch { /* Storage is optional. */ }
+  translate(chinese);
   toggle.hidden = false;
   toggle.onclick = () => translate(panel.lang === "en");
   const authorize = panel.querySelector("#cf-authorize");

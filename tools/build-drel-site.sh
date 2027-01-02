@@ -8,6 +8,7 @@ SKILL_STAGE="$ROOT/build/drel-skill-staging"
 # Create the full static site with all offline examples, then layer the
 # separately packaged skill and interactive demos onto this snapshot.
 bash "$ROOT/tools/build-drel-data-template-site.sh" "$STAGE"
+python3 "$ROOT/tools/build-drel-public-docs.py" "$STAGE"
 bash "$ROOT/tools/build-drel-app-development-skill-site.sh" "$SKILL_STAGE"
 cp -R "$SKILL_STAGE/skills/." "$STAGE/skills/"
 node "$ROOT/tools/build-drel-skills-index.mjs" --out "$STAGE/skills.json" --site-root "$STAGE"

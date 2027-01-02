@@ -3,190 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Drel developer documentation: push API, native Bridge actions, container behavior and strong offline packages.">
-  <title>Developer Documentation — Drel</title>
-  <link rel="icon" href="/assets/drel-mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/site.css?v=quick1">
+  <title data-zh="开发文档 · Drel">Developer docs · Drel</title>
+  <link rel="icon" href="/assets/drel-mark.svg">
   <link rel="canonical" href="https://drel.app/docs/">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Drel">
-  <meta property="og:url" content="https://drel.app/docs/">
-  <meta property="og:title" content="Developer Documentation — Drel">
-  <meta property="og:description" content="Drel developer documentation: push API, native Bridge actions, container behavior and strong offline packages.">
+  <link rel="stylesheet" href="/assets/landing.css">
 </head>
 <body>
-  <header class="docs-shell nav">
-    <a class="brand" href="/" aria-label="Drel home"><img src="/assets/drel-mark.svg" alt="">Drel</a>
-    <nav class="nav-links">
-      <a href="/">Home</a>
-      <a href="/docs/" aria-current="page">Docs</a>
-      <a href="/test/">Try it</a>
-      <a href="/self-hosted/">Self-host</a>
-      <a class="nav-cta" href="https://apps.apple.com/cn/app/drel/id6802806992">App Store</a>
+  <header class="wrap">
+    <a class="brand" href="/"><img src="/assets/drel-mark.svg" alt="">Drel</a>
+    <nav>
+      <a href="/docs/" data-zh="开发文档">Docs</a>
+      <a href="/changelog/" data-zh="更新日志">Changelog</a>
+      <button id="language" hidden>中文</button>
     </nav>
   </header>
-
-  <div class="docs-shell">
-    <button class="docs-menu-toggle" type="button" onclick="document.getElementById('docsSidebar').classList.toggle('is-open')" aria-label="Toggle navigation menu">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      <span>Docs Menu</span>
-    </button>
-  </div>
-
-  <div class="docs-container">
-    <aside class="docs-sidebar" id="docsSidebar">
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Getting Started</div>
-        <a href="/docs/" class="sidebar-item active">Overview</a>
-        <a href="/docs/app/" class="sidebar-item">Build an App <span class="sidebar-badge">Guide</span></a>
+  <main class="directory wrap">
+    <h1 data-zh="开发文档">Developer docs</h1>
+    <input type="search" id="filter" placeholder="Search docs" aria-label="Search docs" hidden>
+    <p id="empty" hidden data-zh="没有匹配的文档">No matching topics</p>
+    <section>
+      <h2 data-zh="快速开始">Quick start</h2>
+      <div>
+        <a href="/docs/push/#send-a-test-push-now" data-zh="试发通知">Send a test push</a>
+        <a href="/skills/drel-app-development/" data-zh="安装 AI Skill">Install the AI Skill</a>
+        <a href="/self-hosted/" data-zh="私有部署与架构">Self-host on Cloudflare</a>
+        <a href="/docs/start/" data-zh="接入指南" data-zh-href="/docs/zh/">Getting started</a>
       </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Native Capabilities</div>
-        <a href="/docs/bridge/" class="sidebar-item">Bridge API <span class="sidebar-badge highlight">v2</span></a>
-        <a href="/docs/push/" class="sidebar-item">Push API</a>
-        <a href="/compare/bark/" class="sidebar-item">Bark Migration</a>
+    </section>
+    <section>
+      <h2 data-zh="API 参考">API reference</h2>
+      <div>
+        <a href="/docs/push/" data-zh="推送参数">Push parameters</a>
+        <a href="/docs/api/push-v2.md" data-zh="推送接口 · Markdown">Push API · Markdown</a>
+        <a href="/docs/api/drel-selfhosted-push.md" data-zh="私有网关 · Markdown">Private gateway · Markdown</a>
+        <a href="/docs/bridge/" data-zh="Bridge API" data-zh-href="/docs/bridge/?lang=zh">Bridge API</a>
       </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Container &amp; Offline</div>
-        <a href="/docs/container/" class="sidebar-item">Web Container</a>
-        <a href="/docs/offline/" class="sidebar-item">Offline Packages</a>
-        <a href="/docs/versions/" class="sidebar-item">Versions &amp; Contract</a>
+    </section>
+    <section>
+      <h2 data-zh="SDK">SDK</h2>
+      <div>
+        <a href="/lab/v1/" data-zh="SDK 体验室">Try the SDK</a>
+        <a href="/demo/#bridge" data-zh="能力演示">Bridge demos</a>
+        <a href="/docs/offline/" data-zh="离线应用" data-zh-href="/docs/offline/?lang=zh">Offline apps</a>
+        <a href="/docs/versions/" data-zh="版本兼容性">Version compatibility</a>
+        <a href="/changelog/" data-zh="更新日志">Changelog</a>
       </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Deployment</div>
-        <a href="/self-hosted/" class="sidebar-item">Self-Host Guide</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Interactive Demos</div>
-        <a href="/test/" class="sidebar-item">All Demos (/test)</a>
-        <a href="/test/actions/" class="sidebar-item">Native Actions</a>
-        <a href="/test/offline/" class="sidebar-item">Strong Offline</a>
-        <a href="/test/offline-network/" class="sidebar-item">Offline + Live Data</a>
-        <a href="/test/template/" class="sidebar-item">App Template</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Agent Tooling</div>
-        <a href="/skills/drel-app-development/" class="sidebar-item">Drel Skill <span class="sidebar-badge">v1.4</span></a>
-      </div>
-    </aside>
-
-    <main class="docs-content">
-      <div class="docs-breadcrumb">
-        <a href="/">Drel</a><span>/</span><span>Docs</span><span>/</span><span style="color:var(--ink)">Overview</span>
-      </div>
-
-      <section class="docs-hero" style="border-bottom:1px solid var(--line); padding-bottom:32px;">
-        <span class="eyebrow">Developer documentation</span>
-        <h1>Build against a small, explicit contract.</h1>
-        <p>Drel is an iPhone push utility and focused web container. These docs distinguish what is available now from future work, so your integration does not depend on WebKit cache, undocumented fields, or ungranted native privileges.</p>
-        <div class="skill-install" aria-labelledby="skill-docs-title">
-          <div>
-            <span id="skill-docs-title">Teach your AI agent the Drel development contract · Skill v1.4</span>
-            <code>npx skills add dyyz1993/Drel --skill drel-app-development</code>
-          </div>
-          <button class="copy-command" type="button" data-copy-command="npx skills add dyyz1993/Drel --skill drel-app-development" aria-label="Copy skill command">Copy command</button>
-          <span class="copy-status" aria-live="polite"></span>
-        </div>
-      </section>
-
-      <div class="docs-main">
-        <section>
-          <h2>Send a test push</h2>
-          <p>Copy your push address from Drel. Your browser sends the message directly to that address. Keep it private.</p>
-          <div class="playground" data-playground data-endpoint="https://api.drel.app/push" data-official="https://api.drel.app"></div>
-        </section>
-
-        <section>
-          <h2>Start here</h2><p><a href="/docs/zh/">中文开发指南：curl、Bridge 版本与 Schema 下载 →</a></p>
-          <div class="docs-grid">
-            <article class="docs-card">
-              <h3>Build an app</h3>
-              <p>Four progressive levels: an ordinary web page, an app-center entry, a strong offline package, and declared native actions.</p>
-              <a href="/docs/app/">Read the app guide →</a>
-            </article>
-            <article class="docs-card">
-              <h3>Call native actions</h3>
-              <p>What the Bridge may do, the six checks behind every call, and how to degrade gracefully in ordinary browsers.</p>
-              <a href="/docs/bridge/">Read Bridge API →</a>
-            </article>
-            <article class="docs-card">
-              <h3>Send a push</h3>
-              <p>Bark-compatible URL paths and a structured JSON API to deliver notifications and open exact HTTPS destinations.</p>
-              <a href="/docs/push/">Read Push API →</a>
-            </article>
-            <article class="docs-card">
-              <h3>Open a web tool</h3>
-              <p>Pages run in a Store-safe container with a documented runtime environment object, not raw privileged JavaScript.</p>
-              <a href="/docs/container/">Read container behavior →</a>
-            </article>
-            <article class="docs-card">
-              <h3>Keep an app offline</h3>
-              <p>A signed, hash-verified resource manifest makes an installed web app launchable without WebKit cache.</p>
-              <a href="/docs/offline/">Read offline packages →</a>
-            </article>
-            <article class="docs-card">
-              <h3>Run it yourself</h3>
-              <p>Self-host the push relay, the gateway, or both on your own infrastructure. Three options, pick one.</p>
-              <a href="/self-hosted/">Choose an option →</a>
-            </article>
-            <article class="docs-card">
-              <h3>Give an agent the contract</h3>
-              <p>The versioned Drel app-development skill contains templates, checks and non-negotiable boundaries.</p>
-              <a href="/skills/drel-app-development/">Read the skill →</a>
-            </article>
-          </div>
-        </section>
-
-        <section>
-          <h2>How the pieces fit together</h2>
-          <p>Your app, the gateway and the push relay are three separate things. The app never depends on either of the other two — the gateway only provides app identity, and the relay only delivers a wake-up.</p>
-          <figure class="docs-figure">
-            <img src="/assets/diagrams/system-architecture.svg" alt="Drel system architecture: your web app loads in the phone's web container; the optional gateway signs app manifests; the optional push relay forwards to Apple APNs, which wakes the app.">
-            <figcaption><strong>Read it as three independent parts.</strong> Your web app is a plain page on any static host. The gateway is optional and only supplies signed app identity. The push relay is optional and only carries a message. Either of the latter two can be self-hosted, and the two can share a host or run apart.</figcaption>
-          </figure>
-        </section>
-
-        <section>
-          <h2>Your app and the push service are independent</h2>
-          <p>Your app is a web page on any static host. A push service only delivers a wake-up. A gateway and a push relay may share one host, one domain and one certificate, or run entirely apart — see <a href="/self-hosted/">Self-host Drel</a> for both deployment topologies.</p>
-          <div class="docs-callout">
-            <strong>Try the live fixtures.</strong> Four running demos cover <a href="/test/offline/">strong offline packages</a>, <a href="/test/offline-network/">offline fallback</a>, <a href="/test/actions/">declared native actions</a>, and <a href="/test/template/">a reusable app template</a>.
-          </div>
-        </section>
-
-        <section>
-          <h2>Security model in one minute</h2>
-          <div class="docs-callout">
-            <strong>A push address is a bearer capability.</strong> Keep it out of screenshots, logs, source control, and public URLs. The official delivery service processes requests to deliver them; it is not an end-to-end encrypted secret channel. Do not put credentials, recovery codes, or financial secrets in a notification payload.
-          </div>
-        </section>
-
-        <section>
-          <h2>What Drel does not do</h2>
-          <ul>
-            <li>A remote page does not receive native Bridge, camera, file, photo-library, clipboard, or approval powers merely because it opened in Drel.</li>
-            <li>A Web App Manifest alone does not make a page an offline app. Durable offline launch requires a verified package and a user-initiated install.</li>
-            <li>A successful API response means the relay accepted the request for APNs delivery; it is not a guarantee that a particular device displayed it.</li>
-          </ul>
-        </section>
-
-        <div class="docs-pagination">
-          <div></div>
-          <a href="/docs/app/" class="pagination-card next">
-            <span class="pagination-label">Next</span>
-            <span class="pagination-title">Build a Drel App →</span>
-          </a>
-        </div>
-      </div>
-    </main>
-  </div>
-
-  <footer class="docs-shell footer">
-    <div class="footer-inner">
-      <span>© 2026 Drel · Built with WebBridgeKit.</span>
-      <div class="footer-links"><a href="/docs/">Docs</a><a href="/support/">Support</a><a href="/privacy/">Privacy</a></div>
-    </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>© Drel</span>
+    <a href="https://github.com/dyyz1993/Drel">GitHub</a>
+    <a href="/support/" data-zh="支持">Support</a>
+    <a href="/privacy/" data-zh="隐私">Privacy</a>
+    <a href="/terms/" data-zh="条款">Terms</a>
   </footer>
-  <script src="/assets/site.js?v=quick1"></script>
+  <script src="/assets/site.js"></script>
+  <script src="/assets/landing.js"></script>
 </body>
 </html>
