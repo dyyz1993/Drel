@@ -31,9 +31,12 @@ status line (#226, #227) and the site browser check in CI (#228).
 | App Store Connect | Version 1.5.11 created (`3fad405d-2b68-4748-a833-63ccb6a6e685`, "Prepare for Submission") with build 189, the five localizations of `app-store-metadata.json` and a 3,937-character review note (the Markdown file is 4,919 characters; the field takes 4,000). No submission was created. |
 | Official API | `/health` reports `2027.01.01-approval-id`; see the [edge version check](../../testing/results/edge-version-check.md). |
 | Website | Run [53103925197](https://github.com/dyyz1993/Drel/actions/runs/53103925197) published main `2a2d7f6` after the patch-scope CI gate; see the [site reference pages](../../testing/results/site-reference-pages.md). |
+| App Store review | Submitted 2027-01-01 22:22 CST from App Store Connect with "release automatically" (the API key cannot submit). Read from the App Store Connect API every ten minutes: `WAITING_FOR_REVIEW` until 2027-01-02 10:32 CST, `IN_REVIEW` from then, `READY_FOR_SALE` at 11:12 CST. |
 
-Still open before public rollout: the device checks listed above, the App
-Store submission, and the `/docs/zh/` status line once 1.5.11 is released.
+Still open after the release: the device checks listed above. The review was
+submitted with the checklist open — of its sixteen items only 3.1b had been
+reported back as passing — so they remain to be done on the released build.
+The `/docs/zh/` status line says 1.5.11 is on the App Store.
 
 ## Rollback
 
