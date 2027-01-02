@@ -19,11 +19,13 @@ final class HomeScanServerTests: XCTestCase {
         shot(app, "home-before")
 
         picker.tap()
-        sleep(1)
-        // On main this is the record of a menu that lists channels only.
-        shot(app, "channel-menu")
+        // On main this is the record of a menu that lists channels only, so
+        // the screenshot comes before the assertion; the wait gives the menu
+        // time to settle.
         let scan = app.buttons["home.push.scan-server"]
-        XCTAssertTrue(scan.waitForExistence(timeout: 5), "the channel menu must offer the scan entry")
+        _ = scan.waitForExistence(timeout: 3)
+        shot(app, "channel-menu")
+        XCTAssertTrue(scan.exists, "the channel menu must offer the scan entry")
 
         scan.tap()
         let alert = app.alerts["连接推送服务"]
@@ -77,8 +79,8 @@ final class HomeScanServerTests: XCTestCase {
         return condition()
     }
 
+    /// Taken once the caller's condition has been met; no time of its own.
     private func shot(_ app: XCUIApplication, _ name: String) {
-        sleep(1)
         let screenshot = app.screenshot()
         let path = "/tmp/drel-scan-server-\(name).png"
         try? screenshot.image.pngData()?.write(to: URL(fileURLWithPath: path))
