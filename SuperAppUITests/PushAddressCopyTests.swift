@@ -25,8 +25,7 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(copy(app, app.buttons["home.push.copy"], says: "推送地址已复制", hudShot: "home-copy-confirmed"))
         // Until 2027-01-02 the usage sheet slid over that confirmation, which
         // read as "copy did not copy the address".
-        sleep(2)
-        XCTAssertFalse(app.buttons["pushExample.copy"].exists, "the usage sheet must not open on copy")
+        XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "the usage sheet must not open on copy")
         XCTAssertFalse(app.staticTexts["使用示例"].exists)
         shot(app, "home-after-copy")
     }
@@ -37,8 +36,7 @@ final class PushAddressCopyTests: XCTestCase {
         _ = shownAddress(in: app)
 
         XCTAssertTrue(copy(app, address, says: "推送地址已复制"))
-        sleep(2)
-        XCTAssertFalse(app.buttons["pushExample.copy"].exists)
+        XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2))
     }
 
     func testManageMenuCopiesPlainAndKeepsTheUsageSheetBehindItsOwnEntry() {
@@ -191,7 +189,7 @@ final class PushAddressCopyTests: XCTestCase {
         let generation = armPasteboard()
         control.tap()
         let confirmed = feedback(app, text)
-        if let hudShot { shot(app, hudShot, settle: 0) }
+        if let hudShot { shot(app, hudShot) }
         XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
         return confirmed
     }
@@ -219,8 +217,8 @@ final class PushAddressCopyTests: XCTestCase {
             .waitForExistence(timeout: 6)
     }
 
-    private func shot(_ app: XCUIApplication, _ name: String, settle: UInt32 = 1) {
-        if settle > 0 { sleep(settle) }
+    /// Taken once the caller's condition has been met; no time of its own.
+    private func shot(_ app: XCUIApplication, _ name: String) {
         let screenshot = app.screenshot()
         let path = "/tmp/drel-push-copy-\(name).png"
         try? screenshot.image.pngData()?.write(to: URL(fileURLWithPath: path))
