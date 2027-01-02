@@ -134,16 +134,65 @@ public enum DrelOAuthManifestValidator {
         )
     }
 
+    /// What lies before `?` must stay under the declared prefix, read as sent or
+    /// percent-decoded. A query is allowed (an API takes its arguments there) but
+    /// may not carry a credential: a URL reaches server and proxy logs, so a token,
+    /// a secret or a password travels only in the headers the broker adds.
     public static func isAuthorizedPath(_ path: String, manifest: DrelOAuthValidatedManifest) -> Bool {
-        guard path.hasPrefix(manifest.authorization.resource.pathPrefix),
-              path.count > 1,
-              !path.contains("//"),
-              !path.contains(".."),
-              !path.contains("?"),
-              !path.contains("#") else { return false }
-        return path.unicodeScalars.allSatisfy { $0 != "\0" }
+        guard !path.contains("#"),
+              path.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f }) else { return false }
+        let pieces = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let pathname = String(pieces[0])
+        guard pathname.hasPrefix(manifest.authorization.resource.pathPrefix),
+              pathname.count > 1,
+              !escapesPathPrefix(pathname) else { return false }
+        guard pieces.count > 1 else { return true }
+        return queryCarriesNoCredential(String(pieces[1]))
     }
 
+    private static func escapesPathPrefix(_ pathname: String) -> Bool {
+        func escapes(_ reading: String) -> Bool {
+            reading.contains("//") || reading.contains("..") || reading.contains("\\")
+                || reading.contains("?") || reading.contains("#")
+        }
+        guard !escapes(pathname), let decoded = pathname.removingPercentEncoding, !escapes(decoded) else {
+            return true
+        }
+        return false
+    }
+
+    private static func queryCarriesNoCredential(_ query: String) -> Bool {
+        guard !query.isEmpty else { return false }
+        for pair in query.split(separator: "&", omittingEmptySubsequences: true) {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let names = parameterNameReadings(String(parts[0])),
+                  let value = formDecoded(parts.count > 1 ? String(parts[1]) : "") else {
+                return false
+            }
+            if names.contains(where: { isCredentialParameter($0, value) }) { return false }
+        }
+        return true
+    }
+
+    private static func formDecoded(_ raw: String) -> String? {
+        raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+    }
+
+    /// As sent, decoded once, decoded twice: every way a server could read the name.
+    private static func parameterNameReadings(_ raw: String) -> [String]? {
+        var readings = [raw.lowercased()]
+        guard let once = formDecoded(raw) else { return nil }
+        readings.append(once.lowercased())
+        if let twice = once.removingPercentEncoding { readings.append(twice.lowercased()) }
+        return readings
+    }
+
+    /// A paging cursor named like a token (`pageToken`, `next_token`) is not one.
+    private static func isCredentialParameter(_ name: String, _ value: String) -> Bool {
+        let named = ["t", "assertion", "password", "passwd", "apikey", "api_key", "api-key", "device_key"]
+        if named.contains(name) || name.hasSuffix("secret") { return true }
+        return name.contains("token") && !value.isEmpty && !name.hasPrefix("page") && !name.hasPrefix("next")
+    }
 
     static func isValidHostID(_ value: String) -> Bool {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")

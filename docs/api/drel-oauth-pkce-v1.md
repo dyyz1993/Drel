@@ -205,11 +205,24 @@ await BarkBridge.callNative('authorization.fetch', {
   method: 'GET',
   headers: { Accept: 'application/json' }
 });
+
+// 查询串可以带普通参数
+await BarkBridge.callNative('authorization.fetch', {
+  path: '/api/jobs/vot/events?since=1700000000&order=desc',
+  method: 'GET'
+});
 ```
 
 Drel 原生层负责：
 
-- exact origin 和 path prefix 校验；
+- exact origin 和 path prefix 校验：`path` 里 `?` 之前的部分必须落在声明的
+  `pathPrefix` 下，不能带 fragment、空段、`..`、反斜杠或控制字符（原样和百分号
+  解码后各查一次）；
+- 查询串不能带凭据：参数名是 `t`、`token`、`access_token`、`refresh_token`、
+  `id_token`、`api_key`、`apikey`、`password`、`assertion`、`device_key`，或以
+  `secret` 结尾，或含 `token`（`pageToken`、`next_token` 这类以 `page` / `next`
+  开头的分页游标除外）且有值时，请求被拒绝（`path outside declaration`）。参数名
+  按原样、解码一次、解码两次各读一遍，`access%5Ftoken` 也算 `access_token`；
 - access token 过期时静默刷新；
 - 加 `Authorization: DPoP <token>` 和 DPoP proof；
 - 禁止网页自带 `Authorization`、`Cookie`、`DPoP`；

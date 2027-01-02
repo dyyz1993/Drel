@@ -41,6 +41,20 @@ Each release line carries three pieces of evidence:
   — Scope: `Website` — Verified: `manual` —
   Evidence: [Web Analytics token](docs/testing/results/site-web-analytics-token.md)
 
+- A page can call an API that takes its arguments in the query string again.
+  `authorization.fetch` refused every path with a `?` as "path outside
+  declaration", so a VOT page could not list files or read events (it sent
+  each parameter in a request header of its own to get around it; #122). The
+  rule was there to keep credentials out of URLs, which reach server and proxy
+  logs, and still does: the part before `?` is checked against the declared
+  prefix, now also once percent-decoded (an encoded `..`, an encoded empty
+  segment, a backslash or a control character is refused, which the old rule
+  let through), and the query may carry ordinary arguments but not a parameter
+  named like a token, a secret, a password or Drel's device key, under any of
+  its percent-encoded spellings.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [authorized path with a query](docs/testing/results/oauth-authorized-path-query.md)
+
 ## [1.5.11] — 2027-01-01
 
 ### Added
