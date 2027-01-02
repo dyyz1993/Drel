@@ -237,7 +237,7 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
 .docs-main h3 { margin: 28px 0 10px; font-size: 19px; letter-spacing: -.03em; }
 .docs-main p, .docs-main li { color: var(--muted); font-size: 15px; line-height: 1.75; }
 .docs-main a { color: #4e60dc; text-decoration: underline; text-underline-offset: 3px; }
-.docs-main code { padding: 2px 6px; border-radius: 6px; background: rgba(72,84,139,.08); color: #39416b; font: 500 .87em "DM Mono", monospace; }
+.docs-main code { overflow-wrap: anywhere; padding: 2px 6px; border-radius: 6px; background: rgba(72,84,139,.08); color: #39416b; font: 500 .87em "DM Mono", monospace; }
 .docs-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
 .docs-card { padding: 25px; border: 1px solid var(--line); border-radius: 22px; background: rgba(255,255,255,.74); }
 .docs-card h3 { margin: 0 0 9px; }.docs-card p { margin: 0; }.docs-card a { display: inline-block; margin-top: 15px; font-weight: 700; text-decoration: none; }
@@ -547,7 +547,6 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
 .playground-segment .playground-chip { font-size: 12px; padding: 7px 12px; }
 
 .playground-hint { margin: 10px 0 0; color: #828ba4; font-size: 12.5px; line-height: 1.6; }
-.playground-form { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 
 .playground-preview {
   margin: 0 0 16px;
@@ -719,3 +718,14 @@ pre { margin: 0; padding: 28px; overflow: auto; color: #dce1f6; font: 13px/1.8 "
 #cf-authorize p { font-size:15px; line-height:1.65; margin:14px 0; }
 #cf-manual { border:0; padding:8px 0; background:none; color:#3953ba; font-size:14px; font-weight:650; }
 #cf-instructions[hidden], #cf-authorize[hidden] { display:none; }
+
+/* A fragment jump through the long API reference should land immediately. */
+html:has(#send-a-test-push-now:target) { scroll-behavior: auto }
+#send-a-test-push-now { scroll-margin-top: 24px }
+.playground .playground-address { margin: 0; padding: 0; background: none; border: 0 }
+.playground .playground-input { font-size: 16px }
+.playground summary { cursor: pointer; color: #305abb; font-size: 14px; padding: 14px 0 }
+.playground details:last-child summary { padding-bottom: 0 }
+.playground-groups { margin-bottom: 22px }
+.playground .playground-send { background: #1358e9; margin-top: 20px; border-radius: 24px }
+.playground-result:empty { display: none }

@@ -14,82 +14,40 @@
   <meta property="og:url" content="https://drel.app/self-hosted/">
   <meta property="og:title" content="Self-host Drel — Choose Your Option">
   <meta property="og:description" content="Deploy a private push and app gateway on Cloudflare Workers. Pair once by QR and publish offline web apps through MCP.">
+  <style>
+    body { background: white }
+    .docs-shell { max-width: 920px }
+    .nav { height: 68px; font-size: 14px }
+    .cf-setup .button.primary { background: #101114; border-radius: 40px; box-shadow: none }
+    .cf-setup p { max-width: 68ch }
+    .cf-setup h1 { font-size: clamp(30px, 4vw, 52px) }
+    .cf-top { margin-bottom: 12px }
+    .docs-content { padding: 24px 0 64px; max-width: none }
+    .cf-setup .cf-help { padding-left: 0 }
+    .docs-content summary { cursor: pointer; padding: 16px 0; color: #2454cd }
+    .docs-content > details { border-top: 1px solid var(--line) }
+  </style>
 </head>
 <body>
   <header class="docs-shell nav">
     <a class="brand" href="/" aria-label="Drel home"><img src="/assets/drel-mark.svg" alt="">Drel</a>
-    <nav class="nav-links">
-      <a href="/">Home</a>
-      <a href="/docs/">Docs</a>
-      <a href="/docs/app/">Build</a>
-      <a href="/docs/bridge/">Bridge</a>
-      <a href="/test/">Try it</a>
-      <a href="/self-hosted/" aria-current="page">Self-host</a>
-      <a class="nav-cta" href="/support/">Support</a>
-    </nav>
+    <nav><a data-zh="开发文档" href="/docs/">Docs</a> · <a data-zh="更新日志" href="/changelog/">Changelog</a></nav>
   </header>
-
   <div class="docs-shell">
-    <button class="docs-menu-toggle" type="button" onclick="document.getElementById('docsSidebar').classList.toggle('is-open')" aria-label="Toggle navigation menu">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-      <span>Docs Menu</span>
-    </button>
-  </div>
-
-  <div class="docs-container">
-    <aside class="docs-sidebar" id="docsSidebar">
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Getting Started</div>
-        <a href="/docs/" class="sidebar-item">Overview</a>
-        <a href="/docs/app/" class="sidebar-item">Build an App <span class="sidebar-badge">Guide</span></a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Native Capabilities</div>
-        <a href="/docs/bridge/" class="sidebar-item">Bridge API <span class="sidebar-badge highlight">v2</span></a>
-        <a href="/docs/push/" class="sidebar-item">Push API</a>
-        <a href="/compare/bark/" class="sidebar-item">Bark Migration</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Container & Offline</div>
-        <a href="/docs/container/" class="sidebar-item">Web Container</a>
-        <a href="/docs/offline/" class="sidebar-item">Offline Packages</a>
-        <a href="/docs/versions/" class="sidebar-item">Versions & Contract</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Deployment</div>
-        <a href="/self-hosted/" class="sidebar-item active">Self-Host Guide</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Interactive Demos</div>
-        <a href="/test/" class="sidebar-item">All Demos (/test)</a>
-        <a href="/test/actions/" class="sidebar-item">Native Actions</a>
-        <a href="/test/offline/" class="sidebar-item">Strong Offline</a>
-        <a href="/test/offline-network/" class="sidebar-item">Offline + Live Data</a>
-        <a href="/test/template/" class="sidebar-item">App Template</a>
-      </div>
-      <div class="sidebar-group">
-        <div class="sidebar-group-title">Agent Tooling</div>
-        <a href="/skills/drel-app-development/" class="sidebar-item">Drel Skill <span class="sidebar-badge">v1.4</span></a>
-      </div>
-    </aside>
-
     <main class="docs-content">
-      <div class="docs-breadcrumb">
-        <a href="/">Drel</a><span>/</span><a href="/docs/">Docs</a><span>/</span><span style="color:var(--ink)">Self-host</span>
-      </div>
-
       <section class="docs-hero cf-setup" id="cloudflare" aria-labelledby="cf-title">
         <div class="cf-top">
-          <span class="eyebrow">Cloudflare Workers · Free</span>
+          <span class="eyebrow">Cloudflare Workers</span>
           <button id="cf-language" type="button" hidden>中文</button>
         </div>
-        <h1 id="cf-title" data-zh="扫码连接推送与应用">One scan for push and apps.</h1>
-        <p data-zh="用自己的 Cloudflare 账户托管离线网页应用，通过 MCP 发布到 iPhone。私有服务支持查询投递状态和最长 60 秒的等待。通知由你的 Worker 加密后直达 Apple，Drel 官方只按小时发放 APNs 令牌，不接触消息。">Publish offline web apps to your iPhone through MCP. Your Worker stores the files and handles delivery checks and waits up to 60 seconds. Your Worker sends the encrypted notification to Apple itself; Drel only issues its hourly APNs token and never sees a message.</p>
+        <h1 id="cf-title" data-zh="部署到你的 Cloudflare">Deploy to your Cloudflare account</h1>
+        <p data-zh="授权部署后，用 Drel 扫码连接。应用存在你的账户里，通知由你的 Worker 加密后发给 Apple。">Authorize deployment, then scan with Drel. Apps stay in your account. Your Worker encrypts notifications and sends them to Apple.</p>
         <form id="cf-authorize" method="post" action="/deploy/start" hidden>
           <button class="button primary" type="submit" data-zh="授权 Cloudflare 并部署 ↗">Authorize Cloudflare and deploy ↗</button>
           <p data-zh="请选择一个账户。Drel 会临时使用 Workers 写入权限创建一个新网关，必要时开通随机的 workers.dev 子域名。部署完成后请求撤销授权。扫码确认即可连接。">Choose one account. Drel temporarily uses Workers write access to create a new gateway and register a random workers.dev subdomain if needed. Drel requests revocation after deployment. Scan the QR code to pair.</p>
           <button type="button" id="cf-manual" aria-expanded="false" aria-controls="cf-instructions" data-zh="手动部署或连接已有服务 ↓">Manual setup or existing Worker ↓</button>
         </form>
+        <p class="cf-help"><span data-zh="可使用免费套餐，额度由 Cloudflare 计算。">Cloudflare’s free plan is supported.</span> <a href="https://developers.cloudflare.com/workers/platform/pricing/" data-zh="查看额度与费用 ↗">Limits and pricing ↗</a></p>
         <figure class="docs-figure cf-flow">
           <div class="flow" data-flow data-narration="caption"><noscript><p data-zh="一条通知依次经过：你的脚本 → 你的 Worker → Apple → 你的 iPhone。Drel 官方不在消息的路上，只每小时给你的 Worker 发一次送信令牌；它拿不到消息、收件人和设备。发布应用时，AI 助手通过 MCP 把应用交给你的 Worker，iPhone 再从你的 Worker 下载安装。">A notification goes from your script to your Worker, to Apple, to your iPhone. Drel is not on that road: it only hands your Worker one delivery token an hour and never sees the message, the recipient or the device. To publish an app, an AI assistant hands the package to your Worker through MCP, and the iPhone downloads it from your Worker.</p></noscript></div>
           <figcaption><span data-zh="消息只经过你自己的 Worker 和 Apple。Drel 官方服务每小时只发放一个 APNs 令牌，不接触消息、收件人和设备令牌；离线应用也存在你的 Worker 里。">A message touches your own Worker and Apple, and nothing else. Drel hands out one APNs token an hour and never sees a message, a recipient or a device token. Offline apps live in your Worker too.</span></figcaption>
@@ -123,6 +81,8 @@
         </ol>
         <p data-zh="配对成功后，将 Worker 页面显示的 MCP 配置导入可信客户端，让助手调用 publish_offline_app。轻点通知，确认安装后即可离线打开。每个网页包最多 1 MiB。">Copy the MCP settings from your paired Worker into a trusted client. Ask it to call publish_offline_app, then tap the notification to approve installation. Each web bundle can be up to 1 MiB.</p>
         <p class="cf-help"><a href="https://github.com/dyyz1993/Drel/tree/main/infra/cloudflare/drel-private" data-zh="查看发布示例">Publishing example</a> · <a href="mailto:support@drel.app">support@drel.app</a> · <span data-zh="求助时请勿发送二维码、密钥或推送地址。">Keep QR codes, secrets and push addresses out of support emails.</span></p>
+        <details>
+          <summary data-zh="长内容与离线包">Long messages and offline bundles</summary>
         <section id="stored-content" aria-labelledby="stored-title">
           <h2 id="stored-title" data-zh="把完整报告发到 iPhone">Send a full report to iPhone</h2>
           <p data-zh="从 Drel 1.5.11 起，已配对的私有 Worker 或 Go 中继可以保存长内容。向自己的网关发送 POST /push，使用下面的 JSON，把 deviceKey 替换为已配对的设备密钥。请勿公开密钥。">With Drel 1.5.11 or later, send this JSON to POST /push on your paired private Worker or Go relay. Replace deviceKey with your paired device key and keep it private.</p>
@@ -139,11 +99,13 @@
           <p data-zh="默认单条上限为 Worker 8 MiB、Go 64 MiB。收到 413 请缩小内容。旧版 Go 中继升级后如返回 409，请重新配对。">Default limits per item are 8 MiB on Workers and 64 MiB on Go. Reduce the content size for a 413 response. If an upgraded Go relay returns 409, pair again.</p>
           <p><a href="https://github.com/dyyz1993/Drel/blob/main/docs/api/drel-selfhosted-push.md" data-zh="查看完整接口与保留期限">API reference and retention settings</a></p>
         </section>
+        </details>
       </section>
-      <script src="/assets/private-setup.js" defer></script>
+      <script src="/assets/private-setup.js?v=2" defer></script>
       <script src="/assets/flow.js" defer></script>
 
-      <div class="docs-main">
+      <details class="docs-main">
+        <summary>自建服务器指南 · Server setup</summary>
         <section id="server-options">
           <h2>On your own server</h2>
           <div class="option-grid">
@@ -372,7 +334,7 @@ curl https://hub.example.com/api/v1/gateway
             <span class="pagination-title">Agent Skill →</span>
           </a>
         </div>
-      </div>
+      </details>
     </main>
   </div>
 

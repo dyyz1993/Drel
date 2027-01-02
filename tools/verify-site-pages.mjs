@@ -92,16 +92,31 @@ try {
       const want = lang ? 'en' : 'zh-CN';
       await page.ev(`if(document.querySelector('#cloudflare').lang !== '${want}') document.querySelector('#cf-language').click()`);
       await page.sleep(600);
-      const guide = await page.ev(`(() => { const e = document.querySelector('#stored-content'); if (!e) return [false]; try { return [true, JSON.parse(e.querySelector('pre').textContent).content.kind, e.innerText.includes('409'), document.querySelector('#cloudflare').lang]; } catch { return [true, 'bad json']; } })()`);
+      // The long-content example is behind a disclosure on the setup page.
+      await page.ev(`document.querySelector('#stored-content').closest('details').querySelector('summary').click()`);
+      const guide = await page.ev(`(() => { const e = document.querySelector('#stored-content'); if (!e) return [false]; try { return [e.getClientRects().length > 0, JSON.parse(e.querySelector('pre').textContent).content.kind, e.innerText.includes('409'), document.querySelector('#cloudflare').lang]; } catch { return [true, 'bad json']; } })()`);
       check(guide[0] && guide[1] === 'markdown' && guide[2] && guide[3] === want, `self-hosted ${width} ${want}: the stored-content guide is present, valid and translated`, JSON.stringify(guide));
       await page.ev(`document.querySelector('.cf-help').scrollIntoView({block: 'start', behavior: 'instant'})`);
       await page.sleep(300);
     }
     await finish(`self-hosted-${width}${lang ? '-en' : ''}`);
   }
-  for (const path of ['/docs/zh/', '/docs/versions/']) {
+  for (const path of ['/', '/docs/', '/changelog/', '/docs/zh/', '/docs/versions/']) {
     await open(path, 390);
-    await finish(path.replace(/\//g, '-').slice(1, -1) + '-390');
+    if (path === '/docs/') {
+      const matches = await page.ev(`(() => {
+        const filter = document.querySelector('#filter');
+        filter.value = 'Markdown';
+        filter.dispatchEvent(new Event('input'));
+        return [...document.querySelectorAll('section a')].filter(a => a.getClientRects().length).map(a => a.pathname);
+      })()`);
+      check(matches.includes('/docs/api/push-v2.md') && matches.includes('/docs/api/drel-selfhosted-push.md'),
+        'API search finds both Markdown contracts');
+    }
+    if (path === '/changelog/') {
+      check(await page.ev(`!!document.querySelector('.directory section time')`), 'public release notes were generated');
+    }
+    await finish(path === '/' ? 'home-390' : path.replace(/\//g, '-').slice(1, -1) + '-390');
   }
 } finally {
   if (page) await page.close();
