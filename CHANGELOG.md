@@ -28,7 +28,10 @@ Each release line carries three pieces of evidence:
   server that was just paired. Until now only a gateway pairing switched the
   channel; a relay paired without one told the user to go and find it in the
   channel list. The pairing flow is one piece of code shared with the
-  self-hosted settings page.
+  self-hosted settings page. The switch is announced also when the server
+  was paired before and removed since: its selection stays in the store
+  while the card shows the official channel, and a switch that skipped the
+  already-selected channel left the card there.
   — Scope: `App` — Verified: `simulator` —
   Evidence: [scan entry on the home screen](docs/testing/results/home-scan-server-entry.md)
 
