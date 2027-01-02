@@ -149,10 +149,12 @@ enum SelfHostedPushPairing {
         officialPushURL: String,
         from presenter: UIViewController
     ) {
+        var note = ""
         if registered.appGatewayID != nil {
             do {
                 // Takes the app catalog over as well, and selects the channel.
                 try pairing.activate(for: registered)
+                note = "，私有推送和应用网关已启用"
             } catch {
                 showError("推送已连接，应用网关未保存。请重新生成配对码再试。", from: presenter)
             }
@@ -164,7 +166,7 @@ enum SelfHostedPushPairing {
             importGatewayDescriptor(for: registered.serverURL)
         }
         if let name = switchToPairedServer(registered, officialPushURL: officialPushURL) {
-            HUDService.shared.showSuccess(withStatus: "已切换到「\(name)」")
+            HUDService.shared.showSuccess(withStatus: "已切换到「\(name)」\(note)")
         }
     }
 
