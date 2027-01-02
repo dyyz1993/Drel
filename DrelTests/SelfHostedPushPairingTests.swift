@@ -26,9 +26,36 @@ final class SelfHostedPushPairingTests: XCTestCase {
         XCTAssertEqual(active.kind, .selfHosted)
         XCTAssertEqual(active.pushURL, "https://relay.example.com/\(paired.deviceKey)")
 
-        // Pairing the server that is already active is a no-op, not a second switch.
+        // Pairing the server that is already active keeps it active.
         XCTAssertEqual(SelfHostedPushPairing.switchToPairedServer(paired, officialPushURL: official), "Team Relay")
         XCTAssertEqual(DrelPushChannelStore.shared.activeChannel(officialPushURL: official).id, active.id)
+    }
+
+    /// The home card redraws on the store's change notification alone. When
+    /// a relay is removed its selection stays behind while the card falls back
+    /// to the official channel, so pairing that relay again has to announce it
+    /// even though the stored selection already names it — the UI journey run
+    /// twice on one simulator (2027-01-02) left the card on the official
+    /// channel the second time.
+    func testPairingAnnouncesTheRelayEvenWhenTheStaleSelectionAlreadyNamesIt() {
+        let paired = configuration(kind: .selfHostedDirect, name: "Team Relay")
+        paired.save()
+        let store = DrelPushChannelStore.shared
+        let relay = store.channels(officialPushURL: official).first { $0.kind == .selfHosted }!
+        store.select(relay)
+        SelfHostedPushConfiguration.remove()
+        XCTAssertTrue(store.activeChannel(officialPushURL: official).isOfficial, "the card falls back meanwhile")
+
+        var announced = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: DrelPushChannelStore.didChangeNotification, object: nil, queue: nil
+        ) { _ in announced += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        paired.save()
+        XCTAssertEqual(SelfHostedPushPairing.switchToPairedServer(paired, officialPushURL: official), "Team Relay")
+        XCTAssertEqual(announced, 1)
+        XCTAssertEqual(store.activeChannel(officialPushURL: official).id, relay.id)
     }
 
     func testManagedEncryptedPushIsNotAHomeChannel() {

@@ -137,9 +137,12 @@ enum SelfHostedPushPairing {
         let store = DrelPushChannelStore.shared
         let channels = store.channels(officialPushURL: officialPushURL)
         guard let channel = channels.first(where: { $0.kind == .selfHosted }) else { return nil }
-        if store.activeChannel(officialPushURL: officialPushURL) != channel {
-            store.select(channel)
-        }
+        // Always announced, even when the stored selection already names this
+        // channel: the card may be showing another one. A relay that was
+        // removed leaves its selection behind while the card falls back to the
+        // official channel, and pairing it again changed nothing on the card
+        // until something else refreshed it (2027-01-02).
+        store.select(channel)
         return channel.name
     }
 
