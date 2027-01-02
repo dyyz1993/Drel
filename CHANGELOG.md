@@ -18,6 +18,20 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+### Changed
+
+- "复制" on the home card copies the push address and does nothing else. It
+  used to copy the address and then open the usage sheet over the
+  confirmation, and that sheet only offered to copy sample commands, so there
+  was nowhere that visibly copied the address (2027-01-02). The usage sheet
+  now opens from a "使用示例" row in the card's "…" menu and from a
+  "查看当前地址的使用示例" button on the channel page, shows the full
+  address, and has a "复制地址" button of its own; the two copy buttons on
+  the channel page copy and stop there as well; the address on the card also
+  copies on tap. An address that is not registered yet stays hidden.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [copy copies the address](docs/testing/results/push-address-copy.md)
+
 ### Fixed
 
 - A stored content that is still downloading is no longer lost when the

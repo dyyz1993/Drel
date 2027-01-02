@@ -220,12 +220,17 @@ struct PWAHomeView: View {
             // directly to `404 no paired recipient`.
             if hasReadyPushAddress {
                 HStack(spacing: ThemeTokens.Spacing.md) {
+                    // The address itself copies on tap as well: it is the one
+                    // place that shows what will land on the pasteboard.
                     Text(viewModel.pushURL)
                         .font(Font.app(ThemeTokens.Typography.monospaceMeta))
                         .foregroundColor(Color.appTextSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onCopyPushURL() }
                         .accessibilityLabel("我的推送地址 \(viewModel.pushURL)")
+                        .accessibilityHint("轻点复制")
                         .accessibilityIdentifier("home.push.address")
 
                     Spacer(minLength: ThemeTokens.Spacing.sm)

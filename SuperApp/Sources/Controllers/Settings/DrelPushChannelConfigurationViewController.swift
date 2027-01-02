@@ -13,6 +13,7 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
     private let useSelfHostedButton = UIButton(type: .system)
     private let copyAddressButton = UIButton(type: .system)
     private let copyKeyButton = UIButton(type: .system)
+    private let usageExamplesButton = UIButton(type: .system)
     private let rotateOfficialButton = UIButton(type: .system)
     private let manageSelfHostedButton = UIButton(type: .system)
 
@@ -94,12 +95,14 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         officialActions.distribution = .fillEqually
         copyAddressButton.addTarget(self, action: #selector(copyCurrentAddress), for: .touchUpInside)
         copyKeyButton.addTarget(self, action: #selector(copyCurrentKey), for: .touchUpInside)
+        usageExamplesButton.setTitle("查看当前地址的使用示例", for: .normal)
+        usageExamplesButton.addTarget(self, action: #selector(showUsageExamples), for: .touchUpInside)
         rotateOfficialButton.setTitle("重新生成官方地址", for: .normal)
         rotateOfficialButton.setTitleColor(ThemeTokens.Color.error, for: .normal)
         rotateOfficialButton.addTarget(self, action: #selector(confirmOfficialRotation), for: .touchUpInside)
         stack.addArrangedSubview(
             paddedCard(
-                [officialDetailLabel, useOfficialButton, officialActions, rotateOfficialButton],
+                [officialDetailLabel, useOfficialButton, officialActions, usageExamplesButton, rotateOfficialButton],
                 backgroundColor: ThemeTokens.Color.cardBackground
             )
         )
@@ -124,7 +127,7 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
             )
         )
 
-        [useOfficialButton, useSelfHostedButton, copyAddressButton, copyKeyButton,
+        [useOfficialButton, useSelfHostedButton, copyAddressButton, copyKeyButton, usageExamplesButton,
          rotateOfficialButton, manageSelfHostedButton].forEach(configureButton)
         // Three visual tiers: primary switch action, secondary copies/entry
         // points, destructive rotation stays a plain red text button.
@@ -132,13 +135,14 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         useOfficialButton.setTitleColor(ThemeTokens.Color.primary, for: .normal)
         useSelfHostedButton.backgroundColor = ThemeTokens.Color.primary.withAlphaComponent(0.1)
         useSelfHostedButton.setTitleColor(ThemeTokens.Color.primary, for: .normal)
-        [copyAddressButton, copyKeyButton, manageSelfHostedButton].forEach {
+        [copyAddressButton, copyKeyButton, usageExamplesButton, manageSelfHostedButton].forEach {
             $0.backgroundColor = ThemeTokens.Color.background
             $0.setTitleColor(ThemeTokens.Color.text, for: .normal)
         }
         rotateOfficialButton.backgroundColor = .clear
         copyAddressButton.accessibilityIdentifier = "pushChannels.copyAddress"
         copyKeyButton.accessibilityIdentifier = "pushChannels.copyKey"
+        usageExamplesButton.accessibilityIdentifier = "pushChannels.examples"
         useOfficialButton.accessibilityIdentifier = "pushChannels.useOfficial"
         useSelfHostedButton.accessibilityIdentifier = "pushChannels.useSelfHosted"
         manageSelfHostedButton.accessibilityIdentifier = "pushChannels.manageSelfHosted"
@@ -199,8 +203,10 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         useOfficialButton.setTitle(active.isOfficial ? "当前正在使用" : "设为当前复制通道", for: .normal)
         copyAddressButton.isEnabled = canCopyActive
         copyKeyButton.isEnabled = canCopyActive
+        usageExamplesButton.isEnabled = canCopyActive
         copyAddressButton.alpha = canCopyActive ? 1 : 0.45
         copyKeyButton.alpha = canCopyActive ? 1 : 0.45
+        usageExamplesButton.alpha = canCopyActive ? 1 : 0.45
         copyAddressButton.setTitle(canCopyActive ? "复制当前完整地址" : "启用通知后可复制", for: .normal)
         copyKeyButton.setTitle(canCopyActive ? "复制当前推送标识" : "启用通知后可复制", for: .normal)
         rotateOfficialButton.isHidden = !active.isOfficial || !officialReady
@@ -235,6 +241,9 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         refresh()
     }
 
+    // Both copy buttons copy and stop there. The usage sheet used to open on
+    // top of them (2027-01-02: it read as "copy did not copy the address");
+    // it has its own button below.
     @objc private func copyCurrentAddress() {
         let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialAddress)
         guard !channel.isOfficial || isOfficialRegistered else {
@@ -242,10 +251,8 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
             return
         }
         UIPasteboard.general.string = channel.pushURL
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
         showFeedback("已复制 \(channel.name) 的完整地址")
-        // Bark-style: the copied address is the whole capability, so show how
-        // to use it right away (GET / POST / JSON samples + a test send).
-        PushExampleSheetViewController.present(from: self, channel: channel)
     }
 
     @objc private func copyCurrentKey() {
@@ -258,6 +265,16 @@ final class DrelPushChannelConfigurationViewController: UIViewController {
         guard !key.isEmpty else { return }
         UIPasteboard.general.string = key
         showFeedback("已复制推送标识")
+    }
+
+    /// The usage sheet for whichever channel is active: the address with a
+    /// copy of its own, GET / POST / JSON / MCP samples and a test send.
+    @objc private func showUsageExamples() {
+        let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialAddress)
+        guard !channel.isOfficial || isOfficialRegistered else {
+            showFeedback("请先在首页启用通知完成注册")
+            return
+        }
         PushExampleSheetViewController.present(from: self, channel: channel)
     }
 

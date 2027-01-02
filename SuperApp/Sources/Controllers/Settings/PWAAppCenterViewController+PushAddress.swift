@@ -1,9 +1,9 @@
 import UIKit
 import WebBridgeKit
 
-// Push-address surface of the app center: the derived URLs, copying with the
-// Bark-style usage sheet, and rotation. Kept out of the view controller file,
-// which sits at its architecture-lint line baseline.
+// Push-address surface of the app center: the derived URLs, copying, the
+// usage sheet, and rotation. Kept out of the view controller file, which sits
+// at its architecture-lint line baseline.
 extension PWAAppCenterViewController {
     var pushServerURL: String {
         // Custom delivery is represented by its own persisted self-hosted
@@ -26,14 +26,27 @@ extension PWAAppCenterViewController {
         return "\(base)/\(officialPushIdentity)"
     }
 
+    /// Copies the address and does nothing else: the button says "复制", so
+    /// that is all it does. The usage sheet used to open on top of the
+    /// confirmation, which read as "copy did not copy" (2027-01-02); the sheet
+    /// has its own entry in the management menu and on the channel page.
     func copyPushURL() {
         guard homeViewModel.isPushReady, !pushURL.isEmpty else {
             HUDService.shared.showInfo(withStatus: "请先启用通知完成注册")
             return
         }
         UIPasteboard.general.string = pushURL
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
         HUDService.shared.showSuccess(withStatus: "推送地址已复制")
-        // Bark-style: show how to use the copied address right away.
+    }
+
+    /// The usage sheet for the address on the card: GET / POST / JSON / MCP
+    /// samples, each with a copy and a real test send.
+    func showPushUsageExamples() {
+        guard homeViewModel.isPushReady, !pushURL.isEmpty else {
+            HUDService.shared.showInfo(withStatus: "请先启用通知完成注册")
+            return
+        }
         let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: officialPushURL)
         PushExampleSheetViewController.present(from: self, channel: channel)
     }
@@ -56,11 +69,12 @@ extension PWAAppCenterViewController {
             self?.copyPushURL()
         })
         sheet.addAction(UIAlertAction(title: "复制推送标识", style: .default) { [weak self] _ in
-            UIPasteboard.general.string = self?.officialPushIdentity
-            HUDService.shared.showSuccess(withStatus: "推送标识已复制")
             guard let self else { return }
-            let channel = DrelPushChannelStore.shared.activeChannel(officialPushURL: self.officialPushURL)
-            PushExampleSheetViewController.present(from: self, channel: channel)
+            UIPasteboard.general.string = self.officialPushIdentity
+            HUDService.shared.showSuccess(withStatus: "推送标识已复制")
+        })
+        sheet.addAction(UIAlertAction(title: "使用示例", style: .default) { [weak self] _ in
+            self?.showPushUsageExamples()
         })
         sheet.addAction(UIAlertAction(title: "重新生成推送地址", style: .destructive) { [weak self] _ in
             self?.confirmPushAddressRotation()
