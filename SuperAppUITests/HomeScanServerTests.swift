@@ -37,12 +37,16 @@ final class HomeScanServerTests: XCTestCase {
         // this test imports exactly the fixture server.
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 256))
         field.typeText(fixtureServer)
+        // What the alert will read when "连接" is tapped; a pre-fill longer
+        // than the deletes would leave its tail in front of the address.
+        let typed = field.value as? String ?? ""
+        XCTAssertTrue(typed.hasSuffix(fixtureServer), "the field should end with the fixture server, got: \(typed)")
         alert.buttons["连接"].tap()
 
         let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
         XCTAssertTrue(
             waitUntil(timeout: 20) { address.label.contains(self.fixtureServer) },
-            "the card must show the paired server's address by itself, got: \(address.label)"
+            "the card must show the paired server's address by itself, got: \(address.label); the field read: \(typed)"
         )
         XCTAssertTrue(
             waitUntil(timeout: 5) { picker.label.contains("Simulator Self-hosted") },
