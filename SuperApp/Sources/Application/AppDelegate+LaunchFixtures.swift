@@ -375,7 +375,18 @@ private enum DrelSelfHostedUITestFixture {
         else { return }
 
         do {
-            let listener = try NWListener(using: .tcp, on: port)
+            // The listener must also come up on a second launch soon after the
+            // first: this side closes every connection it answers, so the
+            // previous launch's sockets sit in TIME_WAIT on this port for half
+            // a minute, and a plain bind refuses the port meanwhile.
+            let parameters = NWParameters.tcp
+            parameters.allowLocalEndpointReuse = true
+            let listener = try NWListener(using: parameters, on: port)
+            listener.stateUpdateHandler = { state in
+                if case .failed(let error) = state {
+                    print("[UITestFixture] self-hosted loopback listener failed: \(error)")
+                }
+            }
             listener.newConnectionHandler = { connection in
                 accept(connection)
             }
