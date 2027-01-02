@@ -22,7 +22,7 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(expected.contains(fixtureIdentity), expected)
         shot(app, "home-ready")
 
-        XCTAssertTrue(copy(app, app.buttons["home.push.copy"], says: "推送地址已复制"))
+        XCTAssertTrue(copy(app, app.buttons["home.push.copy"], says: "推送地址已复制", hudShot: "home-copy-confirmed"))
         // Until 2027-01-02 the usage sheet slid over that confirmation, which
         // read as "copy did not copy the address".
         sleep(2)
@@ -185,10 +185,13 @@ final class PushAddressCopyTests: XCTestCase {
     /// looked for first — it leaves after 1.5 s, and one accessibility
     /// snapshot of a loaded screen takes a good second — so the test asserts
     /// it, never that it is still there later.
-    private func copy(_ app: XCUIApplication, _ control: XCUIElement, says text: String) -> Bool {
+    private func copy(
+        _ app: XCUIApplication, _ control: XCUIElement, says text: String, hudShot: String? = nil
+    ) -> Bool {
         let generation = armPasteboard()
         control.tap()
         let confirmed = feedback(app, text)
+        if let hudShot { shot(app, hudShot, settle: 0) }
         XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
         return confirmed
     }
@@ -216,8 +219,8 @@ final class PushAddressCopyTests: XCTestCase {
             .waitForExistence(timeout: 6)
     }
 
-    private func shot(_ app: XCUIApplication, _ name: String) {
-        sleep(1)
+    private func shot(_ app: XCUIApplication, _ name: String, settle: UInt32 = 1) {
+        if settle > 0 { sleep(settle) }
         let screenshot = app.screenshot()
         let path = "/tmp/drel-push-copy-\(name).png"
         try? screenshot.image.pngData()?.write(to: URL(fileURLWithPath: path))
