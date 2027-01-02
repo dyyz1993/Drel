@@ -28,8 +28,9 @@
   <main>
     <section class="hero wrap">
       <div>
+        <img class="mark" src="/assets/drel-mark.svg" alt="">
         <h1><span data-zh="让 AI 与你的">Connect AI</span><br><span data-zh="">to your </span><em>iPhone</em><span data-zh=" 相连。">.</span></h1>
-        <p data-zh="用 Drel 接收 AI 发来的通知，轻点打开应用。">Get alerts from your AI assistant. Tap to open an app.</p>
+        <p data-zh="接收 AI 发来的通知，轻点打开应用。">Get alerts from your AI assistant. Tap to open an app.</p>
         <div class="actions">
           <a class="download" href="https://apps.apple.com/cn/app/drel/id6802806992" data-zh="下载 iOS 版">Get Drel for iOS</a>
           <a href="/self-hosted/"><span data-zh="私有部署">Self-host</span> ↗</a>
@@ -41,33 +42,6 @@
         <span id="feedback" role="status"></span>
         <code id="command" hidden>npx skills add dyyz1993/Drel --skill drel-app-development</code>
         <noscript><a href="/skills/drel-app-development/">Skill</a></noscript>
-      </div>
-      <div class="phone">
-        <div class="screen">
-          <span class="clock" aria-hidden="true">9:41</span>
-          <button class="alert" aria-expanded="false" aria-controls="trip">
-            <img src="/assets/drel-mark.svg" alt="">
-            <span><b data-zh="出发清单">Packing list</b><span data-zh="行李已列好，轻点查看">Tap to view your list.</span></span>
-            <small data-zh="现在">now</small>
-          </button>
-          <div id="trip" inert>
-            <div class="vista" aria-hidden="true"></div>
-            <button class="close">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M5 15L15 5"/></svg>
-              <span data-zh="返回锁屏">Back to lock screen</span>
-            </button>
-            <div class="packing">
-              <div class="trip-title">
-                <h2 data-zh="出发清单">Packing list</h2>
-                <output>1 / 3</output>
-              </div>
-              <div class="meter" aria-hidden="true"></div>
-              <label><input type="checkbox" checked><span data-zh="护照">Passport</span></label>
-              <label><input type="checkbox"><span data-zh="充电器">Charger</span></label>
-              <label><input type="checkbox"><span data-zh="耳机">Headphones</span></label>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
   </main>
