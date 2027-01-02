@@ -9,8 +9,9 @@ import XCTest
 /// on the pasteboard is checked by the host that runs the simulator, which
 /// samples `xcrun simctl pbpaste` while these run.
 ///
-/// Screenshots land in `/tmp/drel-push-copy-*.png` on that host; they are the
-/// before/after record of the change.
+/// The confirmation HUD is recorded in screenshots, not asserted — see
+/// `copy`. Screenshots land in `/tmp/drel-push-copy-*.png` on that host; they
+/// are the before/after record of the change.
 final class PushAddressCopyTests: XCTestCase {
     private let fixtureIdentity = "official_test_identity_0123456789abcdef"
 
@@ -22,7 +23,7 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(expected.contains(fixtureIdentity), expected)
         shot(app, "home-ready")
 
-        XCTAssertTrue(copy(app, app.buttons["home.push.copy"], says: "推送地址已复制", hudShot: "home-copy-confirmed"))
+        copy(app, app.buttons["home.push.copy"], confirms: "推送地址已复制", shot: "home-copy-confirmed")
         // Until 2027-01-02 the usage sheet slid over that confirmation, which
         // read as "copy did not copy the address".
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "the usage sheet must not open on copy")
@@ -35,7 +36,7 @@ final class PushAddressCopyTests: XCTestCase {
         let address = app.descendants(matching: .any).matching(identifier: "home.push.address").firstMatch
         _ = shownAddress(in: app)
 
-        XCTAssertTrue(copy(app, address, says: "推送地址已复制"))
+        copy(app, address, confirms: "推送地址已复制")
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2))
     }
 
@@ -52,12 +53,12 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(menu.buttons["使用示例"].exists, "the usage sheet needs an entry of its own")
         shot(app, "manage-menu")
 
-        XCTAssertTrue(copy(app, menu.buttons["复制完整地址"], says: "推送地址已复制"))
+        copy(app, menu.buttons["复制完整地址"], confirms: "推送地址已复制")
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         app.buttons["home.push.manage"].tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
-        XCTAssertTrue(copy(app, menu.buttons["复制推送标识"], says: "推送标识已复制"))
+        copy(app, menu.buttons["复制推送标识"], confirms: "推送标识已复制")
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         app.buttons["home.push.manage"].tap()
@@ -67,7 +68,7 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(sheet.address.label.contains(fixtureIdentity))
         shot(app, "usage-sheet")
 
-        XCTAssertTrue(copy(app, sheet.copyAddress, says: "推送地址已复制"))
+        copy(app, sheet.copyAddress, confirms: "推送地址已复制", shot: "sheet-copy-confirmed")
         XCTAssertTrue(sheet.copyAddress.exists, "copying inside the sheet keeps it open")
     }
 
@@ -92,10 +93,10 @@ final class PushAddressCopyTests: XCTestCase {
         XCTAssertTrue(makeVisible(examples, in: app), "the usage sheet needs an entry of its own")
         shot(app, "channel-page")
 
-        XCTAssertTrue(copy(app, copyAddress, says: "已复制 官方 Drel 的完整地址"))
+        copy(app, copyAddress, confirms: "已复制 官方 Drel 的完整地址", shot: "channel-copy-confirmed")
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
-        XCTAssertTrue(copy(app, copyKey, says: "已复制推送标识"))
+        copy(app, copyKey, confirms: "已复制推送标识")
         XCTAssertFalse(app.buttons["pushExample.copy"].waitForExistence(timeout: 2), "copying must not open the sheet")
 
         examples.tap()
@@ -108,7 +109,7 @@ final class PushAddressCopyTests: XCTestCase {
             ),
             sheet.address.label
         )
-        XCTAssertTrue(copy(app, sheet.copyAddress, says: "推送地址已复制"))
+        copy(app, sheet.copyAddress, confirms: "推送地址已复制", shot: "channel-sheet-copy-confirmed")
     }
 
     // MARK: - Helpers
@@ -178,49 +179,23 @@ final class PushAddressCopyTests: XCTestCase {
         return target.exists
     }
 
-    /// Taps a copy control and confirms both halves of what a user sees: the
-    /// confirmation, then a new pasteboard generation.
+    /// Taps a copy control and asserts what is lasting: that the tap wrote a
+    /// new generation to the pasteboard, and (at the call sites) that nothing
+    /// opened. `confirms` names the HUD the control shows.
     ///
-    /// The confirmation leaves after 1.5 s, and an accessibility snapshot of
-    /// this app answers with the state at the end of a good second on a loaded
-    /// machine — a lookup that begins after the tap answered after the HUD was
-    /// gone, every time, with the usage sheet up (three runs). So the watch
-    /// starts before the tap and snapshots continuously beside it: one answer
-    /// lands within a second of the tap, inside the HUD's life.
-    private func copy(
-        _ app: XCUIApplication, _ control: XCUIElement, says text: String, hudShot: String? = nil
-    ) -> Bool {
-        let confirmation = watchFor(app, text)
+    /// The HUD is recorded in the screenshot, not asserted. It leaves after
+    /// 1.5 s, and an accessibility snapshot of this app answers with the state
+    /// at the end of a good second on a loaded machine: a lookup begun after
+    /// the tap answered after the HUD was gone every time the usage sheet was
+    /// up (three runs), and looking from a background thread beside the tap
+    /// trips XCUITest's activity tracking ("Activity cannot be used after its
+    /// scope has completed"). Pixels are taken at once, and the host keeps
+    /// the pictures with the rest of the record.
+    private func copy(_ app: XCUIApplication, _ control: XCUIElement, confirms text: String, shot name: String? = nil) {
         let generation = armPasteboard()
         control.tap()
-        if let hudShot { shot(app, hudShot) }
-        let confirmed = XCTWaiter().wait(for: [confirmation.seen], timeout: 12) == .completed
-        XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard")
-        return confirmed
-    }
-
-    private struct ConfirmationWatch {
-        let seen: XCTestExpectation
-    }
-
-    /// Looks for the HUD from a background queue until it shows or the
-    /// timeout passes; `exists` is what the predicate expectations of
-    /// `wait(for:)` evaluate off the main thread, so this is a supported call.
-    private func watchFor(_ app: XCUIApplication, _ text: String) -> ConfirmationWatch {
-        let hud = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", text))
-            .firstMatch
-        let seen = XCTestExpectation(description: "HUD \"\(text)\"")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let deadline = Date().addingTimeInterval(12)
-            while Date() < deadline {
-                if hud.exists {
-                    seen.fulfill()
-                    return
-                }
-            }
-        }
-        return ConfirmationWatch(seen: seen)
+        if let name { shot(app, name) }
+        XCTAssertTrue(pasteboardChanged(since: generation), "copy must write to the pasteboard (confirmation: \(text))")
     }
 
     /// Writes a known value and returns the pasteboard's generation, so a
