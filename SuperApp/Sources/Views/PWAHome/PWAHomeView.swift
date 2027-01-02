@@ -164,7 +164,9 @@ struct PWAHomeView: View {
                         .foregroundColor(Color.appPrimary)
                     }
                     .accessibilityIdentifier("home.push.channel-picker")
-                    .accessibilityLabel("切换推送通道或添加服务器")
+                    // Name the active channel first: this label replaces the
+                    // visible text for assistive tech.
+                    .accessibilityLabel("\(viewModel.activePushChannel?.name ?? "官方 Drel")，切换推送通道或添加服务器")
                 }
             }
 
