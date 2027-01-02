@@ -1,9 +1,9 @@
-import AVFoundation
-import RxSwift
 import UIKit
 import WebBridgeKit
 
 /// One explicit confirmation for a paired push channel and its optional signed catalog.
+/// Pairing itself (camera, scanner, confirmation, the switch to the paired
+/// server) is `SelfHostedPushPairing`, shared with the home screen's menu.
 final class SelfHostedPushConfigurationViewController: UIViewController {
     private let statusLabel = UILabel()
     private let configureButton = UIButton(type: .system)
@@ -11,7 +11,6 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
     private let copyDeveloperConfigButton = UIButton(type: .system)
     private let resetAddressButton = UIButton(type: .system)
     private let removeButton = UIButton(type: .system)
-    private let disposeBag = DisposeBag()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -74,32 +73,15 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
     }
 
     @objc private func pasteTapped() {
-        let alert = UIAlertController(title: "连接推送服务", message: "粘贴自托管 HTTPS 地址，或粘贴部署页面生成的 drel:// 配置码。", preferredStyle: .alert)
-        alert.addTextField { $0.text = UIPasteboard.general.string; $0.autocapitalizationType = .none; $0.autocorrectionType = .no }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "连接", style: .default) { [weak self, weak alert] _ in
-            self?.activate(alert?.textFields?.first?.text ?? "")
-        })
-        present(alert, animated: true)
+        SelfHostedPushPairing.paste(from: self, onPaired: refreshAfterPairing)
     }
 
     @objc private func scanTapped() {
-        let status = AVCaptureDevice.authorizationStatus(for: .video)
-        guard status != .denied && status != .restricted else { pasteTapped(); return }
-        if status == .notDetermined {
-            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                DispatchQueue.main.async { granted ? self?.presentScanner() : self?.pasteTapped() }
-            }
-        } else { presentScanner() }
+        SelfHostedPushPairing.scan(from: self, onPaired: refreshAfterPairing)
     }
 
-    private func presentScanner() {
-        let scanner = QRScannerViewController(configuration: .init(showScanRegionOverlay: true, showCloseButton: true, tipText: "扫描 Drel 推送服务配置码", autoDismiss: true))
-        scanner.scannerDidSuccess.subscribe(onNext: { [weak self] payload in
-            self?.navigationController?.popViewController(animated: true)
-            self?.activate(payload)
-        }).disposed(by: disposeBag)
-        navigationController?.pushViewController(scanner, animated: true)
+    private func refreshAfterPairing() {
+        refresh()
     }
 
     @objc private func removeTapped() {
@@ -161,8 +143,9 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
             SelfHostedPushCrypto.discardIdentity()
             SelfHostedPushConfiguration.remove()
             DispatchQueue.main.async {
-                self?.resetAddressButton.isEnabled = true
-                self?.activate(serverURL)
+                guard let self else { return }
+                self.resetAddressButton.isEnabled = true
+                SelfHostedPushPairing.activate(serverURL, from: self, onPaired: self.refreshAfterPairing)
             }
         }
     }
@@ -183,100 +166,6 @@ final class SelfHostedPushConfigurationViewController: UIViewController {
         )
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)
-    }
-
-    private func activate(_ payload: String) {
-        let pairing = PrivateAppPairing()
-        PushNotificationManager.shared.activateSelfHostedPush(
-            importPayload: payload,
-            confirmPrivateAPI: { [weak self] descriptor, connect in
-                pairing.prepare(payload: payload, descriptor: descriptor) { result in
-                    DispatchQueue.main.async {
-                        switch result {
-                        case .failure:
-                            self?.showError("应用网关未通过验证。请检查域名、签名公钥和配对码有效期。")
-                        case .success(let summary):
-                            self?.confirmPairing(descriptor, summary: summary, connect: connect)
-                        }
-                    }
-                }
-            },
-            completion: { [weak self] result in
-                DispatchQueue.main.async {
-                    switch result {
-                    case .ready(let registered):
-                        self?.refresh()
-                        if registered.appGatewayID != nil {
-                            do {
-                                try pairing.activate(for: registered)
-                                HUDService.shared.showSuccess(withStatus: "已启用私有推送和离线应用网关")
-                            } catch {
-                                self?.showError("推送已连接，应用网关未保存。请重新生成配对码再试。")
-                            }
-                            return
-                        }
-                        if registered.requiresPairingToken == true {
-                            HUDService.shared.showSuccess(withStatus: "已配对，请在推送通道中选择新地址")
-                            return
-                        }
-                        // 一码双绑：推送配对成功即视为「绑定了这个服务」。同一台
-                        // 服务器的网关描述符（/api/v1/gateway）顺带入库，用户不必
-                        // 再到网关管理里重复导入一次。只入库不切换活动网关——
-                        // 避免首页应用目录突然从官方切到自建的空清单。
-                        if let configuration = SelfHostedPushConfiguration.load() {
-                            self?.importGatewayDescriptor(for: configuration.serverURL)
-                        }
-                    case .denied: self?.showError("请在系统设置中允许通知后再连接自托管服务器。")
-                    case .failed(let message): self?.showError(message)
-                    }
-                }
-            }
-        )
-    }
-
-    private func confirmPairing(_ descriptor: SelfHostedPushDescriptor, summary: String, connect: @escaping () -> Void) {
-        let paths = [descriptor.registrationPath, descriptor.pullPath, descriptor.waitPath]
-            .compactMap { $0 }.joined(separator: "\n")
-        let alert = UIAlertController(
-            title: summary.isEmpty ? "确认导入私有推送 API" : "确认启用私有推送和应用网关",
-            message: """
-            已通过健康检查，请核对地址
-            \(descriptor.publicBaseURL)
-            \(paths)
-            \(summary)
-            配对会将设备令牌和加密公钥交给此服务。Drel 私有 Cloudflare 模板使用官方加密转发。
-            """,
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "确认配对", style: .default) { _ in connect() })
-        present(alert, animated: true)
-    }
-
-    /// 拉取 `{server}/api/v1/gateway` 描述符并存入网关注册表（不激活）。
-    /// 失败不影响推送绑定结果——网关可稍后在应用中心手动导入。
-    private func importGatewayDescriptor(for serverURL: String) {
-        guard let base = URL(string: serverURL) else { return }
-        let descriptorURL = base.appendingPathComponent("api/v1/gateway")
-        var request = URLRequest(url: descriptorURL)
-        request.timeoutInterval = 10
-        URLSession.shared.dataTask(with: request) { data, response, _ in
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let data,
-                  let configuration = try? JSONDecoder().decode(HTMLAppGatewayConfiguration.self, from: data) else {
-                return
-            }
-            DispatchQueue.main.async {
-                let registry = HTMLAppGatewayRegistry(officialGateway: DrelGatewayConfiguration.official)
-                do {
-                    try registry.save(configuration, activate: false)
-                    HUDService.shared.showSuccess(withStatus: "服务已绑定：推送 + 网关")
-                } catch {
-                    WebBridgeLogger.shared.info("gateway auto-bind failed: \(error.localizedDescription)")
-                }
-            }
-        }.resume()
     }
 
     private func showError(_ message: String) {

@@ -171,6 +171,7 @@ final class PWAAppCenterViewController: UIViewController {
             onManagePushAddress: { [weak self] in self?.showPushAddressManagement() },
             onConfigurePush: { [weak self] in self?.configureActivePushChannel() },
             onSelectPushChannel: { [weak self] channel in self?.selectPushChannel(channel) },
+            onScanServer: { [weak self] in self?.scanForServer() },
             onSelectApp: { [weak self] appID in self?.openApp(appID: appID) },
             onShowAppDetails: { [weak self] appID in self?.showAppDetails(appID: appID) },
             onManageApps: { [weak self] in self?.showAppManagement() },

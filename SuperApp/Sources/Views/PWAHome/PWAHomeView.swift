@@ -81,6 +81,7 @@ struct PWAHomeView: View {
     let onManagePushAddress: () -> Void
     let onConfigurePush: () -> Void
     let onSelectPushChannel: (DrelPushChannel) -> Void
+    let onScanServer: () -> Void
     let onSelectApp: (String) -> Void
     let onShowAppDetails: (String) -> Void
     let onManageApps: () -> Void
@@ -141,6 +142,18 @@ struct PWAHomeView: View {
                                 }
                             }
                         }
+                        // A new server joins this list by its configuration
+                        // code; scanning one here saves the trip through
+                        // Settings (2027-01-02).
+                        Divider()
+                        Button(action: onScanServer) {
+                            Label {
+                                Text("扫码添加服务器")
+                            } icon: {
+                                Image(uiImage: LucideIcon.scan.templateImage(pointSize: ThemeTokens.Icons.Sizes.sm) ?? UIImage())
+                            }
+                        }
+                        .accessibilityIdentifier("home.push.scan-server")
                     } label: {
                         HStack(spacing: 5) {
                             Text(viewModel.activePushChannel?.name ?? "官方 Drel")
@@ -151,7 +164,9 @@ struct PWAHomeView: View {
                         .foregroundColor(Color.appPrimary)
                     }
                     .accessibilityIdentifier("home.push.channel-picker")
-                    .accessibilityLabel("切换推送通道")
+                    // Name the active channel first: this label replaces the
+                    // visible text for assistive tech.
+                    .accessibilityLabel("\(viewModel.activePushChannel?.name ?? "官方 Drel")，切换推送通道或添加服务器")
                 }
             }
 

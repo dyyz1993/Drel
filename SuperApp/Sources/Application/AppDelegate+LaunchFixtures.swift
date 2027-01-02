@@ -376,6 +376,14 @@ private enum DrelSelfHostedUITestFixture {
 
         do {
             let listener = try NWListener(using: .tcp, on: port)
+            // A listener that cannot take its port fails here in silence
+            // otherwise; the journey driven against it then falls through
+            // with nothing to read.
+            listener.stateUpdateHandler = { state in
+                if case .failed(let error) = state {
+                    print("[UITestFixture] self-hosted loopback listener failed: \(error)")
+                }
+            }
             listener.newConnectionHandler = { connection in
                 accept(connection)
             }

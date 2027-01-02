@@ -18,6 +18,23 @@ Each release line carries three pieces of evidence:
 
 ## [Unreleased]
 
+### Added
+
+- The channel menu at the top right of the home screen has a "扫码添加服务器"
+  entry under the channels. It scans a Drel server's configuration code —
+  without a camera, or with the camera permission refused, it asks for the
+  code to be pasted, as the settings page does — asks the same confirmation
+  before a private gateway is trusted, and then switches the card to the
+  server that was just paired. Until now only a gateway pairing switched the
+  channel; a relay paired without one told the user to go and find it in the
+  channel list. The pairing flow is one piece of code shared with the
+  self-hosted settings page. The switch is announced also when the server
+  was paired before and removed since: its selection stays in the store
+  while the card shows the official channel, and a switch that skipped the
+  already-selected channel left the card there.
+  — Scope: `App` — Verified: `simulator` —
+  Evidence: [scan entry on the home screen](docs/testing/results/home-scan-server-entry.md)
+
 ### Fixed
 
 - A stored content that is still downloading is no longer lost when the

@@ -56,7 +56,14 @@ final class VerifyFixesTests: XCTestCase {
         sleep(1)
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.waitForExistence(timeout: 15), "Tab bar should exist")
-        let tab = tabBar.buttons[name]
+        // Each tab carries an identifier (tab.*); on the iOS 27 runtime
+        // XCUITest does not expose the title, as the smoke tests found first.
+        let identifiers = ["首页": "tab.apps", "通知": "tab.notifications", "设置": "tab.settings"]
+        var tab = tabBar.buttons[name]
+        if let identifier = identifiers[name] {
+            let byIdentifier = tabBar.buttons[identifier]
+            if byIdentifier.waitForExistence(timeout: 2) { tab = byIdentifier }
+        }
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "Tab '\(name)' should exist")
         tab.tap()
         sleep(2)
