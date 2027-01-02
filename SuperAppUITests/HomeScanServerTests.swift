@@ -19,9 +19,11 @@ final class HomeScanServerTests: XCTestCase {
         shot(app, "home-before")
 
         picker.tap()
+        sleep(1)
+        // On main this is the record of a menu that lists channels only.
+        shot(app, "channel-menu")
         let scan = app.buttons["home.push.scan-server"]
         XCTAssertTrue(scan.waitForExistence(timeout: 5), "the channel menu must offer the scan entry")
-        shot(app, "channel-menu")
 
         scan.tap()
         let alert = app.alerts["连接推送服务"]
