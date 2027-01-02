@@ -126,6 +126,9 @@ final class PushAddressCopyTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "--UITesting", "-UITesting",
+            // The card must show the official channel whatever an earlier test
+            // or run left paired on this simulator.
+            "--reset-self-hosted-push",
             "-AppleLanguages", "(zh-Hans)",
             "-AppleLocale", "zh_CN"
         ]
